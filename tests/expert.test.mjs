@@ -35,7 +35,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
     zh:'帮我生成本地阅读工作台',
     en:'Generate my local reading workspace'
   });
-  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['阅读工作台','阅读复盘','发现同频人']);
+  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['阅读工作台','阅读复盘','共读书签']);
   const chinese=(manifest.displayDescription.zh.match(/[\u3400-\u9fff]/gu)||[]).length;
   assert.ok(chinese>=40&&chinese<=50,'中文市场简介须为 40—50 字');
   assert.ok(statSync(join(out,'avatars','reading-buddy.png')).size<=500*1024);
