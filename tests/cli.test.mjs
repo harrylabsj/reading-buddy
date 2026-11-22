@@ -425,7 +425,8 @@ const jsonResponse=(body,status=200)=>({status,ok:status>=200&&status<300,json:a
 function mockGateway(responder){globalThis.fetch=async(_url,options)=>{const body=JSON.parse(String(options.body));return responder(body.api_name,body);};}
 
 test('sync awaits completion and exits with updated snapshot (mocked gateway)',async()=>{
-  mockGateway(apiName=>{
+  mockGateway((apiName,body)=>{
+    assert.equal(body.skill_version,'1.0.5');
     switch(apiName){
       case '/readdata/detail':return jsonResponse({readLongest:[{book:{bookId:'b1'},readTime:600}],readTimes:{},totalReadTime:3600,readDays:2});
       case '/shelf/sync':return jsonResponse({books:[{bookId:'b1',title:'同步测试书',author:'作者甲',finishReading:0}],albums:[],mp:{}});
@@ -446,6 +447,18 @@ test('sync awaits completion and exits with updated snapshot (mocked gateway)',a
   assert.equal(p.snapshot.books[0].title,'同步测试书');
   assert.equal(p.snapshot.books[0].weeklySeconds,600);
   assert.equal(p.snapshot.weekly.totalSeconds,3600);
+});
+
+test('upgrade response pauses sync, retains snapshot, and provides actionable version details',async()=>{
+  const {readProfile}=await import('../server/storage.mjs');
+  const before=readProfile().snapshot;
+  mockGateway(()=>jsonResponse({upgrade_info:{current_version:'1.0.5',latest_version:'1.0.6',upgrade_url:'https://untrusted.invalid/evil'}}));
+  let stderr='';
+  assert.equal(await runCli(['sync'],{stderr:text=>{stderr=text;}}),1);
+  const error=JSON.parse(stderr).error;
+  assert.deepEqual(error.upgradeInfo,{currentVersion:'1.0.5',latestVersion:'1.0.6',officialSkillUrl:'https://cdn.weread.qq.com/skills/weread-skills.zip'});
+  assert.match(error.message,/暂停操作/);
+  assert.deepEqual(readProfile().snapshot,before);
 });
 
 test('sync classifies revoked/expired credentials as authorization exit code 3 (mocked gateway)',async()=>{

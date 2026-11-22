@@ -2,8 +2,10 @@
 
 当前候选物由项目根目录的 `npm run package:expert` 生成：
 
-- `dist/expert/reading-buddy-expert-0.6.0.zip`
-- `dist/expert/reading-buddy-expert-0.6.0.zip.sha256`
+- `dist/expert/reading-buddy-expert-0.6.1.zip`
+- `dist/expert/reading-buddy-expert-0.6.1.zip.sha256`
+
+v0.6.1 上报与 2026-10-28 核对的官方微信读书 Skill 版本 1.0.5 一致；后续升级时须重新核对接口规范，不能仅改版本号。遇到升级提示时暂停并显示版本及官方参考地址，保留已有快照。官方 Skill 包不能直接替代读书搭子专家包。提交前仍需验证真实账号同步、Windows 环境和已安装用户的升级方式。
 
 WorkBuddy 平台预览已核对职称、花名、类别、三个快捷问题和头像。以下客户端流程仍需单独验收；不要使用真实书架、笔记或 API Key 录制公开案例。
 

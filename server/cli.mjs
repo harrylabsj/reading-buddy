@@ -24,7 +24,7 @@ const {getState,action}=service;
 const {syncAll,syncStatus,fetchBookNotes,refreshBook}=weread;
 const {buildReport}=reportMod;
 
-const VERSION='0.6.0-skill';
+const VERSION='0.6.1-skill';
 const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JSON 写入 stderr）
 用法: reading-buddy <命令> [选项] [--mode live|demo]
 
@@ -163,7 +163,7 @@ export async function runCli(argv,io={}){
     if(cmd==='doctor'){
       const p=readProfile(mode),configured=mode==='demo'?true:!!getKey();
       const state=mode==='demo'?'demo':p.snapshot?'ready':configured?'needs-sync':'needs-auth';
-      return send({ok:true,version:VERSION,nodeVersion:process.versions.node,nodeCompatible:Number(process.versions.node.split('.')[0])>=20,mode,state,configured,authorizationVerified:false,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,historyAvailable:mode==='live'&&hasProfileHistory(),retryAt:mode==='live'&&retryDeadline()>Date.now()?new Date(retryDeadline()).toISOString():null,keyUrl:'https://weread.qq.com/r/weread-skills',hint:state==='needs-auth'?'获取 Key 后通过本机文件导入；也可运行 workspace --mode demo 先体验。':state==='needs-sync'?'如用户已要求同步，运行 sync --scope basic。':'优先使用本机数据；只有用户要求刷新时才联网。'});
+      return send({ok:true,version:VERSION,wereadSkillVersion:weread.WEREAD_SKILL_VERSION,nodeVersion:process.versions.node,nodeCompatible:Number(process.versions.node.split('.')[0])>=20,mode,state,configured,authorizationVerified:false,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,historyAvailable:mode==='live'&&hasProfileHistory(),retryAt:mode==='live'&&retryDeadline()>Date.now()?new Date(retryDeadline()).toISOString():null,keyUrl:'https://weread.qq.com/r/weread-skills',hint:state==='needs-auth'?'获取 Key 后通过本机文件导入；也可运行 workspace --mode demo 先体验。':state==='needs-sync'?'如用户已要求同步，运行 sync --scope basic。':'优先使用本机数据；只有用户要求刷新时才联网。'});
     }
     if(cmd==='status'){
       const state=getState(mode);
@@ -182,7 +182,7 @@ export async function runCli(argv,io={}){
       if(syncStatus.error){
         const st=syncStatus.errorStatus;
         const code=st===401||st===403?3:st===429?5:1;
-        return failOut(code,syncStatus.error,{stage:syncStatus.stage,retryAt:syncStatus.retryAt,warnings:readProfile(mode).snapshot?.warnings||[],hint:st===401||st===403?'凭证可能已撤销或过期，可用 auth status 查看状态、auth import 重新导入。':undefined});
+        return failOut(code,syncStatus.error,{stage:syncStatus.stage,retryAt:syncStatus.retryAt,upgradeInfo:syncStatus.upgradeInfo||undefined,warnings:readProfile(mode).snapshot?.warnings||[],hint:st===401||st===403?'凭证可能已撤销或过期，可用 auth status 查看状态、auth import 重新导入。':undefined});
       }
       const p=readProfile(mode);
       return send({ok:true,stage:syncStatus.stage,scope:args.scope||'basic',cached:syncStatus.skipped,syncedAt:p.snapshot?.syncedAt||null,warnings:p.snapshot?.warnings||[],totals:p.snapshot?.totals||null});
@@ -347,7 +347,7 @@ export async function runCli(argv,io={}){
     }
     return failOut(2,'未知命令。请用 --help 查看支持的命令。');
   }catch(e){
-    return failOut(exitFor(e),e instanceof z.ZodError?'数据格式不正确，请检查输入。':(e.message||'操作未完成。'),{retryAt:e.retryAt});
+    return failOut(exitFor(e),e instanceof z.ZodError?'数据格式不正确，请检查输入。':(e.message||'操作未完成。'),{retryAt:e.retryAt,upgradeInfo:e.upgradeInfo});
   }
 }
 
