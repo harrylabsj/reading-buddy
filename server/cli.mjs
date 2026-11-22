@@ -9,9 +9,11 @@ process.env.READING_AUTH_MODE='skill';
 import {fileURLToPath} from 'node:url';
 import {realpathSync,existsSync} from 'node:fs';
 import {basename,dirname,join,resolve} from 'node:path';
-import {mkdirSync,readFileSync} from 'node:fs';
+import {linkSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {z} from 'zod';
 import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {buildBookReview} from './book-review.mjs';
 import { compareReading } from './reading-comparison.mjs';
 import { appendBookmark, bookmarkHistory, listBookmarks } from './bookmarks.mjs';
 import {noteCatalog,noteExcerpts} from './selection.mjs';
@@ -26,7 +28,7 @@ const {getState,action}=service;
 const {syncAll,syncStatus,fetchBookNotes,refreshBook}=weread;
 const {buildReport}=reportMod;
 
-const VERSION='0.8.0-skill';
+const VERSION='0.9.0-skill';
 const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JSON 写入 stderr）
 用法: reading-buddy <命令> [选项] [--mode live|demo]
 
@@ -58,6 +60,7 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
   save-card --title t --body b|--body-file <文件> [--kind card|weekly|monthly] [--note-ids id,id] [--id 既有卡片]
                                         保存已确认的卡片或复盘（仅本机）
   bookmarks [--query 书名] [--offset n]   查看书签目录，仅书名、标识和日期
+  book-review --input <JSON文件> [--output <书评.md>]  选材料、核对论点、预览或导出书评
   bookmark-resume <key> [--offset n]     恢复指定书签，按新到旧取两次讨论
   bookmark-save --input <json文件>       保存一次已确认的判断和依据，支持无授权摘录
   backup export|import <路径>           导出/校验并合并导入备份（0600 私有权限）
@@ -96,6 +99,7 @@ const SPECS={
   'save-card':{flags:['mode','title','body','body-file','kind','note-ids','id','input','origin'],pos:[0,0]},
   bookmarks:{flags:['mode','query','offset'],pos:[0,0]},
   'bookmark-resume':{flags:['mode','offset'],pos:[1,1]},
+  'book-review':{flags:['mode','input','output'],pos:[0,0]},
   'bookmark-save':{flags:['mode','input'],pos:[0,0]},
   backup:{flags:['mode'],pos:[2,2]},
   report:{flags:['mode','open'],pos:[1,1]},
@@ -310,6 +314,27 @@ export async function runCli(argv,io={}){
       const origin=args.origin||input.origin||'local';if(!['local','workbuddy'].includes(origin))return failOut(2,'--origin 仅支持 local 或 workbuddy。');
       const card=await action('/api/cards',mode,{id:args.id?String(args.id):input.id,title:String(title),body:String(body),kind,noteIds:list(args['note-ids']).length?list(args['note-ids']):(input.noteIds||[]),origin});
       return send({ok:true,card});
+    }
+    if(cmd==='book-review'){
+      if (!args.input) throw badArgs('请提供本次书评选定的材料。');
+      const result = buildBookReview(readProfile(mode),readJsonInputArg(args.input));
+      if (!args.output) return send({ok:true,...result});
+      if (result.stage !== 'draft') throw badArgs('选定论点并生成正文后才能导出。');
+      if (!/\.md$/i.test(args.output)) throw badArgs('书评文件名需要以 .md 结尾。');
+      const target = prepareOutput(ensureSafeOutput(args.output));
+      const temporary = join(dirname(target),'.reading-review-' + randomUUID());
+      try {
+        writePrivate(temporary,result.markdown);
+        try {
+          linkSync(temporary,target);
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error;
+          const existing = lstatSync(target);
+          if (!existing.isFile() || existing.size !== Buffer.byteLength(result.markdown) || readFileSync(target,'utf8') !== result.markdown)
+            throw badArgs('目标位置已有其他内容，请换一个 Markdown 文件名。');
+        }
+      } finally { rmSync(temporary,{force:true}); }
+      return send({ok:true,stage:'exported',path:target,title:result.title});
     }
     if(cmd==='bookmarks'){
       const offset = intArg(args.offset,'offset',0,10000) ?? 0;

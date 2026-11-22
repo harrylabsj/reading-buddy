@@ -194,7 +194,7 @@ ${primary?`<div class="hero">${heroImageUri?`<img class="hero-background" src="$
 <p class="count-caption" id="notes-count"></p>
 <div class="note-list" id="notes-list"></div>
 <button class="load-more" id="notes-more" hidden>再看 50 条</button>
-<div class="panel"><h2>已保存的读书卡片</h2><div id="cards-list"></div></div>
+<div class="panel"><h2>已保存的读书卡片</h2><p class="muted small">想写书评时，在对话里选几条笔记，说“帮我看看哪个观点值得写”。</p><div id="cards-list"></div></div>
 </section>
 <section class="page" id="page-readers">
 <div class="intro"><h1>谁也在认真读这里</h1><p>从一段有共鸣的想法，发现值得继续了解的人。</p></div>
