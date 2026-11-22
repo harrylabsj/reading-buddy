@@ -1,3 +1,4 @@
+import {comparisonLink} from './reading-comparison.mjs';
 import {listBookmarks} from './bookmarks.mjs';
 import {readerView,demoReaders} from './readers.mjs';
 import {writePrivate} from './storage.mjs';
@@ -24,6 +25,17 @@ function bars(period,today,goal){
  return `<div class="chart-area"><div class="chart-guide"><span>${duration(max)}</span><span>0</span></div><div class="bar-row">${cells.join('')}</div></div>`;
 }
 
+function comparisonPanel(entry) {
+ const c = entry.comparison;
+ if (!c) return '<p class="note-meta">想看看另一种读法？在对话中说“帮我找对这段话有不同理解的读友”。</p>';
+ const url = comparisonLink(c);
+ const link = url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">查看原始想法</a>` : ' · 虚构示例';
+ return `<div class="card-row"><h3>同段对读</h3><p>我原先的判断：${esc(c.judgment)}</p>
+<p class="note-quote">${esc(c.name)}：“${esc(c.evidence)}”${link}</p>
+<p>怎样理解“${esc(c.anchor)}”（AI 分析）：${esc(c.difference)}</p>
+<p>读完再想：${esc(c.followUp)}</p></div>`;
+}
+
 function bookmarkPanel(profile) {
  const books = listBookmarks(profile.bookmarkEntries ?? []);
  if (!books.length) return '<section class="panel"><h2>共读书签</h2><p class="muted">在对话里贴一段摘录，留下你想下次接着聊的问题。</p></section>';
@@ -35,6 +47,7 @@ function bookmarkPanel(profile) {
         entry.source.truncated && '此处仅保留节选'].filter(Boolean).join(' · ');
    return `<details class="card-row"><summary>《${esc(entry.title)}》 · ${esc(entry.question)}</summary>
 <p class="note-quote">我的判断：${esc(entry.judgment)}</p><p class="muted">${esc(evidence)}</p>
+${comparisonPanel(entry)}
 <p>下次接着想：${esc(entry.nextQuestion)}</p><p class="note-meta">在对话中说“接着聊《${esc(entry.title)}》”，可回看之前的判断。</p></details>`;
  });
  return `<section class="panel"><h2>共读书签</h2>${rows.join('')}</section>`;

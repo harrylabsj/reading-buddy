@@ -1,10 +1,10 @@
 ---
 name: reading-buddy
 display_name: 读书搭子
-description: 从手工摘录或选定笔记建立本地共读书签，恢复上次讨论并追加观点变化。在用户本机处理微信读书书架与统计、选定笔记、私人读书卡片和阅读工作台。用于查看个人阅读数据、生成本地工作台、整理已选笔记、恢复本机历史数据，以及按书或段落发现公开想法作者；用户只粘贴摘录或讨论阅读方法时可直接对话，无需授权。
+description: 将同段公开想法与读者的判断对读，从手工摘录或选定笔记建立本地共读书签，恢复上次讨论并追加观点变化。在用户本机处理微信读书书架与统计、选定笔记、私人读书卡片和阅读工作台。用于查看个人阅读数据、生成本地工作台、整理已选笔记、恢复本机历史数据，以及按书或段落发现公开想法作者；用户只粘贴摘录或讨论阅读方法时可直接对话，无需授权。
 description_zh: 支持免授权摘录共读与观点续谈。在用户本机处理微信读书书架与统计、选定笔记、私人读书卡片和阅读工作台；按需同步，免连接器，不依赖业务云端服务。
 description_en: Resume book discussions from local bookmarks or pasted passages. Local WeRead shelves and stats, selected reading notes, private cards, reading workspaces, and explicit recovery of local history.
-version: 0.7.0
+version: 0.8.0
 author: 北京海纳福星文化传媒有限公司
 allowed-tools: Bash
 ---
@@ -31,6 +31,10 @@ allowed-tools: Bash
 - 用户要求更新：`workspace --sync --open`。近期且当前周期有效的缓存会复用；用户要求立即刷新时用 `workspace --sync --force --open`。
 - 默认文件路径按账户隔离。可指定 `workspace <输出.html> --open`。脚本返回 `path`、`opened`、`syncedAt` 和同步警告；交付可点击路径并说明数据更新时间。`opened=false` 时仍可打开返回文件。
 - 工作台是只读快照；搜索、筛选和切换只影响显示。同步、保存后重新生成才能更新页面。示例资源全部内嵌；个人封面会从微信读书图片域名加载。
+
+## 同段对读
+
+用户要看同一段的不同读法时，先确定段落和读者自己的判断。对已选书签可恢复其判断。按 [同段对读流程](references/readers.md) 定位原文，用 `reading-compare` 核对证据。交付一个分歧、一个原始链接和一个追问。用户没有提供判断时先问，已提供时直接比较。用户只贴摘录且缺少公开来源时，也可应请求给一个明确标注为 AI 假设的读法。
 
 ## 发现读友
 

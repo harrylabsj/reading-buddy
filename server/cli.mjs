@@ -12,6 +12,7 @@ import {basename,dirname,join,resolve} from 'node:path';
 import {mkdirSync,readFileSync} from 'node:fs';
 import {z} from 'zod';
 import {spawn} from 'node:child_process';
+import { compareReading } from './reading-comparison.mjs';
 import { appendBookmark, bookmarkHistory, listBookmarks } from './bookmarks.mjs';
 import {noteCatalog,noteExcerpts} from './selection.mjs';
 
@@ -25,7 +26,7 @@ const {getState,action}=service;
 const {syncAll,syncStatus,fetchBookNotes,refreshBook}=weread;
 const {buildReport}=reportMod;
 
-const VERSION='0.7.0-skill';
+const VERSION='0.8.0-skill';
 const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JSON 写入 stderr）
 用法: reading-buddy <命令> [选项] [--mode live|demo]
 
@@ -44,6 +45,7 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
                                         发现公开想法作者；默认复用 15 分钟缓存
   readers-list [--session id] [--view popular|resonance|perspective] [--offset n]
                                         本地发现与最多 20 条候选摘录（离线）
+  reading-compare --input <JSON文件> [--offset n]  在本机比对本段的读法和引文
   readers-curate --input <json文件>      保存有原文依据的 AI 推荐理由（仅本机）
   settings [set --goal n --timezone tz --primary-book id|null]
                                         查看或修改每日目标、时区、主读书
@@ -85,6 +87,7 @@ const SPECS={
   highlights:{flags:['mode'],pos:[1,1]},
   readers:{flags:['mode','question','chapter-uid','range','refresh'],pos:[1,1]},
   'readers-list':{flags:['mode','session','view','offset'],pos:[0,0]},
+  'reading-compare':{flags:['mode','input','offset'],pos:[0,0]},
   'readers-curate':{flags:['mode','input'],pos:[0,0]},
   settings:{flags:['mode','goal','timezone','primary-book'],pos:[0,1]},
   reflect:{flags:['mode','note-id','text','text-file','input'],pos:[0,0]},
@@ -246,6 +249,11 @@ export async function runCli(argv,io={}){
       return send({ok:true,sessionId:session.id,fetchedAt:session.fetchedAt,title:session.title,query:session.query,coverage:session.coverage,
         sessions:sessions.map(s=>({id:s.id,title:s.title,query:s.query,fetchedAt:s.fetchedAt})),view,readers:readersMod.readerView(session,view),
         candidates:sorted.slice(offset,offset+20).map(c=>({...c,content:c.content.slice(0,500),quote:c.quote.slice(0,100),truncated:c.truncated||c.content.length>500||c.quote.length>100})),nextOffset:offset+20<sorted.length?offset+20:null});
+    }
+    if(cmd==='reading-compare'){
+      if(!args.input) return failOut(2,'请提供所读段落和读者的判断。');
+      const offset = intArg(args.offset,'offset',0,120) ?? 0;
+      return send({ok:true,...compareReading(readProfile(mode),readJsonInputArg(args.input),offset)});
     }
     if(cmd==='readers-curate'){
       if(!args.input)return failOut(2,'请用 --input 提供推荐理由 JSON 文件。');
