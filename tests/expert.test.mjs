@@ -25,7 +25,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   const manifest=JSON.parse(readFileSync(join(out,'.codebuddy-plugin','plugin.json'),'utf8'));
   assert.equal(manifest.name,'reading-buddy-expert');
   assert.equal(manifest.expertType,'agent');
-  assert.equal(manifest.version,'0.9.1');
+  assert.equal(manifest.version,'0.9.2');
   assert.equal(manifest.agentName,'reading-buddy-expert');
   assert.deepEqual(manifest.skills,['./skills/reading-buddy']);
   assert.equal(manifest.categoryId,'15-Education');
@@ -57,7 +57,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
 test('expert candidate archive is complete and does not contain a credential fixture',()=>{
   const packed=spawnSync(process.execPath,['scripts/package-expert.mjs'],{cwd:root,encoding:'utf8'});
   assert.equal(packed.status,0,packed.stderr);
-  const zip=join(root,'dist','expert','reading-buddy-expert-0.9.1.zip');
+  const zip=join(root,'dist','expert','reading-buddy-expert-0.9.2.zip');
   assert.ok(existsSync(zip));
   const listed=spawnSync('unzip',['-Z1',zip],{encoding:'utf8'});
   assert.equal(listed.status,0,listed.stderr);
@@ -67,7 +67,7 @@ test('expert candidate archive is complete and does not contain a credential fix
 
 test('packaged book review exports the approved Markdown offline and preserves existing files',()=>{
   const dir=mkdtempSync(join(tmpdir(),'reading-review-'));
-  const zip=join(root,'dist/expert/reading-buddy-expert-0.9.1.zip');
+  const zip=join(root,'dist/expert/reading-buddy-expert-0.9.2.zip');
   const unpack=spawnSync('unzip',['-q',zip,'-d',dir],{encoding:'utf8'});
   assert.equal(unpack.status,0,unpack.stderr);
   const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');

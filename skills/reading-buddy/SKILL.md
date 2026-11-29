@@ -4,7 +4,7 @@ display_name: 读书搭子
 description: 从读者选定的笔记中提炼书评论点并导出带出处的 Markdown，将同段公开想法与读者的判断对读，从手工摘录或选定笔记建立本地共读书签，恢复上次讨论并追加观点变化。在用户本机处理微信读书书架与统计、选定笔记、私人读书卡片和阅读工作台。用于查看个人阅读数据、生成本地工作台、整理已选笔记、恢复本机历史数据，以及按书或段落发现公开想法作者；用户只粘贴摘录或讨论阅读方法时可直接对话，无需授权。
 description_zh: 支持免授权摘录共读与观点续谈。在用户本机处理微信读书书架与统计、选定笔记、私人读书卡片和阅读工作台；按需同步，免连接器，不依赖业务云端服务。
 description_en: Resume book discussions from local bookmarks or pasted passages. Local WeRead shelves and stats, selected reading notes, private cards, reading workspaces, and explicit recovery of local history.
-version: 0.9.0
+version: 0.9.2
 author: 北京海纳福星文化传媒有限公司
 allowed-tools: Bash
 ---
