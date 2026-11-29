@@ -456,8 +456,10 @@ test('upgrade response pauses sync, retains snapshot, and provides actionable ve
   let stderr='';
   assert.equal(await runCli(['sync'],{stderr:text=>{stderr=text;}}),1);
   const error=JSON.parse(stderr).error;
-  assert.deepEqual(error.upgradeInfo,{currentVersion:'1.0.5',latestVersion:'1.0.6',officialSkillUrl:'https://cdn.weread.qq.com/skills/weread-skills.zip'});
+  // 首次请求带内置 1.0.5，被拒后自动适配 1.0.6 重试仍被拒，此时才暂停并报告完整版本链路。
+  assert.deepEqual(error.upgradeInfo,{currentVersion:'1.0.5',latestVersion:'1.0.6',officialSkillUrl:'https://cdn.weread.qq.com/skills/weread-skills.zip',appliedVersion:'1.0.6'});
   assert.match(error.message,/暂停操作/);
+  assert.match(error.message,/自动适配/);
   assert.deepEqual(readProfile().snapshot,before);
 });
 
@@ -580,4 +582,63 @@ test('two fresh sessions appending to the same bookmark cannot silently overwrit
   const history = run(['bookmark-resume',saved.json.key],{env}).json;
   assert.equal(history.total,2);
   assert.equal(history.entries[0].parent,saved.json.id);
+});
+
+// —— 网关韧性：版本自动适配、短暂限流就地重试、失败诊断 ——
+test('gateway adapts to a newer required skill version, persists it, and reports it via doctor',async()=>{
+  const {readProfile,learnedSkillVersion,dataDir,accountId}=await import('../server/storage.mjs');
+  const {unlinkSync}=await import('node:fs');
+  const {join}=await import('node:path');
+  // 先清除限流测试遗留的跨进程退避期限，避免本组用例被上一组持久化的 retryAt 拦截。
+  try{unlinkSync(join(dataDir,`request-state-${accountId()}.json`));}catch{}
+  const {activeSkillVersion}=await import('../server/weread.mjs');
+  assert.equal(activeSkillVersion(),'1.0.6','前一用例已把进程内版本适配到 1.0.6（未持久化）');
+  let seen=[];
+  mockGateway((apiName,body)=>{
+    seen.push(body.skill_version);
+    if(body.skill_version!=='1.0.7')return jsonResponse({upgrade_info:{current_version:body.skill_version,latest_version:'1.0.7'}});
+    switch(apiName){
+      case '/readdata/detail':return jsonResponse({readLongest:[],readTimes:{},totalReadTime:0,readDays:0});
+      case '/shelf/sync':return jsonResponse({books:[],albums:[],mp:{}});
+      case '/user/notebooks':return jsonResponse({books:[],totalBookCount:0,totalNoteCount:0});
+      default:return jsonResponse({errcode:1},500);
+    }});
+  let stdout='';let stderr='';
+  const code=await runCli(['sync'],{stdout:text=>{stdout=text;},stderr:text=>{stderr=text;}});
+  assert.equal(code,0,stderr);
+  assert.deepEqual([...new Set(seen)],['1.0.6','1.0.7'],'被拒后立即用服务器要求的版本重试');
+  assert.equal(activeSkillVersion(),'1.0.7');
+  assert.equal(learnedSkillVersion(),'1.0.7','适配成功后按账户持久化');
+  let doctorOut='';
+  await runCli(['doctor'],{stdout:text=>{doctorOut=text;}});
+  const doctor=JSON.parse(doctorOut);
+  assert.equal(doctor.wereadSkillVersion,'1.0.7');
+  assert.equal(doctor.wereadSkillVersionBaseline,'1.0.5');
+});
+
+test('short rate-limit windows retry in place instead of failing the sync',async()=>{
+  let calls=0;
+  mockGateway((apiName,body)=>{
+    if(calls===0){calls++;return {status:429,ok:false,headers:new Map([['retry-after','1']]),json:async()=>({})};}
+    switch(apiName){
+      case '/readdata/detail':return jsonResponse({readLongest:[],readTimes:{},totalReadTime:0,readDays:0});
+      case '/shelf/sync':return jsonResponse({books:[],albums:[],mp:{}});
+      case '/user/notebooks':return jsonResponse({books:[],totalBookCount:0,totalNoteCount:0});
+      default:return jsonResponse({errcode:1},500);
+    }});
+  let stderr='';
+  const code=await runCli(['sync'],{stderr:text=>{stderr=text;}});
+  assert.equal(code,0,stderr,'Retry-After ≤5s 时应就地退避重试而不是失败');
+});
+
+test('gateway failures are classified locally for doctor diagnostics',async()=>{
+  mockGateway(()=>jsonResponse({errcode:401},401));
+  let stderr='';
+  await runCli(['sync'],{stderr:text=>{stderr=text;}});
+  let doctorOut='';
+  await runCli(['doctor'],{stdout:text=>{doctorOut=text;}});
+  const stats=JSON.parse(doctorOut).recentGatewayFailures;
+  assert.ok(stats.total>0,'应有失败记录');
+  assert.ok(stats.categories.auth,'授权失败应计入 auth 分类');
+  assert.ok(stats.recent.at(-1).ts,'最近失败应带时间戳');
 });

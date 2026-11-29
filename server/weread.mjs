@@ -1,40 +1,76 @@
 import {createHash} from 'node:crypto';
-import {getKey,readProfile,updateProfile,accountId,acquireSyncLease,retryDeadline,persistRetryDeadline} from './storage.mjs';
+import {getKey,readProfile,updateProfile,accountId,acquireSyncLease,retryDeadline,persistRetryDeadline,learnedSkillVersion,persistLearnedSkillVersion,recordGatewayFailure} from './storage.mjs';
 import {normalizePeriod,normalizeShelf,finite,safeLink,safeCover,dayKey} from './domain.mjs';
 const gateway='https://i.weread.qq.com/api/agent/gateway';
-// 与经核实的微信读书官方 weread-skills 版本对应；升级时需同时核对接口规范。
+// 与经核实的微信读书官方 weread-skills 版本对应；这是打包时的基线。
+// 运行中若网关返回 upgrade_info，会自动采用其 latest_version 并重试，成功后按账户持久化（见 persistLearnedSkillVersion），
+// 因此上游要求新版本时无需等待专家包重新发布。
 export const WEREAD_SKILL_VERSION='1.0.5';
 const officialSkillUrl='https://cdn.weread.qq.com/skills/weread-skills.zip';
+let skillVersion=learnedSkillVersion()||WEREAD_SKILL_VERSION;
+export const activeSkillVersion=()=>skillVersion;
 let active=0,queue=[],syncPromise=null;
 const CACHE_AGE=15*60*1000;
+// 请求节奏（最小间隔）：把突发请求摊平，降低触发 429 的概率；测试可用 READING_GATEWAY_PACE_MS=0 关闭。
+const PACE_MS=Math.max(0,Number.isFinite(Number(process.env.READING_GATEWAY_PACE_MS))?Number(process.env.READING_GATEWAY_PACE_MS):350);
+let lastStart=0;
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export const syncStatus={running:false,stage:'',error:null,errorStatus:null,startedAt:null,skipped:false};
 export class ReaderError extends Error {constructor(message,status=400){super(message);this.status=status;}}
-async function slot(){if(active>=3)await new Promise(resolve=>queue.push(resolve));else active++;}
+async function slot(){
+ if(active>=3)await new Promise(resolve=>queue.push(resolve));else active++;
+ if(PACE_MS>0){const wait=lastStart+PACE_MS-Date.now();if(wait>0)await sleep(wait);}
+ lastStart=Date.now();
+}
 function release(){const next=queue.shift();if(next)next();else active--;}
 function fresh(stamp,maxAge=CACHE_AGE){const age=Date.now()-Date.parse(stamp||'');return Number.isFinite(age)&&age>=0&&age<maxAge;}
+function categoryOf(status){return status===429?'rate_limited':status===401||status===403?'auth':status===409?'upgrade':status>=500?'server':'api';}
 export async function gatewayCall(apiName,params={},credential=getKey()){
  if(!credential)throw new ReaderError('请先配置微信读书授权。',401);
  const identity=createHash('sha256').update(credential).digest('hex').slice(0,20);
  const checkBackoff=()=>{const deadline=retryDeadline(identity);if(Date.now()<deadline)throw Object.assign(new ReaderError('微信读书请求较多，请在 retryAt 之后重试；本机历史数据仍可使用。',429),{retryAt:new Date(deadline).toISOString()});};
- checkBackoff();await slot();
- try{
-  checkBackoff();
-  const res=await fetch(gateway,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({...params,api_name:apiName,skill_version:WEREAD_SKILL_VERSION}),signal:AbortSignal.timeout(15000)});
-  if(res.status===429){const raw=res.headers?.get?.('retry-after');const seconds=raw?Number(raw):NaN;const parsed=raw?Date.parse(raw):NaN;const wait=Number.isFinite(seconds)?seconds*1000:Number.isFinite(parsed)?parsed-Date.now():60000;const deadline=Date.now()+Math.max(1000,Math.min(wait,3600000));persistRetryDeadline(deadline,identity);throw Object.assign(new ReaderError('微信读书请求较多，请在 retryAt 之后重试；本机历史数据仍可使用。',429),{retryAt:new Date(deadline).toISOString()});}
-  if(res.status===401||res.status===403)throw new ReaderError(process.env.READING_AUTH_MODE==='workbuddy'
+ checkBackoff();
+ let adapted=false; // 本次调用链里是否自动切换过 skill_version；成功后要持久化。
+ for(let attempt=0;attempt<3;attempt++){
+  await slot();
+  try{
+   checkBackoff();
+   const res=await fetch(gateway,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({...params,api_name:apiName,skill_version:skillVersion}),signal:AbortSignal.timeout(15000)});
+   if(res.status===429){
+    const raw=res.headers?.get?.('retry-after');const seconds=raw?Number(raw):NaN;const parsed=raw?Date.parse(raw):NaN;
+    const waitMs=Number.isFinite(seconds)&&seconds>=0?seconds*1000:Number.isFinite(parsed)?parsed-Date.now():NaN;
+    // 服务器给出短暂限流窗口（≤5s）且还有重试机会时，就地退避重试；否则保留原有跨进程退回语义。
+    if(Number.isFinite(waitMs)&&waitMs<=5000&&attempt<2){await sleep(Math.max(1000,waitMs)+Math.random()*500);continue;}
+    const deadline=Date.now()+Math.max(1000,Math.min(Number.isFinite(waitMs)?waitMs:60000,3600000));persistRetryDeadline(deadline,identity);
+    throw Object.assign(new ReaderError('微信读书请求较多，请在 retryAt 之后重试；本机历史数据仍可使用。',429),{retryAt:new Date(deadline).toISOString()});
+   }
+   if(res.status===401||res.status===403){recordGatewayFailure('auth',identity);throw new ReaderError(process.env.READING_AUTH_MODE==='workbuddy'
     ?'微信读书授权失效，请在 WorkBuddy 连接器设置中重新连接。'
-    :'微信读书授权失效，请重新配置授权。',401);
-  if(!res.ok)throw new ReaderError(`微信读书服务暂不可用（${res.status}），已保留历史记录。`,502);
-  const d=await res.json();
-  if(d.upgrade_info){
-   const latest=typeof d.upgrade_info.latest_version==='string'&&/^\d+\.\d+\.\d+$/.test(d.upgrade_info.latest_version)?d.upgrade_info.latest_version:null;
-   const upgradeInfo={currentVersion:WEREAD_SKILL_VERSION,latestVersion:latest,officialSkillUrl};
-   throw Object.assign(new ReaderError(`微信读书要求升级技能，已暂停操作（当前 ${WEREAD_SKILL_VERSION}${latest?`，最新 ${latest}`:''}）。请通过专家发布方获取兼容更新后重试；暂勿更换 Key。官方技能包（供核对版本）：${officialSkillUrl}`,409),{upgradeInfo});
+    :'微信读书授权失效，请重新配置授权。',401);}
+   if(!res.ok){
+    if(res.status>=500&&attempt<2){await sleep(400*2**attempt+Math.random()*250);continue;}
+    recordGatewayFailure('server',identity);throw new ReaderError(`微信读书服务暂不可用（${res.status}），已保留历史记录。`,502);
+   }
+   const d=await res.json();
+   if(d.upgrade_info){
+    const latest=typeof d.upgrade_info.latest_version==='string'&&/^\d+\.\d+\.\d+$/.test(d.upgrade_info.latest_version)?d.upgrade_info.latest_version:null;
+    if(latest&&latest!==skillVersion&&attempt<2){skillVersion=latest;adapted=true;continue;} // 立即用新版本重试。
+    const upgradeInfo={currentVersion:WEREAD_SKILL_VERSION,latestVersion:latest,officialSkillUrl,appliedVersion:skillVersion};
+    recordGatewayFailure('upgrade',identity);
+    throw Object.assign(new ReaderError(`微信读书要求升级技能，已暂停操作（包内置 ${WEREAD_SKILL_VERSION}${latest?`，服务器要求 ${latest}`:''}）。已尝试自动适配（当前生效 ${skillVersion}）仍被拒绝；请通过专家发布方获取兼容更新后重试；暂勿更换 Key。官方技能包（供核对版本）：${officialSkillUrl}`,409),{upgradeInfo});
+   }
+   if(d.errcode){recordGatewayFailure('api',identity);throw new ReaderError(`微信读书未能完成请求（错误码 ${Number(d.errcode)||'未知'}）。`,502);}
+   if(adapted)persistLearnedSkillVersion(skillVersion,identity);
+   return d;
+  }catch(e){
+   if(e instanceof ReaderError)throw e;
+   if(attempt>=2){recordGatewayFailure('network',identity);throw new ReaderError('暂时无法连接微信读书，已保留上次成功数据。',502);}
+   await sleep(400*2**attempt+Math.random()*250);
   }
-  if(d.errcode)throw new ReaderError(`微信读书未能完成请求（错误码 ${Number(d.errcode)||'未知'}）。`,502);
-  return d;
- }catch(e){if(e instanceof ReaderError)throw e;throw new ReaderError('暂时无法连接微信读书，已保留上次成功数据。',502);}
- finally{release();}
+  finally{release();}
+ }
+ recordGatewayFailure('network',identity);
+ throw new ReaderError('暂时无法连接微信读书，已保留上次成功数据。',502);
 }
 function noteDate(stamp,zone){try{return stamp?dayKey(new Date(Number(stamp)*1000),zone):'';}catch{return '';}}
 async function withLease(held,identity,fn){const unlock=held?null:acquireSyncLease(identity);try{return await fn();}finally{unlock?.();}}

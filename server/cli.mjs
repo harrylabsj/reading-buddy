@@ -146,7 +146,7 @@ function canonicalPath(p){const resolved=resolve(p);let probe=resolved;const tai
 // 报告/备份导出不得覆盖凭证文件或任一模式（live/demo）的受管数据文件。
 function ensureSafeOutput(target){
   const t=canonicalPath(target);
-  if(dirname(t)===canonicalPath(dataDir)&&/^(profile-|request-state-|before-import-)/.test(basename(t)))throw badArgs('输出路径与受保护的凭证或数据文件冲突，请换一个路径。');
+  if(dirname(t)===canonicalPath(dataDir)&&/^(profile-|request-state-|skill-version-|gateway-log-|before-import-)/.test(basename(t)))throw badArgs('输出路径与受保护的凭证或数据文件冲突，请换一个路径。');
   for(const protectedPath of managedDataPaths())
     if(t===canonicalPath(protectedPath))throw badArgs('输出路径与受保护的凭证或数据文件冲突，请换一个路径。');
   return resolve(target);}
@@ -186,7 +186,9 @@ export async function runCli(argv,io={}){
     if(cmd==='doctor'){
       const p=readProfile(mode),configured=mode==='demo'?true:!!getKey();
       const state=mode==='demo'?'demo':p.snapshot?'ready':p.bookmarkEntries.length?'local-reading':configured?'needs-sync':'needs-auth';
-      return send({ok:true,version:VERSION,wereadSkillVersion:weread.WEREAD_SKILL_VERSION,nodeVersion:process.versions.node,nodeCompatible:Number(process.versions.node.split('.')[0])>=20,mode,state,configured,authorizationVerified:false,bookmarkCount:listBookmarks(p.bookmarkEntries).length,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,historyAvailable:mode==='live'&&hasProfileHistory(),retryAt:mode==='live'&&retryDeadline()>Date.now()?new Date(retryDeadline()).toISOString():null,hint:state==='needs-auth'?setupHint:state==='needs-sync'?'如用户已要求同步，运行 sync --scope basic。':'优先使用本机数据；只有用户要求刷新时才联网。'});
+      // 最近网关失败分布：只有分类与时间，不含请求内容；帮助把"同步失败"说清楚是限流、授权还是版本问题。
+      const recentGatewayFailures=mode==='demo'?undefined:storage.gatewayFailureStats(accountId());
+      return send({ok:true,version:VERSION,wereadSkillVersion:weread.activeSkillVersion(),wereadSkillVersionBaseline:weread.WEREAD_SKILL_VERSION,nodeVersion:process.versions.node,nodeCompatible:Number(process.versions.node.split('.')[0])>=20,mode,state,configured,authorizationVerified:false,bookmarkCount:listBookmarks(p.bookmarkEntries).length,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,historyAvailable:mode==='live'&&hasProfileHistory(),retryAt:mode==='live'&&retryDeadline()>Date.now()?new Date(retryDeadline()).toISOString():null,recentGatewayFailures,hint:state==='needs-auth'?setupHint:state==='needs-sync'?'如用户已要求同步，运行 sync --scope basic。':'优先使用本机数据；只有用户要求刷新时才联网。'});
     }
     if(cmd==='status'){
       const state=getState(mode);
