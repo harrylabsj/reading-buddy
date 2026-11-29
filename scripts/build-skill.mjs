@@ -18,7 +18,7 @@ copyFileSync(join(src,'SKILL.md'),join(out,'SKILL.md'));
 for(const name of readdirSync(join(src,'references')))copyFileSync(join(src,'references',name),join(out,'references',name));
 if(offline)copyFileSync(join(root,'skills/reading-buddy/references/book-review.md'),join(out,'references/book-review.md'));
 // 报告需要复用已生成的图片素材（内嵌进 HTML）；随包分发，脚本按自身位置查找，不依赖仓库路径。
-for(const name of ['reading-light.png','demo-book.png'])copyFileSync(join(root,'public','assets',name),join(out,'assets',name));
+for(const name of ['reading-light.jpg','demo-book.jpg'])copyFileSync(join(root,'public','assets',name),join(out,'assets',name));
 
 // 交付边界自检：文本文件内不得出现 node_modules、连接器清单、凭证、MCP 运行时、本机绝对路径或开发端口。
 const banned=[/node_modules/,/connector-meta/,/token-schema/,/mcp\.json/,/runtime\.json/,/localhost:3788/,/@modelcontextprotocol/,/StdioServerTransport/,new RegExp(root.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))];

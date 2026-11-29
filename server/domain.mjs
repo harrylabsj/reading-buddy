@@ -57,7 +57,7 @@ export function validateBackup(raw, expectedMode) {
   const parsed = profileSchema.parse(raw);
   if (parsed.mode !== expectedMode) throw Object.assign(new Error('示例数据与个人数据不能混合导入，请切换对应模式。'),{status:400});
   if (parsed.snapshot) {
-    for (const b of parsed.snapshot.books) { b.deepLink = safeLink(b.deepLink); b.cover = parsed.mode === 'demo' && b.cover === '/assets/demo-book.png' ? b.cover : safeCover(b.cover); }
+    for (const b of parsed.snapshot.books) { b.deepLink = safeLink(b.deepLink); b.cover = parsed.mode === 'demo' && (b.cover === '/assets/demo-book.jpg' || b.cover === '/assets/demo-book.png') ? b.cover : safeCover(b.cover); }
     for (const n of parsed.snapshot.notes) n.deepLink = safeLink(n.deepLink);
   }
   for(const session of parsed.readerDiscoveries)for(const c of session.candidates)c.url=safeLink(c.url);
@@ -77,7 +77,7 @@ export function mergeBackup(current, incoming) {
 export function demoProfile(zone = 'Asia/Shanghai') {
   const p = newProfile('demo'), now = new Date(), today = dayKey(now,zone), range = periodRange(today), dayCount = Math.round((Date.parse(today) - Date.parse(range.start)) / 86400000) + 1;
   const vals = [30, 25, 40, 35, 20, 15, 20], days = Object.fromEntries(Array.from({ length: dayCount }, (_, i) => [shiftDay(range.start, i), vals[i] * 60]));
-  const book = { id: 'demo-mountain', title: '山间来信', author: '林禾', cover: '/assets/demo-book.png', progress: 42, done: false, lastRead: Math.floor(now.getTime()/1000), deepLink: null, rating: null, weeklySeconds: Object.values(days).reduce((a,b)=>a+b,0), reviewCount: 2, highlightCount: 3, bookmarkCount: 0, finishDate: null, notesFetchedAt: now.toISOString() };
+  const book = { id: 'demo-mountain', title: '山间来信', author: '林禾', cover: '/assets/demo-book.jpg', progress: 42, done: false, lastRead: Math.floor(now.getTime()/1000), deepLink: null, rating: null, weeklySeconds: Object.values(days).reduce((a,b)=>a+b,0), reviewCount: 2, highlightCount: 3, bookmarkCount: 0, finishDate: null, notesFetchedAt: now.toISOString() };
   const notes = ['把日常过好，就是一种不平凡。', '山不只是风景，也是一种与自己的对话。', '时间从不匆忙，匆忙的是我们。'].map((quote,i)=>({id:'demo-note-'+i,bookId:book.id,title:book.title,chapter:'第 '+(i+1)+' 章 · 示例摘录',quote,thought:'',date:shiftDay(today,-i),type:'highlight',deepLink:null}));
   const weekly = {...range,days,totalSeconds:Object.values(days).reduce((a,b)=>a+b,0),readDays:dayCount,fetchedAt:now.toISOString(),source:'示例数据'};
   p.settings.primaryBookId=book.id;p.settings.timeZone=zone;

@@ -11,10 +11,11 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;
 const jsonForScript=value=>JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 
 // 复用仓库已生成的图片素材（不新造插图）：优先取 Skill 包内 assets/，其次源码仓库 public/assets/。
+// 图片为 JPEG（历史版本为 PNG，两种扩展名都尝试，保证旧包/旧缓存仍可用）。
 const here=dirname(fileURLToPath(import.meta.url));
 const ASSET_DIRS=[join(here,'..','assets'),join(here,'assets'),join(here,'..','public','assets')];
-function loadAsset(name){for(const dir of ASSET_DIRS){try{return readFileSync(join(dir,name));}catch{}}return null;}
-const pngDataUri=buf=>buf?'data:image/png;base64,'+buf.toString('base64'):null;
+const MIME_BY_EXT={'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png'};
+function assetDataUri(stem){for(const dir of ASSET_DIRS){for(const ext of ['.jpg','.png']){try{const buf=readFileSync(join(dir,stem+ext));return `data:${MIME_BY_EXT[ext]};base64,${buf.toString('base64')}`;}catch{}}}return null;}
 
 function bars(period,today,goal){
  if(!period)return '<p class="muted">本周期统计数据尚未同步。</p>';
@@ -99,9 +100,9 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const todayMins=todaySeconds===null?null:Math.floor(todaySeconds/60);
  const gap=todayMins===null?null:Math.max(0,settings.goal-todayMins);
  const finished=(snapshot?.books||[]).filter(b=>b.finishDate&&weekly&&b.finishDate>=weekly.start&&b.finishDate<=today);
- const demoCoverUri=pngDataUri(loadAsset('demo-book.png'));
- const heroImageUri=pngDataUri(loadAsset('reading-light.png'));
- const reportCover=cover=>cover==='/assets/demo-book.png'?(demoCoverUri||null):(safeCover(cover)||null);
+ const demoCoverUri=assetDataUri('demo-book');
+ const heroImageUri=assetDataUri('reading-light');
+ const reportCover=cover=>(cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png')?(demoCoverUri||null):(safeCover(cover)||null);
  const discoveries=profile.readerDiscoveries?.length?profile.readerDiscoveries:(mode==='demo'?[demoReaders()]:[]);
  const data={readers:discoveries.map(s=>({id:s.id,title:s.title,query:s.query,fetchedAt:s.fetchedAt,coverage:s.coverage,demo:s.demo,views:Object.fromEntries(['popular','resonance','perspective'].map(v=>[v,readerView(s,v).map(c=>({...c,url:s.demo?null:safeLink(c.url)}))]))})),mode,today,settings:{goal:settings.goal},primaryBookId:settings.primaryBookId,
   books:(snapshot?.books||[]).map(b=>({id:b.id,title:b.title,author:b.author,cover:reportCover(b.cover),progress:b.progress,done:b.done,weeklySeconds:b.weeklySeconds,finishDate:b.finishDate,deepLink:safeLink(b.deepLink)})),

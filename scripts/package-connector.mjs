@@ -11,7 +11,7 @@ rmSync(out, {recursive:true, force:true});
 mkdirSync(join(out, 'assets'), {recursive:true});
 for (const file of ['mcp.json', 'icon.svg']) copyFileSync(join('workbuddy', file), join(out, file));
 for (const file of ['reading-buddy-connector.mjs', 'dashboard.html']) copyFileSync(join('dist/mcp', file), join(out, file));
-for (const file of ['reading-light.png', 'demo-book.png']) copyFileSync(join('public/assets', file), join(out, 'assets', file));
+for (const file of ['reading-light.jpg', 'demo-book.jpg']) copyFileSync(join('public/assets', file), join(out, 'assets', file));
 cpSync('workbuddy/skills/reading-buddy', join(out, 'skills/reading-buddy-connector'), {recursive:true});
 
 const meta = JSON.parse(readFileSync('workbuddy/connector-meta.json', 'utf8'));

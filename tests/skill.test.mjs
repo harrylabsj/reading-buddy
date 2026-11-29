@@ -15,7 +15,7 @@ test('build produces a portable connector-free Skill package with required metad
   assert.equal(build.status,0,build.stderr);
   const files=listFiles(OUT);
   assert.ok(files.length>=6);
-  for(const name of ['SKILL.md','scripts/reading-buddy.mjs','references/commands.md','references/security.md','assets/reading-light.png','assets/demo-book.png'])
+  for(const name of ['SKILL.md','scripts/reading-buddy.mjs','references/commands.md','references/security.md','assets/reading-light.jpg','assets/demo-book.jpg'])
     assert.ok(existsSync(join(OUT,name)),'缺少 '+name);
   // 不得包含连接器清单、MCP 运行时、node_modules 目录或 runtime.json
   for(const name of ['mcp.json','connector-meta.json','token-schema.json','runtime.json','package.json'])assert.ok(!existsSync(join(OUT,name)),'不得包含 '+name);
@@ -84,7 +84,8 @@ test('built Skill generates a self-contained demo report with embedded generated
   assert.equal(r.status,0,r.stderr);
   const html=readFileSync(report,'utf8');
   // 示例报告完全自包含：复用已生成素材（内嵌 data URI），不产生任何外部资源请求
-  assert.ok((html.match(/data:image\/png;base64,/g)||[]).length>=2,'报告需内嵌生成的阅读灯与示例书素材');
+  const embedded=(html.match(/data:image\/(jpeg|png);base64,/g)||[]).length;
+  assert.ok(embedded>=2,'报告需内嵌生成的阅读灯与示例书素材');
   assert.ok(!/src="https?:\/\//.test(html),'示例报告不得引用外部图片地址');
   assert.ok(!/<script[^>]+src=/.test(html),'报告不得引用外部脚本');
   assert.ok(html.includes('山间来信'),'示例书名需出现在报告中');

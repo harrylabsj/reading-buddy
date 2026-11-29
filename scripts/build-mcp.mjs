@@ -8,8 +8,8 @@ const [ui, connector] = await Promise.all([
   build({ entryPoints: ['src/mcp-entry.jsx'], bundle: true, minify: true, format: 'iife', write: false, target }),
   build({ entryPoints: ['server/mcp-launcher.mjs'], bundle: true, minify: true, platform: 'node', format: 'esm', write: false, target, external: ['node:*'], define: { __READING_CONNECTOR__: 'true' } }),
 ]);
-const assets = Object.fromEntries(['reading-light.png', 'demo-book.png'].map(name => {
-  const type = 'image/png';
+const assets = Object.fromEntries(['reading-light.jpg', 'demo-book.jpg'].map(name => {
+  const type = 'image/jpeg';
   return [`/assets/${name}`, `data:${type};base64,${readFileSync(resolve(root, 'public/assets', name)).toString('base64')}`];
 }));
 const css = readFileSync(resolve(root, 'src/styles.css'), 'utf8');
