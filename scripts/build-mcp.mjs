@@ -6,7 +6,7 @@ const root = resolve('.');
 const target = 'es2022';
 const [ui, connector] = await Promise.all([
   build({ entryPoints: ['src/mcp-entry.jsx'], bundle: true, minify: true, format: 'iife', write: false, target }),
-  build({ entryPoints: ['server/mcp-launcher.mjs'], bundle: true, minify: true, platform: 'node', format: 'esm', write: false, target, external: ['node:*'] }),
+  build({ entryPoints: ['server/mcp-launcher.mjs'], bundle: true, minify: true, platform: 'node', format: 'esm', write: false, target, external: ['node:*'], define: { __READING_CONNECTOR__: 'true' } }),
 ]);
 const assets = Object.fromEntries(['reading-light.png', 'demo-book.png'].map(name => {
   const type = 'image/png';

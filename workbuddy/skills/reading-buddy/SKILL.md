@@ -1,11 +1,11 @@
 ---
-name: reading-buddy
+name: reading-buddy-connector
 description: 在用户确认的范围内查看个人微信读书书架、阅读统计和指定书籍笔记，并生成或保存读书卡片和阅读复盘。
 ---
 
 # 读书搭子
 
-本连接器在用户电脑本地运行。微信读书凭证由 WorkBuddy 连接器设置保存和注入；不要向用户索取、复述、输出或写入 `WEREAD_API_KEY`。
+本连接器在用户电脑本地运行。授权由 WorkBuddy 提供表单。连接失效时从连接器管理重新连接。
 
 ## 使用原则
 
@@ -22,6 +22,7 @@ description: 在用户确认的范围内查看个人微信读书书架、阅读�
 - “我该继续读什么”：调用 `reading_search_books`，默认筛选 `reading`，给出少量明确进度的书。
 - “整理这本书的笔记”：先查询并必要时刷新该书笔记，再准备卡片草稿。
 - “复盘本周阅读”：调用 `reading_prepare_review`，说明统计更新时间、已载入笔记范围与可能的数据缺口。
+- `reading_buddy_task` 支持同步、目录、段落对读、书签、书评与本地报告。命令选项放在 options，选定材料放在 input。notes 默认只读目录，正文通过用户选定的 note-ids 查询。书签、卡片、历史恢复和书评导出等写入须经用户确认后传 confirmed=true。
 
 ## 云端模型提示
 

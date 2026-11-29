@@ -2,7 +2,6 @@
 import {action,getState} from './service.mjs';
 import {getKey,readProfile} from './storage.mjs';
 import {noteExcerpts} from './selection.mjs';
-import {syncAll} from './weread.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readFileSync, existsSync } from 'node:fs';
@@ -16,7 +15,6 @@ const mode=z.enum(['live','demo']).default('live').describe('live 为个人数�
 const respond=fn=>async(args)=>{try{const d=await fn(args);return {content:[{type:'text',text:JSON.stringify(d)}],structuredContent:d};}catch(e){return {isError:true,content:[{type:'text',text:e.message}]};}};
 const readOnly={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 server.registerTool('reading_open_dashboard',{title:'打开阅读看板',description:'在 WorkBuddy 内打开完整本地阅读看板，不启动HTTP服务。此工具只向模型返回简要概览；界面数据通过仅界面可见的工具获取。',inputSchema:{mode},annotations:readOnly,_meta:{ui:{resourceUri:'ui://reading-buddy/dashboard.html'}}},respond(async({mode})=>{
- if(mode==='live'&&getKey()&&!readProfile().snapshot)void syncAll();
  const d=await api('state',mode),book=d.snapshot?.books.find(b=>b.id===d.settings.primaryBookId),weekly=d.snapshot?.weekly;
  return {mode,today:d.today,localOnly:true,connected:d.connection.connected,syncedAt:d.snapshot?.syncedAt||null,sync:d.sync,goal:d.settings.goal,primaryBook:book?{id:book.id,title:book.title,author:book.author,progress:book.progress}:null,todaySeconds:weekly?.end===d.today?(weekly.days[d.today]??null):null,weeklySeconds:weekly?.end===d.today?weekly.totalSeconds:null,counts:d.snapshot?.totals||null};
 }));
@@ -29,4 +27,8 @@ server.registerTool('reading_save_card',{title:'保存确认后的卡片',descri
 const uiResult=fn=>async args=>{try{return {content:[{type:'text',text:'本地界面操作完成。'}],_meta:{readingData:await fn(args)}};}catch(e){return {isError:true,content:[{type:'text',text:e instanceof z.ZodError?'数据格式不正确。':e.message}]};}};
 server.registerTool('reading_ui_state',{description:'仅供本地看板获取界面状态。书架、笔记和卡片仅放入UI元数据，不写入模型可见文本。',inputSchema:{mode},annotations:readOnly,_meta:{ui:{visibility:['app']}}},uiResult(async({mode})=>getState(mode)));
 server.registerTool('reading_ui_action',{description:'仅供用户在看板中点击操作。凭证不能通过此工具传入。',inputSchema:{mode,operation:z.enum(['settings','sync','book','notes','reflection','draft','prepare-workbuddy','review','cards','import','export']),payload:z.unknown().optional()},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},_meta:{ui:{visibility:['app']}}},uiResult(async({mode,operation,payload})=>operation==='export'?readProfile(mode):action('/api/'+operation,mode,payload||{})));
+if (typeof __READING_CONNECTOR__ !== 'undefined' && __READING_CONNECTOR__) {
+ const {registerReadingTask} = await import('./mcp-reading-task.mjs');
+ registerReadingTask(server);
+}
 await server.connect(new StdioServerTransport());

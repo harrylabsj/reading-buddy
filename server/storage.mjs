@@ -6,9 +6,10 @@ import {listBookmarks} from './bookmarks.mjs';
 import {newProfile,demoProfile,profileSchema,dayKey} from './domain.mjs';
 const managed=process.env.READING_AUTH_MODE==='workbuddy';
 const skillMode=process.env.READING_AUTH_MODE==='skill';
+const offlineSkill=process.env.READING_AUTH_MODE==='offline-skill';
 function platformBase(kind){if(process.platform==='win32')return kind==='data'?(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local')):(process.env.APPDATA||join(homedir(),'AppData','Roaming'));if(process.platform==='darwin')return join(homedir(),'Library','Application Support');return kind==='data'?(process.env.XDG_DATA_HOME||join(homedir(),'.local','share')):(process.env.XDG_CONFIG_HOME||join(homedir(),'.config'));}
 // Skill 模式默认使用用户级平台数据目录，避免随工作目录散落；测试用 READING_DATA_DIR / READING_CONFIG_DIR 覆盖。
-const dataDirDefault=skillMode?join(platformBase('data'),'ReadingBuddy'):'./data';
+const dataDirDefault=skillMode||offlineSkill?join(platformBase('data'),'ReadingBuddy'):'./data';
 export const dataDir=resolve(process.env.READING_DATA_DIR||dataDirDefault);
 mkdirSync(dataDir,{recursive:true,mode:0o700});
 export function writePrivate(file,text){const tmp=file+'.'+randomBytes(5).toString('hex')+'.tmp';writeFileSync(tmp,text,{mode:0o600});renameSync(tmp,file);chmodSync(file,0o600);return file;}
@@ -17,8 +18,8 @@ const keyPattern=/^wrk-[A-Za-z0-9_-]{8,}$/;
 export const configDir=resolve(process.env.READING_CONFIG_DIR||join(platformBase('config'),'ReadingBuddy'));
 export const credentialPath=()=>join(configDir,'credentials.json');
 function storedKey(){try{const raw=JSON.parse(readFileSync(credentialPath(),'utf8'));return typeof raw.key==='string'&&keyPattern.test(raw.key)?raw.key:'';}catch{return '';}}
-let saved=null;if(!managed&&!skillMode)try{saved=JSON.parse(readFileSync(join(dataDir,'connection.json'),'utf8'));}catch{}
-let key=managed?(process.env.WEREAD_API_KEY||''):(skillMode?'':(saved?.disabled?'':saved?.key||process.env.WEREAD_API_KEY||''));
+let saved=null;if(!managed&&!skillMode&&!offlineSkill)try{saved=JSON.parse(readFileSync(join(dataDir,'connection.json'),'utf8'));}catch{}
+let key=managed?(process.env.WEREAD_API_KEY||''):(skillMode||offlineSkill?'':(saved?.disabled?'':saved?.key||process.env.WEREAD_API_KEY||''));
 // Skill 模式：优先环境变量，其次本机私有凭证文件（0600，绝不随备份/报告导出）。
 export const getKey=()=>skillMode?(process.env.WEREAD_API_KEY||storedKey()):key;
 export function setKey(value,persist=false){if(skillMode)throw Error('Skill 模式请使用「auth import」管理授权。');if(managed)throw Error('请在 WorkBuddy 连接器中管理授权。');key=value;if(persist)writeJson(join(dataDir,'connection.json'),{key:value});}

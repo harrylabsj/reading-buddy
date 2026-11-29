@@ -21,7 +21,9 @@ export async function gatewayCall(apiName,params={},credential=getKey()){
   checkBackoff();
   const res=await fetch(gateway,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({...params,api_name:apiName,skill_version:WEREAD_SKILL_VERSION}),signal:AbortSignal.timeout(15000)});
   if(res.status===429){const raw=res.headers?.get?.('retry-after');const seconds=raw?Number(raw):NaN;const parsed=raw?Date.parse(raw):NaN;const wait=Number.isFinite(seconds)?seconds*1000:Number.isFinite(parsed)?parsed-Date.now():60000;const deadline=Date.now()+Math.max(1000,Math.min(wait,3600000));persistRetryDeadline(deadline,identity);throw Object.assign(new ReaderError('微信读书请求较多，请在 retryAt 之后重试；本机历史数据仍可使用。',429),{retryAt:new Date(deadline).toISOString()});}
-  if(res.status===401||res.status===403)throw new ReaderError('微信读书授权失效，请重新导入本机凭证。',401);
+  if(res.status===401||res.status===403)throw new ReaderError(process.env.READING_AUTH_MODE==='workbuddy'
+    ?'微信读书授权失效，请在 WorkBuddy 连接器设置中重新连接。'
+    :'微信读书授权失效，请重新配置授权。',401);
   if(!res.ok)throw new ReaderError(`微信读书服务暂不可用（${res.status}），已保留历史记录。`,502);
   const d=await res.json();
   if(d.upgrade_info){

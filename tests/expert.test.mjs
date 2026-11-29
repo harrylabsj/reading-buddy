@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {join, resolve} from 'node:path';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+import {demoProfile} from '../server/domain.mjs';
 
 const root=resolve('.');
 const out=join(root,'dist','expert','reading-buddy-expert');
@@ -22,7 +25,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   const manifest=JSON.parse(readFileSync(join(out,'.codebuddy-plugin','plugin.json'),'utf8'));
   assert.equal(manifest.name,'reading-buddy-expert');
   assert.equal(manifest.expertType,'agent');
-  assert.equal(manifest.version,'0.9.0');
+  assert.equal(manifest.version,'0.9.1');
   assert.equal(manifest.agentName,'reading-buddy-expert');
   assert.deepEqual(manifest.skills,['./skills/reading-buddy']);
   assert.equal(manifest.categoryId,'15-Education');
@@ -42,15 +45,19 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   assert.ok(chinese>=40&&chinese<=50,'中文市场简介须为 40—50 字');
   assert.ok(statSync(join(out,'avatars','reading-buddy.png')).size<=500*1024);
   const agent=readFileSync(join(out,'agents','reading-buddy-expert.md'),'utf8');
-  assert.match(agent,/auth import/);
-  assert.match(agent,/不依赖 Buddy 应用 OAuth/);
+  assert.equal(manifest.dependencies,undefined);
+  assert.doesNotMatch(agent,/reading_buddy_task|连接器/);
+  for(const file of ['agents/reading-buddy-expert.md','skills/reading-buddy/SKILL.md',
+    'skills/reading-buddy/references/security.md','skills/reading-buddy/references/commands.md']){
+    assert.doesNotMatch(readFileSync(join(out,file),'utf8'),/auth\s+(import|revoke)|WEREAD_API_KEY|credentials\.json/);
+  }
   assert.doesNotMatch(agent,/reading_prepare_card|reading_save_card/);
 });
 
 test('expert candidate archive is complete and does not contain a credential fixture',()=>{
   const packed=spawnSync(process.execPath,['scripts/package-expert.mjs'],{cwd:root,encoding:'utf8'});
   assert.equal(packed.status,0,packed.stderr);
-  const zip=join(root,'dist','expert','reading-buddy-expert-0.9.0.zip');
+  const zip=join(root,'dist','expert','reading-buddy-expert-0.9.1.zip');
   assert.ok(existsSync(zip));
   const listed=spawnSync('unzip',['-Z1',zip],{encoding:'utf8'});
   assert.equal(listed.status,0,listed.stderr);
@@ -60,7 +67,7 @@ test('expert candidate archive is complete and does not contain a credential fix
 
 test('packaged book review exports the approved Markdown offline and preserves existing files',()=>{
   const dir=mkdtempSync(join(tmpdir(),'reading-review-'));
-  const zip=join(root,'dist/expert/reading-buddy-expert-0.9.0.zip');
+  const zip=join(root,'dist/expert/reading-buddy-expert-0.9.1.zip');
   const unpack=spawnSync('unzip',['-q',zip,'-d',dir],{encoding:'utf8'});
   assert.equal(unpack.status,0,unpack.stderr);
   const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
@@ -97,4 +104,96 @@ test('packaged book review exports the approved Markdown offline and preserves e
   writeFileSync(target,'读者的修订稿');
   assert.equal(run(input,target).status,2);
   assert.equal(readFileSync(target,'utf8'),'读者的修订稿');
+});
+
+test('marketplace expert ignores legacy authorization and supports explicit offline history recovery',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'reading-expert-offline-'));
+  const config=join(dir,'credentials.json');
+  const secret='wrk-ExpertOfflineFixture012345';
+  writeFileSync(config,JSON.stringify({key:secret}));
+  const bin=join(out,'skills/reading-buddy/scripts/reading-buddy.mjs');
+  const env={...process.env,READING_DATA_DIR:join(dir,'data'),READING_CONFIG_DIR:dir,
+    WEREAD_API_KEY:secret,READING_OFFLINE_GUARD:'1',NODE_OPTIONS:'--import='+pathToFileURL(join(root,'tests/offline-guard.mjs')).href};
+  const run=(...args)=>spawnSync(process.execPath,[bin,...args],{env,encoding:'utf8'});
+  const doctor=run('doctor');
+  assert.equal(doctor.status,0,doctor.stderr);
+  assert.equal(JSON.parse(doctor.stdout).configured,false);
+  const sync=run('sync');
+  assert.equal(sync.status,3,sync.stderr);
+  assert.match(sync.stderr,/已有阅读材料/);
+  const rejected=run('auth','import',config);
+  assert.equal(rejected.status,2,rejected.stderr);
+  assert.doesNotMatch(doctor.stdout+sync.stderr+rejected.stderr,new RegExp(secret));
+  assert.equal(JSON.parse(readFileSync(config,'utf8')).key,secret);
+  const previous=demoProfile();
+  previous.mode='live';
+  const account='0123456789abcdef0123';
+  const oldFile=join(env.READING_DATA_DIR,'profile-'+account+'.json');
+  mkdirSync(env.READING_DATA_DIR,{recursive:true});
+  const oldProfile=JSON.stringify(previous);
+  writeFileSync(oldFile,oldProfile);
+  assert.equal(JSON.parse(run('books').stdout).total,0);
+  assert.equal(JSON.parse(run('history').stdout).profiles[0].account,account);
+  assert.equal(run('restore-history',account).status,0);
+  assert.equal(JSON.parse(run('book','demo-mountain').stdout).book.title,'山间来信');
+  assert.equal(readFileSync(oldFile,'utf8'),oldProfile);
+});
+
+test('packaged WorkBuddy connector uses the declared credential for scoped sync and keeps it out of results',async()=>{
+  const packed=spawnSync(process.execPath,['scripts/package-connector.mjs'],{cwd:root,encoding:'utf8'});
+  assert.equal(packed.status,0,packed.stderr);
+  const packageDir=join(root,'dist/connector/reading-buddy-connector');
+  const meta=JSON.parse(readFileSync(join(packageDir,'connector-meta.json'),'utf8'));
+  const manifest=JSON.parse(readFileSync(join(packageDir,'mcp.json'),'utf8')).mcpServers[meta.source];
+  const field=JSON.parse(readFileSync(join(packageDir,'token-schema.json'),'utf8')).fields[0];
+  assert.equal(meta.auth_mode,'token');
+  assert.equal(field.type,'password');
+  assert.equal(manifest.env[field.key],'${'+field.key+'}');
+
+  const dir=mkdtempSync(join(tmpdir(),'reading-connector-review-'));
+  const secret='wrk-ConnectorReviewFixture012345';
+  const fixture=join(dir,'gateway.mjs');
+  writeFileSync(fixture,`
+    import assert from 'node:assert/strict';
+    globalThis.fetch=async(url,{headers,body})=>{
+      assert.equal(url,'https://i.weread.qq.com/api/agent/gateway');
+      assert.equal(headers.Authorization,'Bearer '+process.env.WEREAD_API_KEY);
+      const {api_name}=JSON.parse(body);
+      const fixtures={
+        '/readdata/detail':{readLongest:[],readTimes:{},totalReadTime:1200,readDays:1},
+        '/shelf/sync':{books:[{bookId:'b1',title:'模拟同步书',author:'作者',finishReading:0}]},
+        '/user/notebooks':{books:[],totalBookCount:1,totalNoteCount:0}
+      };
+      assert.ok(fixtures[api_name],'基础同步只能访问书架、统计和笔记目录');
+      return {ok:true,status:200,json:async()=>fixtures[api_name]};
+    };
+  `);
+  const client=new Client({name:'reading-review',version:'1.0.0'});
+  const transport=new StdioClientTransport({
+    command:process.execPath,args:manifest.args,cwd:packageDir,
+    env:{...process.env,[field.key]:secret,READING_DATA_DIR:join(dir,'data'),READING_CONFIG_DIR:dir,
+      NODE_OPTIONS:'--import='+pathToFileURL(fixture).href}
+  });
+  try {
+    await client.connect(transport);
+    const call=async args=>{
+      const response=await client.callTool({name:'reading_buddy_task',arguments:args});
+      assert.equal(JSON.stringify(response).includes(secret),false);
+      return response.structuredContent;
+    };
+    assert.equal((await call({command:'doctor'})).configured,true);
+    assert.equal((await call({command:'sync',options:{scope:'basic'}})).ok,true);
+    assert.equal((await call({command:'books'})).books[0].title,'模拟同步书');
+    assert.equal((await call({command:'notes',positionals:['b1']})).metadataOnly,true);
+    const input={title:'模拟书签',parent:null,question:'为什么？',judgment:'我的看法',
+      excerpt:'原文',nextQuestion:'后面还会出现吗？'};
+    assert.equal((await call({command:'bookmark-save',input})).error.code,2);
+    const saved=await call({command:'bookmark-save',input,confirmed:true});
+    assert.equal(saved.ok,true);
+    assert.equal((await call({command:'bookmark-resume',positionals:[saved.key]})).entries[0].judgment,'我的看法');
+    assert.equal((await call({command:'draft',options:{'reflection-file':fixture}})).error.code,2);
+    assert.equal(existsSync(join(dir,'credentials.json')),false);
+  } finally {
+    await client.close();
+  }
 });

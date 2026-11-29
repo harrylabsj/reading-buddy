@@ -1,18 +1,17 @@
 import {cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {join, relative, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {spawnSync} from 'node:child_process';
 
 const root=resolve('.');
 const source=join(root,'experts','reading-buddy-expert');
-const skill=join(root,'dist','skill','reading-buddy');
 const out=join(root,'dist','expert','reading-buddy-expert');
 
 if(!existsSync(source))throw Error('找不到读书搭子专家源码。');
-await import(pathToFileURL(join(root,'scripts','build-skill.mjs')).href);
 rmSync(out,{recursive:true,force:true});
 mkdirSync(out,{recursive:true});
-cpSync(source,out,{recursive:true});
-cpSync(skill,join(out,'skills','reading-buddy'),{recursive:true});
+cpSync(source,out,{recursive:true,filter:path=>path!==join(source,'skills')});
+const skill=spawnSync(process.execPath,['scripts/build-skill.mjs','--workbuddy-expert'],{stdio:'inherit'});
+if(skill.status!==0)throw skill.error||Error('无法构建专家的本地 Skill。');
 
 const required=[
   '.codebuddy-plugin/plugin.json',
@@ -37,6 +36,8 @@ for(const file of files){
     const text=readFileSync(file,'utf8');
     if(/wrk-[A-Za-z0-9_-]{8,}/.test(text))throw Error(`专家包疑似包含凭证：${relative(out,file)}`);
     if(text.includes(root))throw Error(`专家包包含本机绝对路径：${relative(out,file)}`);
+    if(file.endsWith('.md')&&/auth\s+(import|revoke)|WEREAD_API_KEY|credentials\.json/u.test(text))
+      throw Error(`专家文档使用了旧的凭证入口：${relative(out,file)}`);
   }
 }
 console.log(`已生成读书搭子专家包：${relative(root,out)}/`);

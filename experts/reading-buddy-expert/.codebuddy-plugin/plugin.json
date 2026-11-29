@@ -1,7 +1,7 @@
 {
   "name": "reading-buddy-expert",
-  "version": "0.9.0",
-  "description": "A local-first WeRead reading companion that organizes shelves, notes, cards, reviews, and public reader discoveries.",
+  "version": "0.9.1",
+  "description": "A local reading companion for bookmarked discussions, selected notes, reading reviews, and sourced book reviews.",
   "author": {
     "name": "北京海纳福星文化传媒有限公司",
     "email": "1711496337@qq.com"
