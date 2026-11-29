@@ -53,6 +53,44 @@ ${comparisonPanel(entry)}
  return `<section class="panel"><h2>共读书签</h2>${rows.join('')}</section>`;
 }
 
+// 下次见面的议程：把工作台从“一次性报告”变成“带着问题回来”。全部服务端渲染，快照只读。
+function agendaPanel(profile,{goal,weekly,validWeekly}){
+ const books=listBookmarks(profile.bookmarkEntries??[]);
+ const latest=books[0]||null;
+ const threadCount=latest?profile.bookmarkEntries.filter(e=>e.key===latest.key).length:0;
+ const weekMins=validWeekly&&weekly?.totalSeconds!=null?Math.floor(weekly.totalSeconds/60):null;
+ const weekDays=validWeekly&&weekly?.readDays!=null?weekly.readDays:null;
+ const weeklyGoal=goal*7;
+ const weekCell=weekMins===null
+   ?`<p class="stat-strong">待同步</p><p class="muted small">同步后这里会对比本周阅读与每周节奏目标。</p>`
+   :`<p class="stat-strong">${esc(weekMins)} 分钟 <span class="muted small" style="font-size:12px">/ 每周节奏 ${esc(weeklyGoal)} 分钟</span></p>
+<p class="muted small">${weekDays===null?'有效阅读天数待同步':`有效阅读 ${esc(weekDays)} 天`}${weekMins<weeklyGoal?` · 距离本周节奏还差 ${esc(weeklyGoal-weekMins)} 分钟`:weekMins>=weeklyGoal?' · 本周节奏已达标':''}</p>`;
+ const lastCell=latest
+   ?`<p class="note-quote">《${esc(latest.title)}》</p>
+<p class="muted small" style="margin-top:6px">当时的问题：${esc(latest.question)}</p>
+<p class="muted small">我的判断：${esc(latest.judgment.length>90?latest.judgment.slice(0,90)+'…':latest.judgment)}</p>
+<p style="margin-top:10px">下次接着想：<strong style="color:#965b29;font-weight:500">${esc(latest.nextQuestion)}</strong></p>
+<p class="note-meta">已续谈 ${esc(threadCount)} 次 · 回到对话说“接着聊《${esc(latest.title)}》”，带回你新读到的依据。</p>`
+   :`<p class="muted">还没有共读书签。回到对话，贴一段你刚划下的话，读书搭子会问你一个问题、记下你的判断，并留一个“下次接着想”。</p>
+<p class="note-meta">这一步不需要连接微信读书，摘录就是全部材料。</p>`;
+ const steps=[
+  {done:(profile.bookmarkEntries??[]).length>0,label:'贴一段摘录，建立第一个共读书签'},
+  {done:latest&&threadCount>=2,label:'过一两天回来说“接着聊”，续上上次的判断'},
+  {done:!!profile.snapshot,label:'连接微信读书，同步书架与阅读统计'},
+  {done:(profile.cards??[]).some(c=>c.kind==='card'),label:'从笔记里选一条，生成第一张读书卡片'},
+  {done:(profile.cards??[]).some(c=>c.kind!=='card')||(profile.reflections??[]).length>0,label:'做一次本周或本月复盘'},
+  {done:(profile.readerDiscoveries??[]).length>0,label:'找一本书，看看谁也在认真读'}
+ ];
+ const stepRows=steps.map(s=>`<div class="agenda-step${s.done?' done':''}"><span class="agenda-mark">${s.done?'✓':'○'}</span><span>${esc(s.label)}</span></div>`).join('')
+  +`<div class="agenda-step"><span class="agenda-mark">∞</span><span>每周：把“下次接着想”的问题带回对话，让讨论继续生长</span></div>`;
+ return `<section class="panel agenda"><h2>下次见面的议程</h2>
+<div class="agenda-grid"><div class="agenda-card"><h3>上次停在哪里</h3>${lastCell}</div>
+<div class="agenda-card"><h3>本周节奏 vs 目标</h3>${weekCell}</div></div>
+<h3 style="font-family:var(--serif);font-size:15px;color:#805025;margin-top:18px">七日共读路径</h3>
+<div class="agenda-steps">${stepRows}</div>
+<p class="note-meta" style="margin-top:12px">进度按本机数据时点判断；未勾选只代表本机还没有对应记录，不是要求。</p></section>`;
+}
+
 export function buildReport(profile,{mode='live',generatedAt=new Date().toISOString(),syncError=null}={}){
  const settings=profile.settings,snapshot=profile.snapshot,today=dayKey(new Date(),settings.timeZone);
  const weekly=snapshot?.weekly,monthly=snapshot?.monthly,validWeekly=weekly?.end===today,validMonthly=monthly?.end===today;
@@ -139,6 +177,14 @@ select{border:1px solid var(--line);border-radius:8px;background:#fffdfa;padding
 .note-meta{font-size:11px;color:#929390;margin-top:10px}
 .load-more{display:flex;margin:26px auto;padding:11px 18px;border-radius:8px;border:1px solid #d6b894;color:var(--amber);font-size:13px;background:#fffdf866}
 .panel{background:#f3ede2;border-radius:4px;padding:26px 30px;margin-top:22px}
+.agenda-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px}
+.agenda-card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px 20px}
+.agenda-card h3{font-family:var(--serif);font-size:15px;color:#805025;margin-bottom:10px}
+.agenda-steps{display:grid;grid-template-columns:1fr 1fr;gap:8px 26px;margin-top:12px}
+.agenda-step{display:flex;gap:9px;align-items:baseline;font-size:13px;color:#75736c;line-height:1.7}
+.agenda-step.done{color:#965b29}
+.agenda-mark{flex:0 0 auto;font-size:12px}
+@media(max-width:820px){.agenda-grid,.agenda-steps{grid-template-columns:1fr}}
 .review-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .review-stats span{display:block;font-size:12px;color:#8b8984}.review-stats strong{display:block;font-family:var(--serif);font-size:30px;color:#965b29;margin-top:10px;font-weight:500}
 .finished-row{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line);font-size:13px}.finished-row>span{flex:1}.finished-row small{color:#9e9e96}
@@ -171,6 +217,7 @@ footer{margin-top:40px;border-top:1px solid var(--line);padding:20px 0;font-size
 <div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，展示虚构书籍和笔记。':`数据更新于 ${esc(snapshot?.syncedAt||'尚未同步')}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`} 页面为只读快照；需要最新内容时，让读书搭子“更新我的阅读工作台”。${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>
 <section class="page active" id="page-today">
 <div class="intro"><h1>今天，给自己留一段专注时间</h1><p>${esc(today)} · ${mode==='demo'?'示例数据':'个人数据'} · 每日目标 ${esc(settings.goal)} 分钟</p></div>
+${agendaPanel(profile,{goal:settings.goal,weekly,validWeekly})}
 ${bookmarkPanel(profile)}
 ${primary?`<div class="hero">${heroImageUri?`<img class="hero-background" src="${heroImageUri}" alt="" aria-hidden="true" referrerpolicy="no-referrer">`:''}<div class="hero-book">${reportCover(primary.cover)?`<img class="cover" src="${esc(reportCover(primary.cover))}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cover-ph',textContent:'封面暂不可用'}))">`:`<div class="cover-ph">封面暂不可用</div>`}</div>
 <div class="hero-copy"><span class="eyebrow">TODAY'S READING</span><h2>${todayMins===null?`给自己 ${esc(settings.goal)} 分钟，慢慢进入一本书。`:gap?`再读 ${esc(gap)} 分钟，给今天一个留白。`:`今天的阅读，已经好好留下。`}</h2>
