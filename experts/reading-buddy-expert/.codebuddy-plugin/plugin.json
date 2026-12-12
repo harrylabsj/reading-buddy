@@ -1,6 +1,6 @@
 {
   "name": "reading-buddy-expert",
-  "version": "0.9.2",
+  "version": "0.9.4",
   "description": "A local reading companion for bookmarked discussions, selected notes, reading reviews, and sourced book reviews.",
   "author": {
     "name": "北京海纳福星文化传媒有限公司",
@@ -23,8 +23,8 @@
     "en": "Reading Buddy"
   },
   "displayDescription": {
-    "zh": "贴一段摘录，聊聊为什么划下它。用共读书签记住你的问题和判断，下次接着读，也能从笔记里选论点，写出有出处的书评。",
-    "en": "Start with a passage, save your question and interpretation locally, and pick up the discussion next time. Compare interpretations and turn selected notes into a sourced book review."
+    "zh": "贴一句，下次接着聊。把想法存成本机书签，再读时看看哪句话改变了你的看法。选几条读书笔记，写成有出处的书评。",
+    "en": "Share a line and pick up where you left off. Save your thoughts in local bookmarks, revisit what changed your mind and turn selected reading notes into a book review with sources."
   },
   "avatar": "avatars/reading-buddy.png",
   "categoryId": "15-Education",
@@ -35,16 +35,16 @@
   "plugin": "reading-buddy-expert",
   "tags": [
     {
-      "zh": "阅读工作台",
-      "en": "Reading Workspace"
+      "zh": "共读书签",
+      "en": "Co-reading Bookmarks"
+    },
+    {
+      "zh": "书评写作",
+      "en": "Book Review Writing"
     },
     {
       "zh": "阅读复盘",
       "en": "Reading Review"
-    },
-    {
-      "zh": "共读书签",
-      "en": "Co-reading Bookmarks"
     }
   ],
   "quickPrompts": [

@@ -46,6 +46,25 @@ export function listBookmarks(entries) {
   return [...books.values()].sort(newest);
 }
 
+// Count saved observations, never page opens. A restored archive can include a
+// revision more than once. Keep only the latest copy of each ID within its book.
+export function bookmarkActivity(entries, timeZone = 'Asia/Shanghai') {
+  const dates = new Intl.DateTimeFormat('en-CA', {timeZone, year:'numeric', month:'2-digit', day:'2-digit'});
+  const books = new Map();
+  for (const {key,id,savedAt} of entries) {
+    if (!books.has(key)) books.set(key,new Map());
+    const revisions = books.get(key);
+    if (!revisions.has(id) || savedAt > revisions.get(id)) revisions.set(id,savedAt);
+  }
+  const activity = new Map();
+  for (const [key,revisions] of books) {
+    const days = new Set();
+    for (const stamp of revisions.values()) days.add(dates.format(new Date(stamp)));
+    activity.set(key,{entryCount:revisions.size, recordDays:days.size});
+  }
+  return activity;
+}
+
 export function bookmarkHistory(entries, key) {
   const history = entries.filter(entry => entry.key === key).sort(newest);
   if (!history.length) throw fail('当前空间没有这本书的共读书签。', 404);

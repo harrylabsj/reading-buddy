@@ -106,3 +106,56 @@ test('failed workspace update still delivers a clearly labelled old snapshot',as
  const before=storage.readProfile();let calls=0;globalThis.fetch=async()=>{calls++;throw Error('unexpected');};
  const blocked=await cli(['workspace',storage.profileFile('live'),'--sync']);assert.equal(blocked.code,2);assert.equal(calls,0);assert.deepEqual(storage.readProfile(),before);
 });
+
+const {localReview}=await import('../server/local-review.mjs');
+const {appendBookmark}=await import('../server/bookmarks.mjs');
+test('review uses profile time zone, accepts only an explicitly selected direct predecessor and never invents change',()=>{
+ const p=domain.newProfile();
+ const input={title:'桥',parent:null,excerpt:'桥上',question:'走向哪里',judgment:'原来的判断',nextQuestion:'谁？'};
+ const old=appendBookmark(p,input);old.savedAt='2026-12-06T15:59:59.000Z';
+ const current=appendBookmark(p,{...input,parent:old.id,judgment:'新的判断'});current.savedAt='2026-12-06T16:00:00.000Z';
+ const other=appendBookmark(p,{...input,title:'别处'});other.savedAt=old.savedAt;
+ const run=opts=>localReview(p,{period:'weekly',...opts},'2026-12-07');
+ const index=run({});
+ assert.equal(index.availableBookmarks,1);
+ assert.equal(index.bookmarkCatalog[0].priorId,old.id);
+ assert.doesNotMatch(JSON.stringify(index),/原来的判断|新的判断/);
+ const selected={bookmarkIds:[current.id]};
+ assert.doesNotMatch(run(selected).body,/原来的判断|起初|后来|此前/);
+ assert.match(run({...selected,priorIds:[old.id]}).body,/此前.*原来的判断[\s\S]*后来.*新的判断/);
+ assert.throws(()=>run({...selected,priorIds:[other.id]}),/周期/);
+ assert.throws(()=>run({bookmarkIds:[old.id]}),/周期/);
+ assert.equal(run({period:'monthly'}).availableBookmarks,3);
+ p.settings.timeZone='UTC';
+ assert.equal(run({}).availableBookmarks,0);
+});
+test('review deduplicates selected cards, blocks invalid periods, paginates directories and limits body size',()=>{
+ const p=domain.newProfile();
+ const stamp='2026-12-07T05:00:00.000Z';
+ const b=appendBookmark(p,{title:'过桥',parent:null,excerpt:'在桥上',question:'何时',judgment:'只有一次',nextQuestion:'为什么'});
+ b.savedAt=stamp;
+ p.cards=Array.from({length:32},(_,i)=>({id:String(i),title:'记录'+i,body:i?String(i)+'甲'.repeat(2300):b.judgment,kind:'card',updatedAt:stamp}));
+ p.cards.at(-1).updatedAt='2026-12-14T00:00:00.000Z';
+ const run=opts=>localReview(p,{period:'weekly',...opts},'2026-12-12');
+ assert.equal(run({}).nextOffset,30);
+ assert.equal(run({offset:30}).cardCatalog.length,1);
+ assert.throws(()=>run({cardIds:['31']}),/周期/);
+ assert.throws(()=>run({cardIds:p.cards.slice(0,20).map(c=>c.id),bookmarkIds:[b.id]}),/20/);
+ const result=run({bookmarkIds:[b.id,b.id],cardIds:p.cards.slice(0,10).map(c=>c.id)});
+ assert.equal(result.body.split('只有一次').length,2);
+ assert.ok(result.body.split('甲').length-1<12000);
+ assert.ok(result.truncated);
+ assert.match(result.body,/节选/);
+});
+test('selected notes keep original and thought separate without other books or stale stats',()=>{
+ const p=fixture(), today=domain.dayKey();
+ p.snapshot.weekly.end='1999-12-31';
+ p.snapshot.notes[0].quote='书中原文';
+ p.snapshot.notes[0].thought='我的批注';
+ p.snapshot.notes[1].thought='不该出现';
+ p.snapshot.books[0].finishDate=today;
+ const r=localReview(p,{period:'weekly',noteIds:['h-0']},today);
+ assert.match(r.body,/原文摘录.*书中原文[\s\S]*我的想法.*我的批注/);
+ assert.doesNotMatch(r.body,/不该出现|阅读时长|读完记录/);
+ assert.doesNotMatch(JSON.stringify(localReview(p,{period:'weekly'},today)),/不该出现|我的批注|书中原文/);
+});

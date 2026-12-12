@@ -15,9 +15,10 @@ import {linkSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {z} from 'zod';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {localReview} from './local-review.mjs';
 import {buildBookReview} from './book-review.mjs';
 import { compareReading } from './reading-comparison.mjs';
-import { appendBookmark, bookmarkHistory, listBookmarks } from './bookmarks.mjs';
+import { appendBookmark, bookmarkActivity, bookmarkHistory, listBookmarks } from './bookmarks.mjs';
 import {noteCatalog,noteExcerpts} from './selection.mjs';
 
 const storage=await import('./storage.mjs');
@@ -30,7 +31,7 @@ const {getState,action}=service;
 const {syncAll,syncStatus,fetchBookNotes,refreshBook}=weread;
 const {buildReport}=reportMod;
 
-const VERSION='0.9.2-skill';
+const VERSION=offlineExpert?'0.9.4-skill':'0.9.2-skill';
 const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JSON 写入 stderr）
 用法: reading-buddy <命令> [选项] [--mode live|demo]
 
@@ -61,7 +62,7 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
                                         默认仅统计和目录；指定 ID 才读取所选正文
   save-card --title t --body b|--body-file <文件> [--kind card|weekly|monthly] [--note-ids id,id] [--id 既有卡片]
                                         保存已确认的卡片或复盘（仅本机）
-  bookmarks [--query 书名] [--offset n]   查看书签目录，仅书名、标识和日期
+  bookmarks [--query 书名] [--offset n]   查看书签目录、记录条数和有记录的天数
   book-review --input <JSON文件> [--output <书评.md>]  选材料、核对论点、预览或导出书评
   bookmark-resume <key> [--offset n]     恢复指定书签，按新到旧取两次讨论
   bookmark-save --input <json文件>       保存一次已确认的判断和依据，支持无授权摘录
@@ -82,6 +83,18 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
 // 每个命令各自允许的选项与位置参数个数；列表之外一律视为参数错误，而不是静默忽略。
 // 选项取值只允许这些值；错误消息不得回显用户输入的内容（可能是凭证形态）。
 const LOCAL_USAGE='读书搭子本地专家。命令、参数及示例见内置 Skill。';
+const localSelection = offlineExpert ? ['bookmark-ids','card-ids','prior-ids','offset','output','open'] : [];
+function reviewOptions(args) {
+  const options = {period:args.period ?? 'weekly',offset:intArg(args.offset,'offset',0,100000)??0};
+  for (const type of ['note','bookmark','card','prior']) {
+    const raw = args[type+'-ids'];
+    if (raw===undefined) continue;
+    const items=list(raw);
+    if (!items.length) throw badArgs('请选择具体的复盘材料。');
+    options[type+'Ids']=items;
+  }
+  return options;
+}
 const SPECS={
   status:{flags:['mode'],pos:[0,0]},
   doctor:{flags:['mode'],pos:[0,0]},
@@ -98,7 +111,7 @@ const SPECS={
   settings:{flags:['mode','goal','timezone','primary-book'],pos:[0,1]},
   reflect:{flags:['mode','note-id','text','text-file','input'],pos:[0,0]},
   draft:{flags:['mode','notes','reflection','reflection-file'],pos:[0,0]},
-  review:{flags:['mode','period','note-ids'],pos:[0,0]},
+  review:{flags:['mode','period','note-ids',...localSelection],pos:[0,0]},
   'save-card':{flags:['mode','title','body','body-file','kind','note-ids','id','input','origin'],pos:[0,0]},
   bookmarks:{flags:['mode','query','offset'],pos:[0,0]},
   'bookmark-resume':{flags:['mode','offset'],pos:[1,1]},
@@ -151,6 +164,21 @@ function ensureSafeOutput(target){
     if(t===canonicalPath(protectedPath))throw badArgs('输出路径与受保护的凭证或数据文件冲突，请换一个路径。');
   return resolve(target);}
 function prepareOutput(target){mkdirSync(dirname(resolve(target)),{recursive:true,mode:0o700});return resolve(target);}
+function exportPrivate(target,content,allowIdentical=false){
+  const temporary = join(dirname(target),'.reading-review-' + randomUUID());
+  try {
+    writePrivate(temporary,content);
+    try {
+      linkSync(temporary,target);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      if (!allowIdentical) throw badArgs('已有同名文件，请另选复盘报告路径。');
+      const existing = lstatSync(target);
+      if (!existing.isFile() || existing.size !== Buffer.byteLength(content) || readFileSync(target,'utf8') !== content)
+        throw badArgs('目标位置已有其他内容，请换一个 Markdown 文件名。');
+    }
+  } finally { rmSync(temporary,{force:true}); }
+}
 const exitFor=e=>e?.status===429?5:e?.status===401||e?.status===403?3:e?.status===404?4:e?.status===400||e instanceof z.ZodError?2:1;
 async function openLocalReport(file){const command=process.platform==='darwin'?'open':process.platform==='win32'?'explorer.exe':'xdg-open';return new Promise(resolve=>{const child=spawn(command,[file],{stdio:'ignore',shell:false});child.once('error',()=>resolve(false));child.once('exit',code=>resolve(code===0));});}
 
@@ -179,16 +207,17 @@ export async function runCli(argv,io={}){
     const send=value=>{out(JSON.stringify(value,null,2));return 0;};
     // 缺少凭证时给出可操作提示；凭证文件损坏时明确说明（不回显内容）。
     const connectionHint='在线读取请使用 WorkBuddy 的「读书搭子」连接器。也可继续使用本机摘录和书签。';
-    const localHint='请使用你已有的阅读备份、历史快照或手工摘录。';
+    const localHint='贴一句摘录开始共读，或提供已有读书搭子备份。也可以说“看虚构示例”。';
     const setupHint=offlineExpert?localHint:connector?connectionHint:'先用 auth import <文件> 导入本机凭证，或设置 WEREAD_API_KEY 环境变量。';
     const authRequired=()=>failOut(3,offlineExpert?'本地专家使用已有阅读材料。':connector?'尚未连接微信读书。':credentialProblem()||'尚未配置微信读书凭证。',{hint:setupHint});
 
     if(cmd==='doctor'){
       const p=readProfile(mode),configured=mode==='demo'?true:!!getKey();
-      const state=mode==='demo'?'demo':p.snapshot?'ready':p.bookmarkEntries.length?'local-reading':configured?'needs-sync':'needs-auth';
+      const hasLocal = p.bookmarkEntries.length || (offlineExpert && (p.cards.length || p.readerDiscoveries.length));
+      const state=mode==='demo'?'demo':p.snapshot?'ready':hasLocal?'local-reading':offlineExpert?'empty':configured?'needs-sync':'needs-auth';
       // 最近网关失败分布：只有分类与时间，不含请求内容；帮助把"同步失败"说清楚是限流、授权还是版本问题。
       const recentGatewayFailures=mode==='demo'?undefined:storage.gatewayFailureStats(accountId());
-      return send({ok:true,version:VERSION,wereadSkillVersion:weread.activeSkillVersion(),wereadSkillVersionBaseline:weread.WEREAD_SKILL_VERSION,nodeVersion:process.versions.node,nodeCompatible:Number(process.versions.node.split('.')[0])>=20,mode,state,configured,authorizationVerified:false,bookmarkCount:listBookmarks(p.bookmarkEntries).length,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,historyAvailable:mode==='live'&&hasProfileHistory(),retryAt:mode==='live'&&retryDeadline()>Date.now()?new Date(retryDeadline()).toISOString():null,recentGatewayFailures,hint:state==='needs-auth'?setupHint:state==='needs-sync'?'如用户已要求同步，运行 sync --scope basic。':'优先使用本机数据；只有用户要求刷新时才联网。'});
+      return send({ok:true,version:VERSION,wereadSkillVersion:weread.activeSkillVersion(),wereadSkillVersionBaseline:weread.WEREAD_SKILL_VERSION,nodeVersion:process.versions.node,nodeCompatible:Number(process.versions.node.split('.')[0])>=20,mode,state,configured,authorizationVerified:false,bookmarkCount:listBookmarks(p.bookmarkEntries).length,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,historyAvailable:mode==='live'&&hasProfileHistory(),retryAt:mode==='live'&&retryDeadline()>Date.now()?new Date(retryDeadline()).toISOString():null,recentGatewayFailures,hint:offlineExpert?localHint:state==='needs-auth'?setupHint:state==='needs-sync'?'如用户已要求同步，运行 sync --scope basic。':'优先使用本机数据；只有用户要求刷新时才联网。'});
     }
     if(cmd==='status'){
       const state=getState(mode);
@@ -234,13 +263,13 @@ export async function runCli(argv,io={}){
       if(!bookId)return failOut(2,'请提供书籍 ID：notes <bookId>。可用 books 命令查询。');
       if(mode==='live'&&isTrue(args.refresh)){if(!getKey())return authRequired();await fetchBookNotes(bookId,{restart:isTrue(args.restart)});}
       const p=readProfile(mode),book=p.snapshot?.books.find(b=>b.id===bookId);
-      if(!book)return failOut(4,'书籍不存在于当前书架；可运行 books 查看已同步书籍。');
+      if(!book)return failOut(4,offlineExpert?'本机快照中没有这本书。'+localHint:'书籍不存在于当前书架；可运行 books 查看已同步书籍。');
       let rows=(p.snapshot?.notes||[]).filter(n=>n.bookId===bookId);
       if(args['note-ids']!==undefined){const ids=[...new Set(list(args['note-ids']))];if(!ids.length||ids.length>20)return failOut(2,'请指定 1 到 20 条用户选定的笔记。');const selected=ids.map(id=>rows.find(n=>n.id===id));if(selected.some(n=>!n))return failOut(4,'所选笔记不在指定书籍中。');rows=selected;}
       const page=rows.slice(offset,offset+limit),notes=isTrue(args.list)?noteCatalog(page):noteExcerpts(page);
       return send({ok:true,book:{id:book.id,title:book.title,author:book.author,notesFetchedAt:book.notesFetchedAt},
         totalLoaded:rows.length,notes,complete:book.notesSync?.complete??null,truncated:notes.some(n=>n.truncated),metadataOnly:isTrue(args.list),nextOffset:offset+limit<rows.length?offset+limit:null,
-        note:book.notesFetchedAt?'该书的笔记已在本机更新过；结果仍为已载入部分，refresh 可再次更新。':'该书的笔记尚未从微信读书载入；结果为已同步范围内已有的部分内容。'});
+        note:offlineExpert?'只显示已有快照中的笔记。需要补充时，请贴出新摘录。':book.notesFetchedAt?'该书的笔记已在本机更新过；结果仍为已载入部分，refresh 可再次更新。':'该书的笔记尚未从微信读书载入；结果为已同步范围内已有的部分内容。'});
     }
     if(cmd==='find-book'){
       if(mode==='demo')return send({ok:true,books:[{bookId:'demo-mountain',title:'山间来信（虚构示例）',author:'林禾'}]});
@@ -261,7 +290,7 @@ export async function runCli(argv,io={}){
       if(!['popular','resonance','perspective'].includes(view))return failOut(2,'--view 仅支持 popular、resonance 或 perspective。');
       const sessions=readProfile(mode).readerDiscoveries||[];
       const session=args.session?sessions.find(s=>s.id===args.session):sessions[0];
-      if(!session)return send({ok:true,sessions:[],readers:[],candidates:[],note:'尚未找到这次发现记录，请先选书查找读友。'});
+      if(!session)return send({ok:true,sessions:[],readers:[],candidates:[],note:offlineExpert?'没有匹配的公开想法记录。可提供同段原文和公开想法链接。':'尚未找到这次发现记录，请先选书查找读友。'});
       const sorted=[...session.candidates].sort((a,b)=>(b.likes??-1)-(a.likes??-1)||a.reviewId.localeCompare(b.reviewId));
       return send({ok:true,sessionId:session.id,fetchedAt:session.fetchedAt,title:session.title,query:session.query,coverage:session.coverage,
         sessions:sessions.map(s=>({id:s.id,title:s.title,query:s.query,fetchedAt:s.fetchedAt})),view,readers:readersMod.readerView(session,view),
@@ -312,6 +341,19 @@ export async function runCli(argv,io={}){
     if(cmd==='review'){
       const period=args.period==='monthly'?'monthly':'weekly';
       if(args.period!==undefined&&!['weekly','monthly'].includes(args.period))return failOut(2,'--period 仅支持 weekly 或 monthly。');
+      if(offlineExpert){
+        const review=localReview(readProfile(mode),reviewOptions(args));
+        if(!args.output){
+          if(isTrue(args.open))return failOut(2,'请先指定复盘报告的 --output 路径。');
+          return send({ok:true,...review});
+        }
+        if(review.scope!=='selected-materials')return failOut(2,'请选定复盘材料后再生成报告。');
+        if(!/\.html$/i.test(args.output))return failOut(2,'请指定 .html 报告路径。');
+        const target=prepareOutput(ensureSafeOutput(args.output));
+        exportPrivate(target,reportMod.buildReviewDocument(review,mode));
+        const opened=isTrue(args.open)?await (io.openFile||openLocalReport)(target):false;
+        return send({ok:true,path:target,opened,period,truncated:review.truncated});
+      }
       const review=await action('/api/review',mode,{period,noteIds:list(args['note-ids'])});
       return send({ok:true,...review});
     }
@@ -335,38 +377,34 @@ export async function runCli(argv,io={}){
       if (result.stage !== 'draft') throw badArgs('选定论点并生成正文后才能导出。');
       if (!/\.md$/i.test(args.output)) throw badArgs('书评文件名需要以 .md 结尾。');
       const target = prepareOutput(ensureSafeOutput(args.output));
-      const temporary = join(dirname(target),'.reading-review-' + randomUUID());
-      try {
-        writePrivate(temporary,result.markdown);
-        try {
-          linkSync(temporary,target);
-        } catch (error) {
-          if (error.code !== 'EEXIST') throw error;
-          const existing = lstatSync(target);
-          if (!existing.isFile() || existing.size !== Buffer.byteLength(result.markdown) || readFileSync(target,'utf8') !== result.markdown)
-            throw badArgs('目标位置已有其他内容，请换一个 Markdown 文件名。');
-        }
-      } finally { rmSync(temporary,{force:true}); }
+      exportPrivate(target,result.markdown,true);
       return send({ok:true,stage:'exported',path:target,title:result.title});
     }
     if(cmd==='bookmarks'){
       const offset = intArg(args.offset,'offset',0,10000) ?? 0;
       const query = String(args.query ?? '').trim().toLowerCase();
-      const books = listBookmarks(readProfile(mode).bookmarkEntries).filter(b => b.title.toLowerCase().includes(query));
-      const items = books.slice(offset, offset + 20).map(({key,title,savedAt}) => ({key,title,savedAt}));
+      const profile = readProfile(mode);
+      const activity = bookmarkActivity(profile.bookmarkEntries,profile.settings.timeZone);
+      const books = listBookmarks(profile.bookmarkEntries).filter(b => b.title.toLowerCase().includes(query));
+      const items = books.slice(offset, offset + 20).map(({key,title,savedAt}) => ({key,title,savedAt,...activity.get(key)}));
       return send({ok:true,books:items,nextOffset:offset+20<books.length?offset+20:null});
     }
     if(cmd==='bookmark-resume'){
       const offset = intArg(args.offset,'offset',0,10000) ?? 0;
-      const history = bookmarkHistory(readProfile(mode).bookmarkEntries,rest[0]);
-      return send({ok:true,total:history.length,entries:history.slice(offset,offset+2),nextOffset:offset+2<history.length?offset+2:null});
+      const profile = readProfile(mode);
+      const history = bookmarkHistory(profile.bookmarkEntries,rest[0]);
+      const activity = bookmarkActivity(history,profile.settings.timeZone).get(rest[0]);
+      return send({ok:true,...activity,total:history.length,entries:history.slice(offset,offset+2),nextOffset:offset+2<history.length?offset+2:null});
     }
     if(cmd==='bookmark-save'){
       if(!args.input&&!providedInput) return failOut(2,'请提供已确认的共读书签。');
       const input = inputJson();
-      let saved;
-      storage.updateProfile(mode, profile => { saved = appendBookmark(profile,input); });
-      return send({ok:true,key:saved.key,id:saved.id,savedAt:saved.savedAt});
+      let saved,activity;
+      storage.updateProfile(mode, profile => {
+        saved = appendBookmark(profile,input);
+        activity = bookmarkActivity(profile.bookmarkEntries.filter(b=>b.key===saved.key),profile.settings.timeZone).get(saved.key);
+      });
+      return send({ok:true,key:saved.key,id:saved.id,savedAt:saved.savedAt,...activity});
     }
     if(cmd==='backup'){
       const sub=rest[0],file=rest[1];
@@ -389,10 +427,11 @@ export async function runCli(argv,io={}){
         if(syncStatus.error&&!readProfile(mode).snapshot)return failOut(exitFor({status:syncStatus.errorStatus}),syncStatus.error,{retryAt:syncStatus.retryAt});
       }
       const p=readProfile(mode);
-      if(cmd==='workspace'&&mode==='live'&&!p.snapshot&&!p.cards.length&&!p.readerDiscoveries.length&&!p.bookmarkEntries.length)return failOut(getKey()?1:3,'本机尚无个人阅读数据。',{hint:'可先贴一段摘录建立共读书签，或用 --mode demo 体验。'});
-      const target=writePrivate(prepareOutput(output),buildReport(p,{mode,syncError:cmd==='workspace'&&isTrue(args.sync)?syncStatus.error:null}));
+      if(!offlineExpert&&cmd==='workspace'&&mode==='live'&&!p.snapshot&&!p.cards.length&&!p.readerDiscoveries.length&&!p.bookmarkEntries.length)return failOut(getKey()?1:3,'本机尚无个人阅读数据。',{hint:'可先贴一段摘录建立共读书签，或用 --mode demo 体验。'});
+      const html=buildReport(p,{mode,offlineExpert,syncError:cmd==='workspace'&&isTrue(args.sync)?syncStatus.error:null});
+      const target=writePrivate(prepareOutput(output),html);
       const opened=isTrue(args.open)?await (io.openFile||openLocalReport)(target):false;
-      return send({ok:true,path:target,mode,opened,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,generatedAt:new Date().toISOString(),warnings:p.snapshot?.warnings||[],syncError:cmd==='workspace'&&isTrue(args.sync)?syncStatus.error:null,areas:['today','shelf','notes','readers','review'],note:'工作台为本机只读快照；更新时再次运行 workspace。未能自动打开时可用返回路径打开。'});
+      return send({ok:true,path:target,mode,opened,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,generatedAt:new Date().toISOString(),warnings:p.snapshot?.warnings||[],syncError:cmd==='workspace'&&isTrue(args.sync)?syncStatus.error:null,areas:reportMod.reportAreas(p,{offlineExpert,mode}),note:'工作台为本机只读快照；更新时再次运行 workspace。未能自动打开时可用返回路径打开。'});
     }
     if(offlineExpert&&cmd==='history'){
       return send({ok:true,profiles:profileHistory(),note:'先由读者确认具体历史空间和归属，再恢复。'});

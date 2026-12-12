@@ -8,7 +8,7 @@
 | `books --query <书名>` / `book <bookId>` | 查已有书架和单本详情 |
 | `notes <bookId> --list` / `notes <bookId> --note-ids <id,id>` | 查目录，或查选定笔记的有限摘要 |
 | `draft --notes <id,id>` / `save-card --input <JSON 文件>` | 准备草稿，确认后传入 title、body、kind、noteIds 和 origin 保存 |
-| `review --period weekly\|monthly` | 查统计和目录；用 note-ids 取已选正文 |
+| `review --period weekly\|monthly` | 默认只提供目录与可核实的统计，按下文选材和导出 |
 | `workspace --open` | 从已有材料生成本机工作台，注明快照日期 |
 | `readers-list` / `reading-compare --input <JSON 文件>` | 使用本地已缓存的同段证据 |
 | `book-review --input <JSON 文件>` | 校验引文并预览；确认后用 `--output <路径.md>` 导出 |
@@ -17,10 +17,17 @@
 
 ## 共读书签
 
-`bookmarks --query <书名>` 返回书名和标识。用 `bookmark-resume <key>` 获取最近两次判断。确认保存后用 `bookmark-save --input <JSON 文件>`，初次输入示例：
+`bookmarks --query <书名>` 返回书名、标识和保存摘要。bookmarks、bookmark-save 与 bookmark-resume 的 entryCount 为同书去重记录条数，recordDays 为按当前资料空间时区去重的记录日期数。只在 recordDays 大于 1 时提示“在 N 天里有记录”。同日多条、重复保存、打开工作台都不等于隔天回来。用 `bookmark-resume <key>` 获取最近两次判断。确认保存后用 `bookmark-save --input <JSON 文件>`，初次输入示例：
 
 ```json
 {"title":"山间来信","parent":null,"question":"为什么要放慢？","judgment":"作者需要观察的时间。","excerpt":"时间从不匆忙，匆忙的是我们。","nextQuestion":"下一章的选择支持这个判断吗？"}
 ```
 
 选择书架里的电子书时用 bookId 替代 title。选择已有笔记时用 noteId 替代 excerpt。续谈把 parent 设为最新条目 id，保留先前判断。
+
+## 复盘选材和导出
+
+1. 先执行 `review --period weekly` 或 `review --period monthly`。按设置时区从周一或月初到今天，书签按保存日，卡片按最后更新日，笔记按记录日。默认只看目录，分别是 bookmarkCatalog、cardCatalog、noteCatalog。每类一页 30 条，有 nextOffset 时用相同周期加 `--offset <nextOffset>` 继续。只向读者展示日期、名称和数量，同名先确认。
+2. 读者选定或明确限定范围后，保持周期不变，按需传 `--bookmark-ids <版本ID,版本ID>`、`--card-ids <卡片ID>` 或 `--note-ids <笔记ID>`，可组合。用书签版本 id，不能用整本书的 key。只有明确同意跨期比较，才传所选书签目录的 `--prior-ids <priorId>`，这条材料标为“此前”。每次共 20 条以内，正文共享 12000 字符预算，truncated 时说明节选，必要时分批。
+3. 按书展示判断、原句、后来读到的证据和下一问。只有一条时保留这一条，没改变看法时不要假定有变化。卡片与书签表达相同的内容合并讲述，保留独有信息和出处。区分手工摘录、划线、个人想法和 AI 整理。没有统计时不写零时长，缺材料时请读者贴一句。
+4. 读者要本地复盘报告时，沿用相同周期和选项，追加 `--output <新的.html路径>`，需要打开时加 `--open`。交付路径。仅含选定材料的报告不包括完整工作台。若要保存读者确认的 AI 改写稿，另用 `save-card`，kind 为 weekly 或 monthly，origin 为 workbuddy。不把以前的复盘当作新卡片再次复盘。

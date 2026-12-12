@@ -79,14 +79,15 @@ function makeDocument(root){
 function fire(el,type,extra={}){for(const fn of el.listeners[type]||[])fn({target:el,...extra});}
 
 /** 生成报告并在迷你 DOM 中真实执行其页内脚本，返回可操作文档。 */
-function renderReport(profile,{mode='demo'}={}){
-  const html=buildReport(profile,{mode});
+function renderReport(profile,{mode='demo',offlineExpert=false,clipboard}={}){
+  const html=buildReport(profile,{mode,offlineExpert});
   const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
   assert.ok(scripts.length>=2,'报告应包含数据与交互两段脚本');
   const root=parseHtml(html);
   const document=makeDocument(root);
   const opened=[];
   const sandbox={document,open:url=>{opened.push(url);},URL}; // URL 在浏览器中原生存在；vm 裸上下文需显式提供
+  if(clipboard)sandbox.navigator={clipboard};
   sandbox.window=sandbox;
   const context=vm.createContext(sandbox);
   for(const code of scripts)vm.runInContext(code,context);
@@ -225,4 +226,97 @@ test('reader content and AI reasons render as text and unsafe links never appear
  const p=syntheticProfile(),s=demoReaders();s.demo=false;s.candidates[0].content='<img src=x onerror=alert(1)> </script><script>bad()</script>';s.candidates[0].url='javascript:alert(1)';p.readerDiscoveries=[s];
  const {document}=renderReport(p,{mode:'live'}),grid=document.getElementById('reader-grid');assert.ok(grid.textContent.includes('<img src=x'));
  const dangerous=[];grid.walk(el=>{if(['SCRIPT','IFRAME','IMG'].includes(el.tagName)||el.href?.startsWith('javascript:'))dangerous.push(el);});assert.equal(dangerous.length,0);
+});
+
+test('offline workspace switches local review periods and hides stale statistics and unusable actions',()=>{
+  const p=syntheticProfile();
+  p.snapshot.weekly.end='2001-01-01';
+  p.snapshot.warnings=['请同步以刷新'];
+  p.snapshot.syncedAt='2001-01-01T00:00:00.000Z';
+  const {document,html}=renderReport(p,{mode:'live',offlineExpert:true});
+  const get=id=>document.getElementById(id);
+  assert.match(html,/已有备份快照 · 2001-01-01/);
+  assert.doesNotMatch(html.split('<script>')[0],/请同步以刷新|连接微信读书|待同步/);
+  assert.doesNotMatch(get('notes-count').textContent,/同步/);
+  assert.doesNotMatch(get('shelf-grid').textContent,/找这本书的读友|待同步/);
+  assert.doesNotMatch(get('notes-list').textContent,/谁也在认真读这里/);
+  assert.equal(document.querySelectorAll('[data-tab]').some(b=>b.dataset.tab==='readers'),false);
+  fire(get('open-review'),'click');
+  assert.ok(get('page-review').classList.contains('active'));
+  assert.match(get('local-weekly').textContent,/已存卡片/);
+  assert.ok(get('rv-stats').hidden);
+  assert.equal(get('local-weekly').hidden,false);
+  assert.equal(get('local-monthly').hidden,true);
+  fire(document.querySelectorAll('[data-period]').find(b=>b.dataset.period==='monthly'),'click');
+  assert.equal(get('local-weekly').hidden,true);
+  assert.equal(get('local-monthly').hidden,false);
+  assert.equal(get('rv-stats').hidden,false);
+  assert.match(get('rv-total').textContent,/10分钟/);
+  assert.doesNotMatch(get('local-monthly').textContent,/卡片正文|原文与想法同在/);
+});
+
+function readingProfile(){
+ const p=syntheticProfile();
+ p.snapshot=null;
+ p.cards=[];
+ p.bookmarkEntries=[{
+   key:'manual-a',id:'revision-1',title:'门灯',parent:null,savedAt:'2026-12-11T15:00:00Z',
+   judgment:'私有判断',nextQuestion:'私有问题',question:'原来的问题',source:{kind:'manual',excerpt:'私有摘录'}
+ }];
+ return p;
+}
+test('bookmark counts are scoped by book, revision and profile day in both workspace variants',()=>{
+ const p=readingProfile();
+ const [first]=p.bookmarkEntries;
+ const render=offlineExpert=>renderReport(p,{mode:'live',offlineExpert}).html.split('<script>')[0];
+ for(const offline of [true,false]){
+  assert.match(render(offline),/已记录 1 条想法/);
+  assert.doesNotMatch(render(offline),/已续谈|在 1 天里有记录/);
+ }
+ p.bookmarkEntries.push({...first,key:'manual-b',id:'another',savedAt:'2026-12-10T15:00:00Z'});
+ p.bookmarkEntries.push({...first,parent:first.id,id:'revision-2',savedAt:'2026-12-11T15:59:59Z'});
+ p.bookmarkEntries.push({...first});
+ for(const offline of [true,false]){
+  assert.match(render(offline),/已记录 2 条想法/);
+  assert.doesNotMatch(render(offline),/在 2 天里有记录|已续谈|✓<\/span><span>另一天/);
+ }
+ p.bookmarkEntries.push({...first,parent:'revision-2',id:'revision-3',savedAt:'2026-12-11T16:00:00Z'});
+ for(const offline of [true,false])assert.match(render(offline),/已记录 3 条想法 · 在 2 天里有记录/);
+ assert.match(render(false),/✓<\/span><span>另一天/);
+ p.settings.timeZone='UTC';
+ assert.doesNotMatch(render(false),/在 2 天里有记录|✓<\/span><span>另一天/);
+ p.bookmarkEntries.push({...first,parent:'revision-3',id:'revision-4',savedAt:'2026-12-12T00:01:00Z'});
+ p.settings.timeZone='Asia/Shanghai';
+ assert.match(render(true),/已记录 4 条想法 · 在 2 天里有记录/);
+});
+test('offline prompts only copy book title and task after click and have a manual fallback',async()=>{
+ const p=readingProfile(),writes=[];
+ const {document}=renderReport(p,{mode:'live',offlineExpert:true,clipboard:{writeText:async text=>writes.push(text)}});
+ const buttons=document.querySelectorAll('[data-prompt]');
+ assert.equal(buttons.length,2);
+ assert.deepEqual(writes,[]);
+ for(const b of buttons)await b.listeners.click[0]();
+ assert.equal(writes[0],'接着聊《门灯》');
+ assert.match(writes[1],/书评论点.*选择《门灯》.*核对出处/);
+ assert.doesNotMatch(writes.join(''),/私有|revision-|manual-a/);
+ assert.match(document.getElementById('prompt-status').textContent,/已复制/);
+ const fallback=renderReport(p,{mode:'live',offlineExpert:true}).document;
+ const field=fallback.getElementById('manual-prompt');
+ let focused=false,selected=false;
+ field.focus=()=>{focused=true;};field.select=()=>{selected=true;};
+ await fallback.querySelectorAll('[data-prompt]')[0].listeners.click[0]();
+ assert.equal(field.value,'接着聊《门灯》');
+ assert.ok(!field.hidden&&focused&&selected);
+ assert.match(fallback.getElementById('prompt-status').textContent,/手动复制/);
+ p.bookmarkEntries[0].title='门灯" onclick="bad()<script>bad()</script>';
+ const escaped=renderReport(p,{mode:'live',offlineExpert:true}).html;
+ assert.doesNotMatch(escaped,/ onclick="bad|<script>bad/);
+});
+test('workspace offers a fictional example only as an option and changes entry points when notes exist',()=>{
+ const p=readingProfile();p.bookmarkEntries=[];
+ const prompts=()=>renderReport(p,{mode:'live',offlineExpert:true}).document.querySelectorAll('[data-prompt]').map(b=>b.dataset.prompt);
+ assert.match(prompts()[0],/陪我读一句/);
+ assert.equal(prompts()[1],'看虚构示例');
+ p.snapshot=syntheticProfile().snapshot;
+ assert.match(prompts()[1],/先让我选书和笔记/);
 });
