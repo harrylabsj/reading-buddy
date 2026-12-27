@@ -89,6 +89,11 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
       if (source.thought) lines.push('原有批注　'+take(source.thought));
       if (source.truncated) truncated=true;
     }
+    if(period==='weekly' && rows.length>1 && !truncated){
+      lines.push(normalize(rows[0].judgment)===normalize(last.judgment)
+        ? '首尾判断文字相同，哪条依据让你更确定？'
+        : '首尾表述不同，哪些想法改变了，哪些仍然保留？');
+    }
     lines.push('下次接着想　'+take(last.nextQuestion,500));
     parts.push(lines.join('\n\n'));
   }

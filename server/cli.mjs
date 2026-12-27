@@ -15,6 +15,8 @@ import {linkSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {z} from 'zod';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {revisit,weeklyPlan} from './reading-revisit.mjs';
+import {readingJourney} from './reading-journey.mjs';
 import {localReview} from './local-review.mjs';
 import {buildBookReview} from './book-review.mjs';
 import { compareReading } from './reading-comparison.mjs';
@@ -31,7 +33,7 @@ const {getState,action}=service;
 const {syncAll,syncStatus,fetchBookNotes,refreshBook}=weread;
 const {buildReport}=reportMod;
 
-const VERSION=offlineExpert?'0.9.4-skill':'0.9.2-skill';
+const VERSION=offlineExpert?'1.0.0-skill':'0.9.2-skill';
 const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JSON 写入 stderr）
 用法: reading-buddy <命令> [选项] [--mode live|demo]
 
@@ -118,7 +120,12 @@ const SPECS={
   'book-review':{flags:['mode','input','output'],pos:[0,0]},
   'bookmark-save':{flags:['mode','input'],pos:[0,0]},
   backup:{flags:['mode'],pos:[2,2]},
-  ...(offlineExpert?{history:{flags:[],pos:[0,0]},'restore-history':{flags:[],pos:[1,1]}}:{}),
+  ...(offlineExpert?{
+    revisit:{flags:['mode','kind','bookmark-ids'],pos:[0,1]},
+    'weekly-plan':{flags:['weekday','time','timezone'],pos:[0,0]},
+    journey:{flags:['mode','bookmark-ids','offset','output'],pos:[1,1]},
+    'bookmark-continue':{flags:['mode'],pos:[0,1]},
+    history:{flags:[],pos:[0,0]},'restore-history':{flags:[],pos:[1,1]}}:{}),
   report:{flags:['mode','open'],pos:[1,1]},
   workspace:{flags:['mode','sync','force','open'],pos:[0,1]},
   auth:{flags:['mode'],pos:[1,3]},
@@ -388,6 +395,38 @@ export async function runCli(argv,io={}){
       const books = listBookmarks(profile.bookmarkEntries).filter(b => b.title.toLowerCase().includes(query));
       const items = books.slice(offset, offset + 20).map(({key,title,savedAt}) => ({key,title,savedAt,...activity.get(key)}));
       return send({ok:true,books:items,nextOffset:offset+20<books.length?offset+20:null});
+    }
+    if(cmd==='weekly-plan') return send({ok:true,...weeklyPlan(args.weekday,args.time,args.timezone)});
+    if(cmd==='revisit'){
+      const ids=list(args['bookmark-ids']);
+      if(args['bookmark-ids']!==undefined && !ids.length) throw badArgs('请选择有效记录。');
+      return send({ok:true,...revisit(readProfile(mode),rest[0],ids,args.kind)});
+    }
+    if(cmd==='journey'){
+      const ids=list(args['bookmark-ids']);
+      if(args['bookmark-ids']!==undefined && (!ids.length || args.offset!==undefined))
+        throw badArgs('选材时请给出有效记录，不要同时翻页。');
+      const result=readingJourney(readProfile(mode),rest[0],ids,intArg(args.offset,'offset',0,10000)??0);
+      if(args.output===undefined) return send({ok:true,...result});
+      if(!result.markdown || !/\.md$/i.test(args.output)) throw badArgs('请先选定记录并指定 .md 文件。');
+      const target=prepareOutput(ensureSafeOutput(args.output));
+      exportPrivate(target,result.markdown,true);
+      return send({ok:true,path:target});
+    }
+    if(cmd==='bookmark-continue'){
+      const {bookmarkEntries,settings} = readProfile(mode);
+      const books = listBookmarks(bookmarkEntries);
+      if(!rest.length){
+        if(!books.length) return send({ok:true,state:'empty'});
+        if(books.length>1){
+          const choices = books.slice(0,20).map(({key,title,savedAt})=>({key,title,savedAt}));
+          return send({ok:true,state:'choose',books:choices,nextOffset:books.length>20?20:null});
+        }
+      }
+      const {key,id,title,savedAt,judgment,nextQuestion} = rest.length
+        ? bookmarkHistory(bookmarkEntries,rest[0])[0] : books[0];
+      const opening='上次读《'+title+'》时，你说：“'+judgment+'”\n\n'+nextQuestion;
+      return send({ok:true,state:'resume',key,id,title,savedAt,timeZone:settings.timeZone,judgment,nextQuestion,opening});
     }
     if(cmd==='bookmark-resume'){
       const offset = intArg(args.offset,'offset',0,10000) ?? 0;

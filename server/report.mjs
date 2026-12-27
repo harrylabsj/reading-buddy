@@ -114,6 +114,8 @@ function readingActions(latest,hasNotes) {
  const title=latest?'《'+latest.title.replace(/[\r\n]+/g,' ')+'》':'';
  const prompts=latest?[
    ['复制续聊提问','接着聊'+title],
+   ['复制观点变化提问','我对'+title+'的看法变了吗？先让我选两条共读记录。'],
+   ['复制每周一问','用'+title+'的共读书签给我出一道每周一问。'],
    ['复制书评提问','帮我选一个书评论点。先让我选择'+title+'的共读书签或读书笔记，再核对出处。']
  ]:[
    ['复制共读提问','陪我读一句，留个下次接着聊的问题。'],
@@ -132,7 +134,7 @@ function localAgenda(profile,week,activity) {
 <p class="reading-count">${activityText(activity.get(latest.key))}</p>
 <p class="muted">上次的判断　${esc(latest.judgment)}</p>
 <p class="note-quote">下次接着想　${esc(latest.nextQuestion)}</p>
-<p>带上新读到的一句话继续聊，或从已有想法中选一个书评论点。</p>`
+<p>带一句新摘录来续聊，或选两次记录，看看自己的想法有没有变。</p>`
    : `<h2>贴一句开始</h2><p>把刚划下的一句话发给读书搭子，聊聊为什么选它。愿意时，再把想法存成第一条书签。</p>
 <p class="muted">还没有摘录？在对话里说“看虚构示例”。有旧版资料时，可以选择自己的读书搭子备份或历史空间。</p>`;
  return `<section class="panel agenda local-reading">${question}
