@@ -8,6 +8,7 @@ import {join, resolve} from 'node:path';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {demoProfile} from '../server/domain.mjs';
+import {annual,annualHtml} from '../server/reading-assets.mjs';
 
 const root=resolve('.');
 const out=join(root,'dist','expert','reading-buddy-expert');
@@ -518,12 +519,27 @@ test('annual: scope by year, link questions, select favorites and export safe of
   const data=run(cmd,input);
   assert.equal(data.map[0].titles.length,2);
   assert.equal(data.changes.length,1);
+  assert.equal(data.entries,undefined);
   run(cmd,{...input,year:year-1},2);
   run(cmd,{...input,quoteIds:[hidden.id]},2);
   const output=run([...cmd,'--output','year.html'],input);
   const html=readFileSync(output.path,'utf8');
   assert.match(html,/钟楼&lt;script&gt;/);
   assert.doesNotMatch(html,/未选书|私人观点|<script|https?:/);
+  assert.match(html,/default-src 'none'.*img-src data:/);
+  assert.match(html,/同一天，<br>写下的两笔/);
+  const images=[...html.matchAll(/<img [^>]*src="(data:image\/[^"]+)"/g)].map(m=>m[1]);
+  assert.equal(images.length,2);
+  assert.ok(images.every(src=>html.includes(`href="${src}"`)));
+  assert.ok(existsSync(join(out,'skills/reading-buddy/assets/resvg.wasm')));
+  if(process.platform==='darwin'&&existsSync('/System/Library/Fonts/Supplemental/Songti.ttc')){
+    for(const image of images){
+      assert.ok(image.startsWith('data:image/png;base64,'));
+      const bytes=Buffer.from(image.split(',')[1],'base64');
+      assert.equal(bytes.toString('hex',0,8),'89504e470d0a1a0a');
+      assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20)],[1080,1440]);
+    }
+  }
   assert.equal(statSync(output.path).mode&0o777,0o600);
   run([...cmd,'--output','year.html'],input,2);
   run(['quotes','remove'],quote);
@@ -568,4 +584,40 @@ test('coach: scoped personalization, plan preview, saved progress, weekly adjust
   run(['backup','import','coach.json']);
   assert.equal(call('today').state,'empty');
   assert.equal(run(['portrait']).state,'saved');
+});
+
+test('annual: private story follows linked revisions in local time; detachable cards contain only visible text',()=>{
+  const make=(i,key,at,question,judgment,parent=null)=>({
+    key,title:'私藏书名',id:String(i).repeat(64),savedAt:at,question,judgment,parent,nextQuestion:'私人下次再谈'+i,
+    source:{kind:'manual',excerpt:'秘密摘录'}
+  });
+  const q='家在哪里？';
+  const a=make(1,'a','2025-12-31T16:00:00Z',q,'最初的秘密');
+  const b=make(2,'b','2026-01-01T18:00:00Z',q,'另一本书里的秘密');
+  const c=make(3,'a','2026-01-03T01:00:00Z',q,'后来的秘密',a.id);
+  const d=make(4,'d','2026-01-05T11:00:00Z','<script>&问？','不可泄露');
+  function report(rows){
+    const data=annual({settings:{timeZone:'Asia/Shanghai'},bookmarkEntries:rows},'report',
+      {year:2026,ids:rows.map(r=>r.id)});
+    return annualHtml(data);
+  }
+  const html=report([c,b,a,d]);
+  assert.match(html,/隔了 2 天/);
+  assert.match(html,/带进了 2 本书/);
+  assert.match(html,/最初的秘密[\s\S]*猜猜我后来写了什么[\s\S]*后来的秘密/);
+  assert.doesNotMatch(html,/<script|秘密摘录|深度聚焦/);
+  assert.match(html,/id="choice0"[^>]* checked/);
+  const cards=[...html.matchAll(/<img [^>]*base64,([^"]+)"/g)].map(m=>Buffer.from(m[1],'base64').toString());
+  assert.equal(cards.length,3);
+  assert.doesNotMatch(cards.join(''),/私藏书名|秘密|不可泄露|私人下次|<script/);
+  assert.doesNotMatch(cards[0],/家在哪里|隔了|&amp;问/);
+  assert.match(cards[1],/家在哪里/);
+  assert.match(cards[2].replace(/<[^>]+>/g,''),/&lt;script&gt;&amp;问/);
+  const single=report([{...b,question:'长'.repeat(500)}]);
+  assert.match(single,/那天，我这样写/);
+  assert.doesNotMatch(single,/class="second"|id="choice1"|暂无|隔了 \d+ 天/);
+  assert.match(single,new RegExp('长'.repeat(500)));
+  const cross=report([b,a]);
+  assert.match(cross,/带进了 2 本书/);
+  assert.doesNotMatch(cross,/两条相连的书签/);
 });

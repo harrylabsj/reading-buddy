@@ -1,0 +1,124 @@
+{
+  "books": [
+    {
+      "title": "被讨厌的勇气",
+      "year": 2026,
+      "progress": 100,
+      "author": "岸见一郎等",
+      "domain": "亲密关系边界",
+      "country": "日本",
+      "published": 2013,
+      "fiction": false,
+      "aesthetic": null,
+      "audio": false,
+      "chapter": "课题分离",
+      "intro": "",
+      "link": "",
+      "days": [
+        {
+          "date": "2026-03-24",
+          "minutes": 33,
+          "hour": 8,
+          "chapter": "课题分离"
+        },
+        {
+          "date": "2026-03-01",
+          "minutes": 34,
+          "hour": 9,
+          "chapter": "课题分离"
+        }
+      ],
+      "notes": [
+        {
+          "date": "2026-03-03",
+          "quote": "别人的评价属于别人",
+          "thought": "我可以选择不解释，但沉默的代价谁来付？",
+          "readers": 187,
+          "chapter": "课题分离",
+          "topic": "",
+          "stance": ""
+        }
+      ]
+    },
+    {
+      "title": "江城",
+      "year": 2026,
+      "progress": 100,
+      "author": "彼得·海斯勒",
+      "domain": "微观普通人史",
+      "country": "美国",
+      "published": 2001,
+      "fiction": false,
+      "aesthetic": null,
+      "audio": false,
+      "chapter": "江边的课堂",
+      "intro": "",
+      "link": "",
+      "days": [
+        {
+          "date": "2026-08-18",
+          "minutes": 31,
+          "hour": 8,
+          "chapter": "江边的课堂"
+        },
+        {
+          "date": "2026-08-23",
+          "minutes": 32,
+          "hour": 9,
+          "chapter": "江边的课堂"
+        }
+      ],
+      "notes": [
+        {
+          "date": "2026-08-15",
+          "quote": "学生给自己取了一个新名字",
+          "thought": "换一个名字，是不是就有了选择另一种生活的自由？",
+          "readers": 165,
+          "chapter": "江边的课堂",
+          "topic": "",
+          "stance": ""
+        }
+      ]
+    },
+    {
+      "title": "置身事内",
+      "year": 2026,
+      "progress": 46,
+      "author": "兰小欢",
+      "domain": "微观普通人史",
+      "country": "中国",
+      "published": 2021,
+      "fiction": false,
+      "aesthetic": null,
+      "audio": false,
+      "chapter": "地方的账本",
+      "intro": "",
+      "link": "",
+      "days": [
+        {
+          "date": "2026-09-12",
+          "minutes": 29,
+          "hour": 8,
+          "chapter": "地方的账本"
+        },
+        {
+          "date": "2026-09-17",
+          "minutes": 30,
+          "hour": 9,
+          "chapter": "地方的账本"
+        }
+      ],
+      "notes": [
+        {
+          "date": "2026-09-06",
+          "quote": "一个地方能做什么，取决于它能支配什么",
+          "thought": "我反对把困境全说成选择。一个人能走多远，也要看路是谁修的。",
+          "readers": 2,
+          "chapter": "地方的账本",
+          "topic": "",
+          "stance": ""
+        }
+      ]
+    }
+  ]
+}

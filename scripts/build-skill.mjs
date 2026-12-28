@@ -20,6 +20,13 @@ if(offline)copyFileSync(join(root,'skills/reading-buddy/references/book-review.m
 // 报告需要复用已生成的图片素材（内嵌进 HTML）；随包分发，脚本按自身位置查找，不依赖仓库路径。
 for(const name of ['reading-light.jpg','demo-book.jpg'])copyFileSync(join(root,'public','assets',name),join(out,'assets',name));
 
+// Offline PNG export: ship the unchanged WASM next to the other local assets.
+copyFileSync(new URL(import.meta.resolve('@resvg/resvg-wasm/index_bg.wasm')),join(out,'assets','resvg.wasm'));
+writeFileSync(join(out,'assets','resvg-NOTICE.txt'),`@resvg/resvg-wasm 2.6.2 (MPL-2.0)
+Source: https://github.com/yisibl/resvg-js/tree/v2.6.2
+License: https://www.mozilla.org/MPL/2.0/
+`);
+
 // 交付边界自检：文本文件内不得出现 node_modules、连接器清单、凭证、MCP 运行时、本机绝对路径或开发端口。
 const banned=[/node_modules/,/connector-meta/,/token-schema/,/mcp\.json/,/runtime\.json/,/localhost:3788/,/@modelcontextprotocol/,/StdioServerTransport/,new RegExp(root.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))];
 const files=[];

@@ -433,7 +433,8 @@ export async function runCli(argv,io={}){
       }
       if(rest[0]!=='report'||!/\.html$/i.test(args.output))throw badArgs('请选材后指定 .html 报告路径。');
       const target=prepareOutput(ensureSafeOutput(args.output));
-      exportPrivate(target,annualHtml(data));
+      const {pngRenderer}=await import('./annual-png.mjs');
+      exportPrivate(target,annualHtml(data,await pngRenderer()));
       return send({ok:true,path:target,year:data.year,count:data.count,books:data.bookTitles.length});
     }
     if(cmd==='quotes'){
