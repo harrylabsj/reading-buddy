@@ -29,11 +29,15 @@
   "avatar": "avatars/reading-buddy.png",
   "categoryId": "15-Education",
   "defaultInitPrompt": {
-    "zh": "帮我整理一本书的笔记，生成一张读书卡片",
-    "en": "Organize one book's notes into a reading card"
+    "zh": "接着聊上次那本书",
+    "en": "Continue our last book discussion"
   },
   "plugin": "reading-buddy-expert",
   "tags": [
+    {
+      "zh": "微信读书",
+      "en": "WeRead"
+    },
     {
       "zh": "共读书签",
       "en": "Co-reading Bookmarks"
@@ -41,24 +45,20 @@
     {
       "zh": "书评写作",
       "en": "Book Review Writing"
-    },
-    {
-      "zh": "阅读教练",
-      "en": "Reading Coach"
     }
   ],
   "quickPrompts": [
-    {
-      "zh": "帮我整理一本书的笔记，生成一张读书卡片",
-      "en": "Organize one book's notes into a reading card"
-    },
     {
       "zh": "接着聊上次那本书",
       "en": "Continue our last book discussion"
     },
     {
-      "zh": "复盘我这周的阅读，并生成本地报告",
-      "en": "Review my reading week and generate a local report"
+      "zh": "打开本地读书工作台",
+      "en": "Open my local reading workspace"
+    },
+    {
+      "zh": "我的2026年度报告",
+      "en": "My 2026 annual reading report"
     }
   ]
 }

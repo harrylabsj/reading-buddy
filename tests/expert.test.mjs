@@ -33,15 +33,18 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   assert.equal(manifest.quickPrompts.length,3);
   assert.deepEqual(manifest.defaultInitPrompt,manifest.quickPrompts[0]);
   assert.deepEqual(manifest.quickPrompts[0],{
-    zh:'帮我整理一本书的笔记，生成一张读书卡片',
-    en:"Organize one book's notes into a reading card"
-  });
-  assert.deepEqual(manifest.quickPrompts[1],{
     zh:'接着聊上次那本书',
     en:'Continue our last book discussion'
   });
-  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['共读书签','书评写作','阅读教练']);
-  assert.equal(manifest.quickPrompts[2].zh,'复盘我这周的阅读，并生成本地报告');
+  assert.deepEqual(manifest.quickPrompts[1],{
+    zh:'打开本地读书工作台',
+    en:'Open my local reading workspace'
+  });
+  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['微信读书','共读书签','书评写作']);
+  assert.deepEqual(manifest.quickPrompts[2],{
+    zh:'我的2026年度报告',
+    en:'My 2026 annual reading report'
+  });
   assert.match(manifest.displayDescription.zh,/^从一个问题开始，.*私人阅读教练.*跨书对照.*本机书签.*实践与成长/);
   const chinese=(manifest.displayDescription.zh.match(/[\u3400-\u9fff]/gu)||[]).length;
   assert.ok(chinese>=40&&chinese<=50,'中文市场简介须为 40—50 字');
