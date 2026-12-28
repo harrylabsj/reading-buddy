@@ -20,7 +20,7 @@
     "package:connector": "node scripts/package-connector.mjs",
     "test:cli": "node --test tests/cli.test.mjs tests/optimization.test.mjs tests/readers.test.mjs tests/book-review.test.mjs",
     "test:skill": "node --test tests/skill.test.mjs tests/report-dom.test.mjs",
-    "test:expert": "node --test tests/expert.test.mjs"
+    "test:expert": "node --test tests/expert.test.mjs tests/practice.test.mjs tests/coach.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.0",

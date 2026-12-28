@@ -1,3 +1,7 @@
+import {coachSchema} from './coach-schema.mjs';
+import {actionsSchema} from './action-schema.mjs';
+import {practiceSchema} from './practice-schema.mjs';
+import {portraitSchema} from './portrait.mjs';
 import { z } from 'zod';
 import { bookmarkEntrySchema } from './bookmarks.mjs';
 import {readerSessionSchema} from './readers-schema.mjs';
@@ -49,13 +53,39 @@ const bookSchema = z.object({ id: z.string().min(1).max(120), title: z.string().
 export const noteSchema = z.object({ id: z.string().min(1).max(200), bookId: z.string().max(120), title: z.string().max(1000), chapter: z.string().max(1000), quote: z.string().max(50000), thought: z.string().max(50000), date: z.string().max(40), chapterUid:z.number().int().nonnegative().optional(), range:z.string().max(80).optional(), type: z.enum(['highlight', 'thought']), deepLink: z.string().max(3000).nullable() });
 export const settingsSchema = z.object({ goal: z.number().int().min(5).max(600), timeZone: z.string().refine(v => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }), primaryBookId: z.string().max(120).nullable() });
 export const cardSchema = z.object({ id: z.string().min(1).max(100), title: z.string().min(1).max(200), body: z.string().min(1).max(100000), createdAt: iso, updatedAt: iso, kind: z.enum(['card', 'weekly', 'monthly']), noteIds: z.array(z.string().max(200)).max(100), origin: z.enum(['local', 'workbuddy']) });
-export const profileSchema = z.object({ schema: z.literal(1), mode: z.enum(['live', 'demo']), settings: settingsSchema,
+export const profileSchema = z.object({ schema: z.literal(1), portrait:portraitSchema.optional(), practice:practiceSchema.optional(), actions:actionsSchema.optional(), coach:coachSchema.optional(), favorites:z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(), mode: z.enum(['live', 'demo']), settings: settingsSchema,
   snapshot: z.object({ syncedAt: iso, syncScope:z.enum(['basic','full']).optional(), books: z.array(bookSchema).max(20000), notes: z.array(noteSchema).max(100000), weekly: periodSchema, monthly: periodSchema, totals: z.object({ notebookBooks: nullableNumber, notes: nullableNumber, ebooks: nullableNumber, albums: nullableNumber, articles: nullableNumber }), warnings: z.array(z.string().max(500)).max(30) }).nullable(),
   bookmarkEntries:z.array(bookmarkEntrySchema).max(10000).default([]), readerDiscoveries:z.array(readerSessionSchema).max(10).default([]), cards: z.array(cardSchema).max(10000), reflections: z.array(z.object({ noteId: z.string().max(200), text: z.string().max(10000), updatedAt: iso })).max(50000) });
 export function newProfile(mode = 'live') { return { schema: 1, mode, settings: { goal: 30, timeZone: 'Asia/Shanghai', primaryBookId: null }, snapshot: null, bookmarkEntries:[], readerDiscoveries:[], cards: [], reflections: [] }; }
 export function validateBackup(raw, expectedMode) {
   const parsed = profileSchema.parse(raw);
   if (parsed.mode !== expectedMode) throw Object.assign(new Error('示例数据与个人数据不能混合导入，请切换对应模式。'),{status:400});
+  if(parsed.favorites){
+    const present=new Set(parsed.bookmarkEntries.filter(b=>b.source.kind==='manual'||b.source.quote).map(b=>b.id));
+    if(new Set(parsed.favorites).size!==parsed.favorites.length||parsed.favorites.some(id=>!present.has(id)))
+      throw Object.assign(new Error('金句来源缺失或重复。'),{status:400});
+  }
+  if(parsed.coach?.plan){
+    // Restoring a plan does not authorize use of the destination's preferences.
+    Object.assign(parsed.coach.plan,{usePortrait:false,usePractice:false,useActions:false});
+  }
+  if(parsed.actions){
+    const present=new Set(parsed.bookmarkEntries.map(b=>b.id));
+    if(parsed.actions.some(a=>!present.has(a.sourceId)))throw Object.assign(new Error('实践来源不在备份中。'),{status:400});
+  }
+  if(parsed.practice){
+    const present=new Set(parsed.bookmarkEntries.map(b=>b.id));
+    if(parsed.practice.items.some(x=>!present.has(x.id)))
+      throw Object.assign(new Error('复习计划引用的书签不在这份备份中。'),{status:400});
+    // A restored file must never authorize reminders on the destination.
+    parsed.practice.reminders=false;
+    parsed.practice.lastNotice=null;
+  }
+  if(parsed.portrait?.selection){
+    const present=new Set(parsed.bookmarkEntries.map(b=>b.id));
+    if(parsed.portrait.selection.ids.some(id=>!present.has(id)))
+      throw Object.assign(new Error('画像引用的书签不在这份备份中。'),{status:400});
+  }
   if (parsed.snapshot) {
     for (const b of parsed.snapshot.books) { b.deepLink = safeLink(b.deepLink); b.cover = parsed.mode === 'demo' && (b.cover === '/assets/demo-book.jpg' || b.cover === '/assets/demo-book.png') ? b.cover : safeCover(b.cover); }
     for (const n of parsed.snapshot.notes) n.deepLink = safeLink(n.deepLink);
@@ -69,7 +99,13 @@ export function mergeBackup(current, incoming) {
     for (const x of b) { const old = map.get(x[key]); if (!old || x[stamp] > old[stamp]) map.set(x[key], x); }
     return [...map.values()];
   };
-  return { ...current, snapshot: !current.snapshot || (incoming.snapshot && incoming.snapshot.syncedAt > current.snapshot.syncedAt) ? incoming.snapshot : current.snapshot,
+  // Keep this space's preferences, including explicit deletion, on merge.
+  return { ...current,
+    ...(current.favorites || !incoming.favorites ? {} : {favorites:incoming.favorites}),
+    ...(current.coach || !incoming.coach ? {} : {coach:incoming.coach}),
+    ...(current.actions || !incoming.actions ? {} : {actions:incoming.actions}),
+    ...(current.practice || !incoming.practice ? {} : {practice:incoming.practice}),
+    ...(current.portrait || !incoming.portrait ? {} : {portrait:incoming.portrait}), snapshot: !current.snapshot || (incoming.snapshot && incoming.snapshot.syncedAt > current.snapshot.syncedAt) ? incoming.snapshot : current.snapshot,
     bookmarkEntries:merge(current.bookmarkEntries||[],incoming.bookmarkEntries||[],'id','savedAt'),
     readerDiscoveries:merge(current.readerDiscoveries||[],incoming.readerDiscoveries||[],'id','fetchedAt').sort((a,b)=>b.fetchedAt.localeCompare(a.fetchedAt)).slice(0,10),
     cards: merge(current.cards, incoming.cards, 'id'), reflections: merge(current.reflections, incoming.reflections, 'noteId') };

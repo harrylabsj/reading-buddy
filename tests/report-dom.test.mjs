@@ -293,10 +293,11 @@ test('offline prompts only copy book title and task after click and have a manua
  const p=readingProfile(),writes=[];
  const {document}=renderReport(p,{mode:'live',offlineExpert:true,clipboard:{writeText:async text=>writes.push(text)}});
  const buttons=document.querySelectorAll('[data-prompt]');
- assert.equal(buttons.length,4);
+ assert.equal(buttons.length,5);
  assert.deepEqual(writes,[]);
  for(const b of buttons)await b.listeners.click[0]();
  assert.equal(writes[0],'接着聊《门灯》');
+ assert.match(writes[4],/四周/);
  assert.match(writes[1],/《门灯》.*看法变了吗.*选两条/);
  assert.match(writes[2],/《门灯》.*每周一问/);
  assert.match(writes[3],/书评论点.*选择《门灯》.*核对出处/);

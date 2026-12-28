@@ -1,7 +1,7 @@
 {
   "name": "reading-buddy-expert",
-  "version": "1.0.0",
-  "description": "A local reading companion for bookmarked discussions, selected notes, reading reviews, and sourced book reviews.",
+  "version": "2.0.0",
+  "description": "Local reading coach for personalized plans, active recall, comparisons across books and reflection on real-world practice.",
   "author": {
     "name": "北京海纳福星文化传媒有限公司",
     "email": "1711496337@qq.com"
@@ -23,8 +23,8 @@
     "en": "Reading Buddy"
   },
   "displayDescription": {
-    "zh": "读过的书会忘，想过的问题可以接着聊。用本机书签续读，回看观点变化，把读书笔记写成有出处的书评。",
-    "en": "Pick up an unfinished question with local bookmarks, revisit your thinking over time and write a book review grounded in your notes."
+    "zh": "从一个问题开始，和私人阅读教练一起选书、制定计划、跨书对照。用本机书签续聊，复习所读，记录实践与成长。",
+    "en": "Plan your reading, compare books, revisit ideas and track small experiments with a personal reading coach and local bookmarks."
   },
   "avatar": "avatars/reading-buddy.png",
   "categoryId": "15-Education",
@@ -43,8 +43,8 @@
       "en": "Book Review Writing"
     },
     {
-      "zh": "观点变化",
-      "en": "Perspective Timeline"
+      "zh": "阅读教练",
+      "en": "Reading Coach"
     }
   ],
   "quickPrompts": [

@@ -4,7 +4,7 @@ import {dayKey} from './domain.mjs';
 function invalid(message){ throw Object.assign(new Error(message),{status:400}); }
 
 // Keep personal material literal when a Markdown reader renders the export.
-const literal = text => text.replace(/\s+/gu,' ').trim()
+export const literal = text => text.replace(/\s+/gu,' ').trim()
   .replace(/[\\`*_{}[\]()#+.!|~$-]/gu,'\\$&')
   .replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 

@@ -15,6 +15,12 @@ import {linkSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {z} from 'zod';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {crossRead} from './cross-read.mjs';
+import {readingAction} from './reading-actions.mjs';
+import {annual,annualHtml,quotes} from './reading-assets.mjs';
+import {coach} from './coach.mjs';
+import {practice,operations} from './practice.mjs';
+import {portrait,styles} from './portrait.mjs';
 import {revisit,weeklyPlan} from './reading-revisit.mjs';
 import {readingJourney} from './reading-journey.mjs';
 import {localReview} from './local-review.mjs';
@@ -33,7 +39,7 @@ const {getState,action}=service;
 const {syncAll,syncStatus,fetchBookNotes,refreshBook}=weread;
 const {buildReport}=reportMod;
 
-const VERSION=offlineExpert?'1.0.0-skill':'0.9.2-skill';
+const VERSION=offlineExpert?'2.0.0-skill':'0.9.2-skill';
 const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JSON 写入 stderr）
 用法: reading-buddy <命令> [选项] [--mode live|demo]
 
@@ -121,6 +127,13 @@ const SPECS={
   'bookmark-save':{flags:['mode','input'],pos:[0,0]},
   backup:{flags:['mode'],pos:[2,2]},
   ...(offlineExpert?{
+    cross:{flags:['mode','input','output'],pos:[0,0]},
+    action:{flags:['mode','input'],pos:[1,1]},
+    annual:{flags:['mode','input','output'],pos:[1,1]},
+    quotes:{flags:['mode','input'],pos:[1,1]},
+    coach:{flags:['mode','input'],pos:[1,1]},
+    practice:{flags:['mode',...new Set(Object.values(operations).flat())],pos:[1,1]},
+    portrait:{flags:['mode','input','revision'],pos:[0,1]},
     revisit:{flags:['mode','kind','bookmark-ids'],pos:[0,1]},
     'weekly-plan':{flags:['weekday','time','timezone'],pos:[0,0]},
     journey:{flags:['mode','bookmark-ids','offset','output'],pos:[1,1]},
@@ -396,6 +409,72 @@ export async function runCli(argv,io={}){
       const items = books.slice(offset, offset + 20).map(({key,title,savedAt}) => ({key,title,savedAt,...activity.get(key)}));
       return send({ok:true,books:items,nextOffset:offset+20<books.length?offset+20:null});
     }
+    if(cmd==='cross'){
+      const result=crossRead(readProfile(mode),inputJson());
+      if(args.output===undefined)return send({ok:true,...result});
+      if(!/\.md$/i.test(args.output))throw badArgs('请指定 .md 文件。');
+      const target=prepareOutput(ensureSafeOutput(args.output));
+      exportPrivate(target,result.markdown,true);
+      return send({ok:true,path:target});
+    }
+    if(cmd==='action'){
+      const [op]=rest;
+      const input=providedInput||args.input!==undefined?inputJson():{};
+      let result;
+      if(['list','show','preview'].includes(op))result=readingAction(readProfile(mode),op,input);
+      else storage.updateProfile(mode,p=>{result=readingAction(p,op,input);});
+      return send({ok:true,...result});
+    }
+    if(cmd==='annual'){
+      const data=annual(readProfile(mode),rest[0],inputJson());
+      if(args.output===undefined){
+        if(JSON.stringify(data).length>24000)throw badArgs('请缩小选材范围，或使用 --output 在本机导出。');
+        return send({ok:true,...data});
+      }
+      if(rest[0]!=='report'||!/\.html$/i.test(args.output))throw badArgs('请选材后指定 .html 报告路径。');
+      const target=prepareOutput(ensureSafeOutput(args.output));
+      exportPrivate(target,annualHtml(data));
+      return send({ok:true,path:target,year:data.year,count:data.count,books:data.bookTitles.length});
+    }
+    if(cmd==='quotes'){
+      const [op]=rest;
+      const input=providedInput||args.input!==undefined?inputJson():{};
+      let result;
+      if(['list','show'].includes(op))result=quotes(readProfile(mode),op,input);
+      else storage.updateProfile(mode,p=>{result=quotes(p,op,input);});
+      return send({ok:true,...result});
+    }
+    if(cmd==='coach'){
+      const [op]=rest;
+      const input=providedInput||args.input!==undefined?inputJson():{};
+      let result;
+      if(['today','show','preview'].includes(op))result=coach(readProfile(mode),op,input);
+      else storage.updateProfile(mode,p=>{result=coach(p,op,input);});
+      return send({ok:true,...result});
+    }
+    if(cmd==='practice'){
+      const [op]=rest;
+      if(!Object.hasOwn(operations,op))throw badArgs('未知复习操作。');
+      const allowed=operations[op];
+      if(Object.keys(args).some(k=>!['_','mode'].includes(k)&&!allowed.includes(k)))
+        throw badArgs('复习操作与参数不匹配。');
+      if(mode==='demo'&&['reminders','notice'].includes(op))throw badArgs('示例空间不支持提醒。');
+      if(args.delay!==undefined && args.result!=='later')throw badArgs('只有延后复习可指定天数。');
+      const options={...args,input:op==='add'?inputJson():undefined,delay:intArg(args.delay,'delay',1,90)};
+      let result;
+      if(['list','next','reveal'].includes(op)) result=practice(readProfile(mode),op,options);
+      else storage.updateProfile(mode,p=>{result=practice(p,op,options);});
+      return send({ok:true,...result});
+    }
+    if(cmd==='portrait'){
+      const [op='show']=rest;
+      const input=providedInput||args.input!==undefined?inputJson():undefined;
+      let result;
+      if(['save','clear'].includes(op)){
+        storage.updateProfile(mode,p=>{result=portrait(p,op,input,args.revision);});
+      }else result=portrait(readProfile(mode),op,input,args.revision);
+      return send({ok:true,...result});
+    }
     if(cmd==='weekly-plan') return send({ok:true,...weeklyPlan(args.weekday,args.time,args.timezone)});
     if(cmd==='revisit'){
       const ids=list(args['bookmark-ids']);
@@ -414,7 +493,7 @@ export async function runCli(argv,io={}){
       return send({ok:true,path:target});
     }
     if(cmd==='bookmark-continue'){
-      const {bookmarkEntries,settings} = readProfile(mode);
+      const {bookmarkEntries,settings,portrait:reader} = readProfile(mode);
       const books = listBookmarks(bookmarkEntries);
       if(!rest.length){
         if(!books.length) return send({ok:true,state:'empty'});
@@ -426,7 +505,9 @@ export async function runCli(argv,io={}){
       const {key,id,title,savedAt,judgment,nextQuestion} = rest.length
         ? bookmarkHistory(bookmarkEntries,rest[0])[0] : books[0];
       const opening='上次读《'+title+'》时，你说：“'+judgment+'”\n\n'+nextQuestion;
-      return send({ok:true,state:'resume',key,id,title,savedAt,timeZone:settings.timeZone,judgment,nextQuestion,opening});
+      const preference=reader?.selection?.style;
+      const coaching=preference && preference!=='neutral'?styles[preference]:undefined;
+      return send({ok:true,state:'resume',key,id,title,savedAt,timeZone:settings.timeZone,judgment,nextQuestion,opening,coaching});
     }
     if(cmd==='bookmark-resume'){
       const offset = intArg(args.offset,'offset',0,10000) ?? 0;

@@ -1,3 +1,7 @@
+import {coachView} from './coach.mjs';
+import {actionSummary} from './reading-actions.mjs';
+import {practiceSummary} from './practice.mjs';
+import {portrait} from './portrait.mjs';
 import {localReview} from './local-review.mjs';
 import {comparisonLink} from './reading-comparison.mjs';
 import {bookmarkActivity,listBookmarks} from './bookmarks.mjs';
@@ -125,6 +129,61 @@ function readingActions(latest,hasNotes) {
    `<button type="button" data-prompt="${esc(text)}">${label}</button>`).join('')}</div>
 <p id="prompt-status" role="status" class="reading-count">复制后粘贴到读书搭子对话中。</p>
 <textarea id="manual-prompt" aria-label="可手动复制的提问" rows="3" readonly hidden></textarea>`;
+}
+
+function coachPanel(profile,today){
+ const view=coachView(profile,today);
+ const button=(label,text)=>`<button type="button" data-prompt="${esc(text)}">${esc(label)}</button>`;
+ if(view.state==='empty')return `<section class="panel"><h2>私人阅读教练</h2><p>告诉我想解决的问题、书目和每周能留出的时间。先看计划，再决定要不要开始。</p><div class="reading-actions">${button('复制规划提问','帮我规划接下来的四周，先问问我的目标和可用时间。')}</div></section>`;
+ const rows=view.weeks.map(w=>`<li><strong>第 ${w.week} 周 · ${esc(w.focus)}</strong>　《${esc(w.book)}》<br>
+ <small>${w.dates.map(esc).join(' · ')}　每次 ${w.minutes} 分钟　已读 ${w.done}/${w.dates.length} 次</small>
+ ${w.review?'<p>我的心得　'+esc(w.review.takeaway)+'</p>':''}</li>`);
+ return `<section class="panel"><h2>阅读教练 · ${esc(view.goal)}</h2>
+ <p class="reading-count">${view.week?'第 '+view.week+' 周 · ':''}已读 ${view.done} 次，共 ${view.totalMinutes} 分钟 · 跳过 ${view.skipped} 次 · 未记录 ${view.unrecorded} 次</p>
+ <p class="note-quote">${esc(view.guidance.join(''))}</p>
+ ${view.next?'<p>下一计划日　'+esc(view.next)+'</p>':''}
+ <details><summary>查看 ${rows.length} 周计划与心得</summary><ul>${rows.join('')}</ul></details>
+ <div class="reading-actions">${button('复制教练提问','查看我的阅读教练计划，今天怎么安排？')}${button('复制周复盘提问','带我复盘这周的阅读计划，确认后再调整节奏。')}</div></section>`;
+}
+
+function assetsPanel(profile){
+ if(!profile.bookmarkEntries?.length)return '';
+ return `<section class="panel"><h2>我的阅读资产</h2><p>金句库 · ${profile.favorites?.length??0} 条</p>
+ <p>在对话中说“选两本书对照阅读”或“生成我的年度问题地图”，选好材料再生成。</p></section>`;
+}
+
+function actionPanel(profile,today){
+ const plans=(profile.actions||[]).filter(x=>x.status!=='closed');
+ if(!plans.length)return '';
+ const rows=plans.slice(0,8).map(plan=>{
+   const a=actionSummary(plan,today);
+   return `<li><strong>${esc(a.task)}</strong> · ${a.status==='paused'?'暂停中':a.reviewDue?'待复盘':esc(a.end)+' 截止'}<br>做过 ${a.done} 天 · 没做 ${a.missed} 天 · 未记录 ${a.unrecorded} 天</li>`;
+ });
+ return `<section class="panel"><h2>阅读实践 · ${plans.length}</h2><ul>${rows.join('')}</ul><p class="muted">在对话中说“记录今天的实践”或“复盘行动”。</p></section>`;
+}
+
+function practicePanel(profile,today){
+ const p=practiceSummary(profile,today);
+ const status=!p.total?'还没有复习计划。选一条共读书签，说“加入智能复习”。':
+   p.due?'今天有 '+p.due+' 条待复习。先回忆，再看上次的想法。':
+   p.next?'下一次复习 · '+p.next:p.paused?'暂时没有待复习的内容。':'这组复习已完成。';
+ return `<section class="panel"><h2>智能复习</h2><p class="note-quote">${esc(status)}</p>
+<p class="reading-count">共 ${p.total} 条 · 已完成 ${p.finished} 条 · 暂停 ${p.paused} 条</p>
+<p class="muted">在对话中说“开始复习”。可暂停、延后或移除，提醒需另行开启。</p></section>`;
+}
+
+function portraitPanel(profile) {
+ const p=portrait(profile);
+ if(p.state==='empty')return '<section class="panel"><h2>阅读画像</h2><p>说“建立我的阅读画像”，自己选书签和讨论方式。预览后再决定是否保存。</p></section>';
+ const {genres,topics,ids}=p.selection;
+ const books=p.books.slice(0,5).map(b=>'<li>《'+esc(b.title)+'》 · '+b.ids.length+' 条</li>').join('');
+ return `<section class="panel"><h2>我的阅读画像</h2>
+<p class="reading-count">我选择的讨论方式 · ${esc(p.styleLabel)}</p>
+${genres.length?'<p>偏爱类型　'+esc(genres.join('、'))+'</p>':''}
+${topics.length?'<p>关注话题　'+esc(topics.join('、'))+'</p>':''}
+<p>已选 ${ids.length} 条记录，涉及 ${p.books.length} 本书，有 ${p.recurring.length} 个重复问题。</p>
+${books?'<ul>'+books+'</ul>':''}<p class="note-quote">${esc(p.suggestion)}</p>
+<p class="muted">只统计选中的书签。回到对话可修改或删除画像，旧报告不会同步改变。</p></section>`;
 }
 
 function localAgenda(profile,week,activity) {
@@ -323,6 +382,7 @@ ${areas.includes('readers')?'<button data-tab="readers">'+(offlineExpert?'已有
 <section class="page active" id="page-today">
 <div class="intro"><h1>${offlineExpert?(profile.bookmarkEntries?.length?'从上次的想法读下去':'从一句话开始共读'):'今天，给自己留一段专注时间'}</h1><p>${esc(today)} · ${mode==='demo'?'示例数据':'个人数据'}${offlineExpert?'':' · 每日目标 '+esc(settings.goal)+' 分钟'}</p></div>
 ${offlineExpert?localAgenda(profile,reviews[0],activity):agendaPanel(profile,{goal:settings.goal,weekly,validWeekly,activity})}
+${offlineExpert?coachPanel(profile,today)+assetsPanel(profile)+actionPanel(profile,today)+practicePanel(profile,today)+portraitPanel(profile):''}
 ${bookmarkPanel(profile,offlineExpert,activity)}
 ${primary?`<div class="hero">${heroImageUri?`<img class="hero-background" src="${heroImageUri}" alt="" aria-hidden="true" referrerpolicy="no-referrer">`:''}<div class="hero-book">${reportCover(primary.cover)?`<img class="cover" src="${esc(reportCover(primary.cover))}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cover-ph',textContent:'封面暂不可用'}))">`:`<div class="cover-ph">封面暂不可用</div>`}</div>
 <div class="hero-copy"><span class="eyebrow">TODAY'S READING</span><h2>${todayMins===null?`给自己 ${esc(settings.goal)} 分钟，慢慢进入一本书。`:gap?`再读 ${esc(gap)} 分钟，给今天一个留白。`:`今天的阅读，已经好好留下。`}</h2>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
@@ -25,7 +25,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   const manifest=JSON.parse(readFileSync(join(out,'.codebuddy-plugin','plugin.json'),'utf8'));
   assert.equal(manifest.name,'reading-buddy-expert');
   assert.equal(manifest.expertType,'agent');
-  assert.equal(manifest.version,'1.0.0');
+  assert.equal(manifest.version,'2.0.0');
   assert.equal(manifest.agentName,'reading-buddy-expert');
   assert.deepEqual(manifest.skills,['./skills/reading-buddy']);
   assert.equal(manifest.categoryId,'15-Education');
@@ -40,9 +40,9 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
     zh:'接着聊上次那本书',
     en:'Continue our last book discussion'
   });
-  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['共读书签','书评写作','观点变化']);
+  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['共读书签','书评写作','阅读教练']);
   assert.equal(manifest.quickPrompts[2].zh,'复盘我这周的阅读，并生成本地报告');
-  assert.match(manifest.displayDescription.zh,/^读过的书会忘，想过的问题可以接着聊。.*本机书签.*读书笔记.*有出处的书评/);
+  assert.match(manifest.displayDescription.zh,/^从一个问题开始，.*私人阅读教练.*跨书对照.*本机书签.*实践与成长/);
   const chinese=(manifest.displayDescription.zh.match(/[\u3400-\u9fff]/gu)||[]).length;
   assert.ok(chinese>=40&&chinese<=50,'中文市场简介须为 40—50 字');
   assert.ok(statSync(join(out,'avatars','reading-buddy.png')).size<=500*1024);
@@ -62,7 +62,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
 test('expert candidate archive is complete and does not contain a credential fixture',()=>{
   const packed=spawnSync(process.execPath,['scripts/package-expert.mjs'],{cwd:root,encoding:'utf8'});
   assert.equal(packed.status,0,packed.stderr);
-  const zip=join(root,'dist','expert','reading-buddy-expert-1.0.0.zip');
+  const zip=join(root,'dist','expert','reading-buddy-expert-2.0.0.zip');
   assert.ok(existsSync(zip));
   const listed=spawnSync('unzip',['-Z1',zip],{encoding:'utf8'});
   assert.equal(listed.status,0,listed.stderr);
@@ -72,7 +72,7 @@ test('expert candidate archive is complete and does not contain a credential fix
 
 test('packaged book review exports the approved Markdown offline and preserves existing files',()=>{
   const dir=mkdtempSync(join(tmpdir(),'reading-review-'));
-  const zip=join(root,'dist/expert/reading-buddy-expert-1.0.0.zip');
+  const zip=join(root,'dist/expert/reading-buddy-expert-2.0.0.zip');
   const unpack=spawnSync('unzip',['-q',zip,'-d',dir],{encoding:'utf8'});
   assert.equal(unpack.status,0,unpack.stderr);
   const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
@@ -205,7 +205,7 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
 
 test('archive: independent workspace, scoped weekly report and demo separation without network',()=>{
   const dir=mkdtempSync(join(tmpdir(),'reading-p0-'));
-  const zip=join(root,'dist/expert/reading-buddy-expert-1.0.0.zip');
+  const zip=join(root,'dist/expert/reading-buddy-expert-2.0.0.zip');
   assert.equal(spawnSync('unzip',['-q',zip,'-d',dir]).status,0);
   const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
   const env={...process.env,READING_DATA_DIR:join(dir,'data'),READING_CONFIG_DIR:join(dir,'config'),
@@ -220,7 +220,7 @@ test('archive: independent workspace, scoped weekly report and demo separation w
   const doctor=run(['doctor']);
   assert.equal(doctor.state,'empty');
   assert.doesNotMatch(doctor.hint,/授权|同步|登录|联网/);
-  assert.equal(doctor.version,'1.0.0-skill');
+  assert.equal(doctor.version,'2.0.0-skill');
   assert.deepEqual(run(['bookmark-continue']),{ok:true,state:'empty'});
   const empty=run(['workspace']);
   assert.deepEqual(empty.areas,['today','review']);
@@ -334,4 +334,235 @@ test('archive: independent workspace, scoped weekly report and demo separation w
   assert.match(chosen.body,/首尾表述不同/);
   run(['bookmark-continue','missing'],null,4);
   run(['bookmark-continue',other.key,'--mode','demo'],null,4);
+});
+
+function isolatedExpert(t){
+  const dir=mkdtempSync(join(tmpdir(),'reader-acceptance-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const version=JSON.parse(readFileSync(join(out,'.codebuddy-plugin/plugin.json'))).version;
+  const archive=join(root,'dist/expert/reading-buddy-expert-'+version+'.zip');
+  assert.equal(spawnSync('unzip',['-q',archive,'-d',dir]).status,0);
+  const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
+  function run(args,input,code=0,space='a'){
+    const env={...process.env,READING_DATA_DIR:join(dir,space),READING_CONFIG_DIR:join(dir,'config'),
+      WEREAD_API_KEY:'',READING_OFFLINE_GUARD:'1',NODE_OPTIONS:'--import='+pathToFileURL(join(root,'tests/offline-guard.mjs')).href};
+    const argv=[bin,...args];
+    if(input){writeFileSync(join(dir,'payload.json'),JSON.stringify(input));argv.push('--input','payload.json');}
+    const r=spawnSync(process.execPath,argv,{cwd:dir,env,encoding:'utf8'});
+    assert.equal(r.status,code,r.stderr||r.stdout);
+    return JSON.parse(code?r.stderr:r.stdout);
+  }
+  const save=(title,judgment,parent=null)=>run(['bookmark-save'],{title,judgment,parent,
+    excerpt:'渡船停开，钟声依旧。',question:'钟声给谁听？',nextQuestion:'船夫走了以后呢？'});
+  return {run,save};
+}
+
+test('portrait: preview is private, revisions guard edits and clearing survives old backups',t=>{
+  const {run,save}=isolatedExpert(t);
+  const a=save('钟楼','给船夫。'),b=save('钟楼','也给岸上的人。',a.id);
+  save('无关书名','不要返回');
+  const payload={ids:[b.id,a.id],genres:['小说'],topics:['<script>alert(1)</script>'],style:'compare'};
+  const preview=run(['portrait','preview'],payload);
+  assert.equal(preview.books.length,1);
+  assert.deepEqual(preview.books[0].comparisons,[[a.id,b.id]]);
+  assert.deepEqual(preview.recurring[0].ids,[a.id,b.id]);
+  assert.doesNotMatch(JSON.stringify(preview),/无关书名|不要返回|岸上的人|渡船停开/);
+  assert.equal(run(['portrait']).state,'empty');
+  run(['portrait','preview'],{...payload,ids:[a.id,a.id]},2);
+  run(['portrait','preview','--mode','demo'],payload,2);
+  const saveProfile=['portrait','save','--revision'];
+  const stored=run([...saveProfile,preview.revision],payload);
+  assert.equal(run(['portrait']).revision,stored.revision);
+  assert.equal(run(['bookmark-continue',a.key]).coaching,'对照不同解释');
+  const html=readFileSync(run(['workspace']).path,'utf8');
+  assert.match(html,/我的阅读画像/);
+  assert.doesNotMatch(html,/<script>alert/);
+  run([...saveProfile,preview.revision],payload,2);
+  const fixed=run([...saveProfile,stored.revision],{...payload,genres:['散文'],style:'apply'});
+  assert.deepEqual(run(['portrait']).selection.genres,['散文']);
+  run(['backup','export','copy.json']);
+  run(['backup','import','copy.json'],null,0,'other');
+  assert.equal(run(['portrait'],null,0,'other').selection.style,'apply');
+  run(['portrait','clear','--revision',stored.revision],null,2);
+  run(['portrait','clear','--revision',fixed.revision]);
+  run(['backup','import','copy.json']);
+  assert.equal(run(['portrait']).state,'empty');
+  assert.equal(run(['bookmark-continue',a.key]).coaching,undefined);
+  assert.equal(run(['bookmark-resume',a.key]).total,2);
+});
+
+test('practice archive: active recall, scoped evidence, reminders and safe removal',t=>{
+  const {run,save}=isolatedExpert(t);
+  const a=save('钟楼','给船夫指路。');
+  const other=save('别的书','未授权内容');
+  const p=(op,...flags)=>['practice',op,...flags];
+  const add={ids:[a.id]};
+  assert.equal(run(p('next')).state,'none');
+  run(p('add'),{ids:[a.id,other.id],days:[1,1,2,3,4]},2);
+  run(p('add'),{ids:[a.id,'b'.repeat(64)]},2);
+  run(p('add','--mode','demo'),add,2);
+  assert.equal(run(p('list')).total,0);
+  assert.equal(run(p('add'),add).added,1);
+  assert.equal(run(p('add'),add).added,0);
+  const prompt=run(p('next'));
+  assert.equal(prompt.stage,1);
+  assert.doesNotMatch(JSON.stringify(prompt),/船夫|渡船|别的书|未授权内容|judgment|excerpt/);
+  assert.deepEqual(run(p('next')),prompt);
+  const flags=['--id',a.id,'--revision',prompt.revision];
+  const revealed=run(p('reveal',...flags));
+  assert.equal(revealed.judgment,'给船夫指路。');
+  assert.equal(revealed.opening,'《钟楼》\n原摘录：“渡船停开，钟声依旧。”\n当时的判断：“给船夫指路。”');
+  assert.doesNotMatch(JSON.stringify(revealed),/未授权内容/);
+  assert.equal(run(p('notice')).action,'silent');
+  run(p('reminders','--setting','on','--mode','demo'),null,2);
+  assert.equal(run(p('reminders','--setting','on')).hostScheduled,false);
+  const notice=run(p('notice'));
+  assert.equal(notice.action,'send');
+  assert.doesNotMatch(JSON.stringify(notice),/船夫|钟楼|渡船|id":/);
+  assert.equal(run(p('notice')).action,'silent');
+  run(['backup','export','plan.json']);
+  run(['backup','import','plan.json'],null,0,'copy');
+  assert.equal(run(p('list'),null,0,'copy').reminders,false);
+  assert.equal(run(p('list'),null,0,'copy').total,1);
+  const report=run(['workspace']);
+  assert.match(readFileSync(report.path,'utf8'),/今天有 1 条待复习/);
+  const paused=run(p('pause',...flags));
+  assert.equal(paused.paused,1);
+  assert.equal(run(p('next')).state,'none');
+  run(p('reveal',...flags),null,2);
+  const current=run(p('resume','--id',a.id,'--revision',paused.item.revision));
+  const rate=p('rate','--id',a.id,'--revision',current.item.revision,'--result','good');
+  const rated=run(rate);
+  assert.equal(rated.item.step,1);
+  assert.equal(rated.receipt,'已记为想起来了。下次复习日期：'+rated.item.due+'。');
+  assert.equal(rated.due,0);
+  run(rate,null,2);
+  assert.equal(run(p('next')).state,'none');
+  run(p('remove','--id',a.id,'--revision',rated.item.revision));
+  run(['backup','import','plan.json']);
+  assert.equal(run(p('list')).total,0);
+  assert.equal(run(['bookmark-resume',a.key]).total,1);
+});
+
+test('cross-book: use only selected evidence and reject unsupported attribution',t=>{
+  const {run,save}=isolatedExpert(t);
+  const a=save('钟楼','给船夫。'),b=save('渡口','给旅客。'),c=save('秘密','未授权');
+  const d=save('钟楼','给居民。',a.id);
+  const plan={theme:'钟声的意义',ids:[a.id,b.id]};
+  const preview=run(['cross'],plan);
+  assert.equal(preview.bookCount,2);
+  assert.match(preview.markdown,/跨书同题 · S1、S2/);
+  assert.doesNotMatch(JSON.stringify(preview),/未授权|秘密|居民/);
+  for(const ids of [[a.id,d.id],[a.id,a.id]])run(['cross'],{...plan,ids},2);
+  const insight={kind:'互补',text:'<script>两个视角</script>',refs:plan.ids};
+  run(['cross'],{...plan,insights:[{...insight,refs:[a.id,c.id]}]},2);
+  run(['cross','--mode','demo'],plan,2);
+  const full={...plan,insights:[insight]};
+  const dest=run(['cross','--output','pair.md'],full).path;
+  assert.match(readFileSync(dest,'utf8'),/AI 解读[\s\S]*互补 · S1、S2[\s\S]*&lt;script/);
+  assert.equal(statSync(dest).mode&0o777,0o600);
+  run(['cross','--output','pair.md'],plan,2);
+});
+
+test('actions: preview, same-day edit, pause, outcome and backup isolation',t=>{
+  const {run,save}=isolatedExpert(t);
+  const source=save('窗前','换个位置读。');
+  const act=(op,body,code=0)=>run(['action',op],body,code);
+  const idea={sourceId:source.id,task:'读一页',measure:'读完一页'};
+  const {plan}=act('preview',idea);
+  assert.equal(act('list').items.length,0);
+  let a=act('add',idea);
+  const args=()=>({id:a.id,revision:a.revision});
+  assert.equal(act('add',idea).created,false);
+  assert.equal(a.unrecorded,1);
+  act('check',{...args(),log:{date:plan.end,done:true}},2);
+  const before=args();
+  a=act('check',{...before,log:{date:plan.start,done:false}});
+  assert.equal(a.missed,1);
+  act('pause',before,2);
+  a=act('check',{...args(),log:{date:plan.start,done:true,note:'读了两页'}});
+  assert.equal(a.done,1);
+  assert.equal(a.missed,0);
+  a=act('pause',args());
+  act('check',{...args(),log:{date:a.start,done:false}},2);
+  a=act('resume',args());
+  assert.match(readFileSync(run(['workspace']).path,'utf8'),/做过 1 天/);
+  const outcome={effect:'mixed',reflection:'只能确认今天。'};
+  a=act('finish',{...args(),outcome});
+  assert.equal(act('show',{id:a.id}).outcome.reflection,outcome.reflection);
+  act('resume',args(),2);
+  run(['backup','export','action.json']);
+  run(['backup','import','action.json'],null,0,'copy');
+  assert.equal(run(['action','list'],null,0,'copy').items[0].done,1);
+  act('remove',args());
+  assert.equal(act('list').items.length,0);
+  assert.equal(run(['bookmarks']).books.length,1);
+});
+
+test('annual: scope by year, link questions, select favorites and export safe offline HTML',t=>{
+  const {run,save}=isolatedExpert(t);
+  const a=save('钟楼<script>','原想法'),b=save('钟楼<script>','新想法',a.id);
+  const c=save('渡口','只保留关联'),hidden=save('未选书','私人观点');
+  const quote={ids:[b.id]};
+  assert.equal(run(['quotes','add'],quote).total,1);
+  assert.equal(run(['quotes','add'],quote).total,1);
+  assert.equal(run(['quotes','show'],quote).quotes[0].excerpt,'渡船停开，钟声依旧。');
+  const year=Number(run(['practice','list']).today.slice(0,4));
+  const catalog=run(['annual','catalog'],{year});
+  assert.doesNotMatch(JSON.stringify(catalog),/私人观点|原想法|渡船停开/);
+  const input={year,ids:[a.id,b.id,c.id],quoteIds:[b.id]};
+  const cmd=['annual','report'];
+  const data=run(cmd,input);
+  assert.equal(data.map[0].titles.length,2);
+  assert.equal(data.changes.length,1);
+  run(cmd,{...input,year:year-1},2);
+  run(cmd,{...input,quoteIds:[hidden.id]},2);
+  const output=run([...cmd,'--output','year.html'],input);
+  const html=readFileSync(output.path,'utf8');
+  assert.match(html,/钟楼&lt;script&gt;/);
+  assert.doesNotMatch(html,/未选书|私人观点|<script|https?:/);
+  assert.equal(statSync(output.path).mode&0o777,0o600);
+  run([...cmd,'--output','year.html'],input,2);
+  run(['quotes','remove'],quote);
+  run(['quotes','show'],quote,2);
+  assert.equal(run(['bookmark-resume',b.key]).total,2);
+});
+
+test('coach: scoped personalization, plan preview, saved progress, weekly adjustment and clearing',t=>{
+  const {run}=isolatedExpert(t);
+  const call=(op,body,code=0)=>run(['coach',op],body,code);
+  const input={goal:'让阅读变得容易<script>',books:['窗前','三行日记'],minutes:20,weekdays:[1,2,3,4,5,6,7]};
+  run(['portrait','save','--revision','new'],{ids:[],topics:['每日小事'],genres:[],style:'compare'});
+  assert.doesNotMatch(JSON.stringify(call('preview',input)),/每日小事/);
+  assert.equal(call('today').state,'empty');
+  const plan=call('create',{...input,usePortrait:true});
+  assert.match(plan.guidance.join(''),/每日小事/);
+  assert.equal(plan.weeks[1].book,'三行日记');
+  call('create',input,2);
+  const log={date:plan.today,minutes:15,note:'我先试着少做一点'};
+  const first=call('check',{revision:plan.revision,log});
+  assert.equal(first.state,'recorded');
+  assert.equal(first.totalMinutes,15);
+  call('check',{revision:plan.revision,log},2);
+  const amended=call('check',{revision:first.revision,log:{...log,minutes:10}});
+  assert.equal(amended.done,1);
+  assert.equal(amended.totalMinutes,10);
+  const adjusted=call('reflect',{revision:amended.revision,review:{week:1,takeaway:'少量开始',pace:'lighter'}});
+  assert.deepEqual(adjusted.weeks.map(w=>w.minutes),[20,15,15,15]);
+  const html=readFileSync(run(['workspace']).path,'utf8');
+  assert.match(html,/让阅读变得容易&lt;script&gt;/);
+  assert.match(html,/每次 15 分钟/);
+  const paused=call('pause',{revision:adjusted.revision});
+  assert.equal(paused.state,'paused');
+  call('check',{revision:paused.revision,log},2);
+  const active=call('resume',{revision:paused.revision});
+  run(['backup','export','coach.json']);
+  run(['backup','import','coach.json'],null,0,'restore');
+  const copy=run(['coach','show'],null,0,'restore');
+  assert.equal(copy.logs.length,1);
+  assert.equal(copy.style,undefined);
+  call('clear',{revision:active.revision});
+  run(['backup','import','coach.json']);
+  assert.equal(call('today').state,'empty');
+  assert.equal(run(['portrait']).state,'saved');
 });
