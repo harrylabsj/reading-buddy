@@ -8,6 +8,7 @@ const connector = typeof __READING_CONNECTOR__ !== 'undefined' && __READING_CONN
 const offlineExpert = typeof __READING_OFFLINE_EXPERT__ !== 'undefined' && __READING_OFFLINE_EXPERT__;
 if (!connector) process.env.READING_AUTH_MODE = offlineExpert ? 'offline-skill' : 'skill';
 
+import { connectorVersion, expertVersion, skillVersion, runtimeInfo, protocolHint } from './versions.mjs';
 import {fileURLToPath} from 'node:url';
 import {realpathSync,existsSync} from 'node:fs';
 import {basename,dirname,join,resolve} from 'node:path';
@@ -23,6 +24,7 @@ import {practice,operations} from './practice.mjs';
 import {portrait,styles} from './portrait.mjs';
 import {revisit,weeklyPlan} from './reading-revisit.mjs';
 import {readingJourney} from './reading-journey.mjs';
+import {reviewPeriods,cardKinds} from './review-period.mjs';
 import {localReview} from './local-review.mjs';
 import {buildBookReview} from './book-review.mjs';
 import { compareReading } from './reading-comparison.mjs';
@@ -36,16 +38,17 @@ const reportMod=await import('./report.mjs');
 const readersMod=await import('./readers.mjs');
 const {readProfile,getKey,accountId,credentialPath,importCredential,revokeCredential,credentialInfo,credentialProblem,writePrivate,profileFile,dataDir,profileHistory,historicalProfile,hasProfileHistory,managedDataPaths,retryDeadline}=storage;
 const {getState,action}=service;
-const {syncAll,syncStatus,fetchBookNotes,refreshBook}=weread;
+const {syncAll,fetchBookNotes,refreshBook}=weread;
 const {buildReport}=reportMod;
 
-const VERSION=offlineExpert?'2.0.0-skill':'0.9.2-skill';
+const runtime=runtimeInfo(connector?'connector':offlineExpert?'expert':'skill');
+const VERSION = connector ? `${connectorVersion}-connector` : `${offlineExpert ? expertVersion : skillVersion}-skill`;
 const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JSON 写入 stderr）
 用法: reading-buddy <命令> [选项] [--mode live|demo]
 
 命令:
   status                                连接、凭证与本地数据状态（无需网络）
-  doctor                                本机环境、授权配置、快照与恢复提示（离线）
+  doctor                                运行版本、在线能力、授权配置、快照与排障提示（离线）
   sync [--scope basic|full] [--if-stale]  默认只同步书架、统计与笔记目录
   book <bookId> [--refresh]              按需补齐指定书的详情与进度
   books [--query t] [--status all|reading|finished] [--offset n] [--limit n]
@@ -66,9 +69,9 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
                                         保存一条笔记的个人回顾
   draft --notes <id,id> [--reflection t|--reflection-file <文件>]
                                         由选定笔记生成本机读书卡片草稿
-  review --period weekly|monthly [--note-ids id,id]
+  review --period weekly|monthly|last-week|last-month|today|yesterday|custom [--start YYYY-MM-DD --end YYYY-MM-DD] [--note-ids id,id]
                                         默认仅统计和目录；指定 ID 才读取所选正文
-  save-card --title t --body b|--body-file <文件> [--kind card|weekly|monthly] [--note-ids id,id] [--id 既有卡片]
+  save-card --title t --body b|--body-file <文件> [--kind ${cardKinds.join('|')}] [--note-ids id,id] [--id 既有卡片]
                                         保存已确认的卡片或复盘（仅本机）
   bookmarks [--query 书名] [--offset n]   查看书签目录、记录条数和有记录的天数
   book-review --input <JSON文件> [--output <书评.md>]  选材料、核对论点、预览或导出书评
@@ -93,7 +96,7 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
 const LOCAL_USAGE='读书搭子本地专家。命令、参数及示例见内置 Skill。';
 const localSelection = offlineExpert ? ['bookmark-ids','card-ids','prior-ids','offset','output','open'] : [];
 function reviewOptions(args) {
-  const options = {period:args.period ?? 'weekly',offset:intArg(args.offset,'offset',0,100000)??0};
+  const options = {period:args.period ?? 'weekly',start:args.start,end:args.end,offset:intArg(args.offset,'offset',0,100000)??0};
   for (const type of ['note','bookmark','card','prior']) {
     const raw = args[type+'-ids'];
     if (raw===undefined) continue;
@@ -119,7 +122,7 @@ const SPECS={
   settings:{flags:['mode','goal','timezone','primary-book'],pos:[0,1]},
   reflect:{flags:['mode','note-id','text','text-file','input'],pos:[0,0]},
   draft:{flags:['mode','notes','reflection','reflection-file'],pos:[0,0]},
-  review:{flags:['mode','period','note-ids',...localSelection],pos:[0,0]},
+  review:{flags:['mode','period','start','end','note-ids',...localSelection],pos:[0,0]},
   'save-card':{flags:['mode','title','body','body-file','kind','note-ids','id','input','origin'],pos:[0,0]},
   bookmarks:{flags:['mode','query','offset'],pos:[0,0]},
   'bookmark-resume':{flags:['mode','offset'],pos:[1,1]},
@@ -229,15 +232,35 @@ export async function runCli(argv,io={}){
     const connectionHint='在线读取请使用 WorkBuddy 的「读书搭子」连接器。也可继续使用本机摘录和书签。';
     const localHint='贴一句摘录开始共读，或提供已有读书搭子备份。也可以说“看虚构示例”。';
     const setupHint=offlineExpert?localHint:connector?connectionHint:'先用 auth import <文件> 导入本机凭证，或设置 WEREAD_API_KEY 环境变量。';
-    const authRequired=()=>failOut(3,offlineExpert?'本地专家使用已有阅读材料。':connector?'尚未连接微信读书。':credentialProblem()||'尚未配置微信读书凭证。',{hint:setupHint});
+    const authRequired=()=>failOut(3,offlineExpert?'本地专家使用已有阅读材料，不支持在线同步。':connector?'尚未连接微信读书。':credentialProblem()||'尚未配置微信读书凭证。',{hint:setupHint});
 
     if(cmd==='doctor'){
-      const p=readProfile(mode),configured=mode==='demo'?true:!!getKey();
-      const hasLocal = p.bookmarkEntries.length || (offlineExpert && (p.cards.length || p.readerDiscoveries.length));
-      const state=mode==='demo'?'demo':p.snapshot?'ready':hasLocal?'local-reading':offlineExpert?'empty':configured?'needs-sync':'needs-auth';
-      // 最近网关失败分布：只有分类与时间，不含请求内容；帮助把"同步失败"说清楚是限流、授权还是版本问题。
-      const recentGatewayFailures=mode==='demo'?undefined:storage.gatewayFailureStats(accountId());
-      return send({ok:true,version:VERSION,wereadSkillVersion:weread.activeSkillVersion(),wereadSkillVersionBaseline:weread.WEREAD_SKILL_VERSION,nodeVersion:process.versions.node,nodeCompatible:Number(process.versions.node.split('.')[0])>=20,mode,state,configured,authorizationVerified:false,bookmarkCount:listBookmarks(p.bookmarkEntries).length,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,historyAvailable:mode==='live'&&hasProfileHistory(),retryAt:mode==='live'&&retryDeadline()>Date.now()?new Date(retryDeadline()).toISOString():null,recentGatewayFailures,hint:offlineExpert?localHint:state==='needs-auth'?setupHint:state==='needs-sync'?'如用户已要求同步，运行 sync --scope basic。':'优先使用本机数据；只有用户要求刷新时才联网。'});
+      const demo=mode==='demo',configured=!demo&&!!getKey();
+      const base={ok:true,version:VERSION,...runtime,nodeVersion:process.versions.node,
+        nodeCompatible:Number(process.versions.node.split('.')[0])>=20,mode,configured,authorizationVerified:false};
+      // A disconnected connector must not read the offline expert's unconnected profile or history.
+      if(connector&&!demo&&!configured)return send({...base,state:'needs-auth',gateway:null,hint:setupHint});
+      const p=readProfile(mode);
+      const hasLocal=p.bookmarkEntries.length||(offlineExpert&&(p.cards.length||p.readerDiscoveries.length));
+      const state=demo?'demo':p.snapshot?'ready':hasLocal?'local-reading':offlineExpert?'empty':configured?'needs-sync':'needs-auth';
+      const recentGatewayFailures=configured?storage.gatewayFailureStats():undefined;
+      const lastFailure=recentGatewayFailures?.lastFailure??null;
+      const gateway=configured?{baseline:weread.WEREAD_SKILL_VERSION,active:weread.activeSkillVersion(),lastFailure}:null;
+      const deadline=configured?retryDeadline():0;
+      const retryAt=deadline>Date.now()?new Date(deadline).toISOString():null;
+      let hint='优先使用已有数据；只有用户要求刷新时才联网。';
+      if(demo)hint='示例模式仅使用虚构数据。';
+      else if(offlineExpert)hint=localHint;
+      else if(!configured)hint=setupHint;
+      else if(retryAt)hint=`微信读书限流，请在 ${retryAt} 后重试。`;
+      else if(lastFailure?.category==='upgrade')hint=protocolHint(process.env.READING_AUTH_MODE);
+      else if(lastFailure?.category==='auth')hint='最近一次授权被拒绝。'+setupHint;
+      else if(lastFailure)hint='上次请求未完成；请核对快照日期，稍后按需重试。';
+      else if(state==='needs-sync')hint='如用户已要求同步，运行 sync --scope basic。';
+      return send({...base,state,gateway,wereadSkillVersion:gateway?.active??null,
+        wereadSkillVersionBaseline:runtime.onlineSupported?weread.WEREAD_SKILL_VERSION:null,
+        bookmarkCount:listBookmarks(p.bookmarkEntries).length,snapshotAvailable:!!p.snapshot,
+        syncedAt:p.snapshot?.syncedAt||null,historyAvailable:!demo&&hasProfileHistory(),retryAt,recentGatewayFailures,hint});
     }
     if(cmd==='status'){
       const state=getState(mode);
@@ -245,7 +268,7 @@ export async function runCli(argv,io={}){
       const auth=mode==='demo'?{configured:true,source:'示例模式',account:null}
         :offlineExpert||connector?{configured:!!getKey(),account:accountId()}:credentialInfo();
       const connection=mode==='live'?state.connection:{connected:false,source:'示例数据（无需连接）',managedByWorkBuddy:false,managedBySkill:true};
-      return send({ok:true,mode,today:state.today,auth,connection,
+      return send({ok:true,...runtime,mode,today:state.today,auth,connection,
         sync:{running:state.sync.running,stage:state.sync.stage,error:state.sync.error},
         snapshot:state.snapshot?{syncedAt:state.snapshot.syncedAt,books:state.snapshot.books.length,notes:state.snapshot.notes.length,weekly:state.snapshot.weekly,monthly:state.snapshot.monthly,totals:state.snapshot.totals,warnings:state.snapshot.warnings}:null,
         settings:state.settings,counts:{bookmarks:listBookmarks(state.bookmarkEntries).length,cards:state.cards.length,reflections:state.reflections.length}});
@@ -253,11 +276,12 @@ export async function runCli(argv,io={}){
     if(cmd==='sync'){
       if(mode==='demo')return send({ok:true,demo:true,note:'示例模式使用独立虚构数据，无需同步。'});
       if(!getKey())return authRequired();
-      await syncAll({scope:args.scope||'basic',force:!isTrue(args['if-stale'])});
+      const syncStatus=await syncAll({scope:args.scope||'basic',force:!isTrue(args['if-stale'])});
       if(syncStatus.error){
         const st=syncStatus.errorStatus;
         const code=st===401||st===403?3:st===429?5:1;
-        return failOut(code,syncStatus.error,{stage:syncStatus.stage,retryAt:syncStatus.retryAt,upgradeInfo:syncStatus.upgradeInfo||undefined,warnings:readProfile(mode).snapshot?.warnings||[],hint:st===401||st===403?setupHint:undefined});
+        const snapshot=readProfile(mode).snapshot;
+        return failOut(code,syncStatus.error,{syncedAt:snapshot?.syncedAt??null,stage:syncStatus.stage,retryAt:syncStatus.retryAt,upgradeInfo:syncStatus.upgradeInfo||undefined,warnings:snapshot?.warnings||[],hint:st===401||st===403?setupHint:undefined});
       }
       const p=readProfile(mode);
       return send({ok:true,stage:syncStatus.stage,scope:args.scope||'basic',cached:syncStatus.skipped,syncedAt:p.snapshot?.syncedAt||null,warnings:p.snapshot?.warnings||[],totals:p.snapshot?.totals||null});
@@ -359,8 +383,8 @@ export async function runCli(argv,io={}){
       return send({ok:true,...draft});
     }
     if(cmd==='review'){
-      const period=args.period==='monthly'?'monthly':'weekly';
-      if(args.period!==undefined&&!['weekly','monthly'].includes(args.period))return failOut(2,'--period 仅支持 weekly 或 monthly。');
+      const period=args.period??'weekly';
+      if(!reviewPeriods.includes(period))return failOut(2,'--period 仅支持 '+reviewPeriods.join('、')+'。');
       if(offlineExpert){
         const review=localReview(readProfile(mode),reviewOptions(args));
         if(!args.output){
@@ -374,7 +398,7 @@ export async function runCli(argv,io={}){
         const opened=isTrue(args.open)?await (io.openFile||openLocalReport)(target):false;
         return send({ok:true,path:target,opened,period,truncated:review.truncated});
       }
-      const review=await action('/api/review',mode,{period,noteIds:list(args['note-ids'])});
+      const review=await action('/api/review',mode,{period,start:args.start,end:args.end,noteIds:list(args['note-ids'])});
       return send({ok:true,...review});
     }
     if(cmd==='save-card'){
@@ -384,7 +408,7 @@ export async function runCli(argv,io={}){
       const body=args['body-file']!==undefined?readTextFileArg(args['body-file'],'--body-file'):(args.body!==undefined?String(args.body):input.body);
       const title=args.title!==undefined?String(args.title):input.title;
       if(!title||body===undefined||body===null||body==='')return failOut(2,'请提供 --title 与 --body（或 --body-file / --input）。');
-      if(args.kind!==undefined&&!['card','weekly','monthly'].includes(args.kind))return failOut(2,'--kind 仅支持 card、weekly 或 monthly。');
+      if(args.kind!==undefined&&!cardKinds.includes(args.kind))return failOut(2,'--kind 仅支持 '+cardKinds.join('、')+'。');
       const kind=args.kind||input.kind||'card';
       const origin=args.origin||input.origin||'local';if(!['local','workbuddy'].includes(origin))return failOut(2,'--origin 仅支持 local 或 workbuddy。');
       const card=await action('/api/cards',mode,{id:args.id?String(args.id):input.id,title:String(title),body:String(body),kind,noteIds:list(args['note-ids']).length?list(args['note-ids']):(input.noteIds||[]),origin});
@@ -543,16 +567,19 @@ export async function runCli(argv,io={}){
       const file=rest[0]||(cmd==='workspace'?join(dataDir,'reports',`${mode==='demo'?'demo':accountId()}-reading.html`):null);
       if(!file)return failOut(2,'请提供输出路径：report <输出.html>。');
       const output=ensureSafeOutput(file);
+      let syncError=null;
       if(cmd==='workspace'&&mode==='live'&&isTrue(args.sync)){
-        if(!getKey())return authRequired();await syncAll({scope:'basic',force:isTrue(args.force)});
+        if(!getKey())return authRequired();
+        const syncStatus=await syncAll({scope:'basic',force:isTrue(args.force)});
+        syncError=syncStatus.error;
         if(syncStatus.error&&!readProfile(mode).snapshot)return failOut(exitFor({status:syncStatus.errorStatus}),syncStatus.error,{retryAt:syncStatus.retryAt});
       }
       const p=readProfile(mode);
       if(!offlineExpert&&cmd==='workspace'&&mode==='live'&&!p.snapshot&&!p.cards.length&&!p.readerDiscoveries.length&&!p.bookmarkEntries.length)return failOut(getKey()?1:3,'本机尚无个人阅读数据。',{hint:'可先贴一段摘录建立共读书签，或用 --mode demo 体验。'});
-      const html=buildReport(p,{mode,offlineExpert,syncError:cmd==='workspace'&&isTrue(args.sync)?syncStatus.error:null});
+      const html=buildReport(p,{mode,offlineExpert,syncError});
       const target=writePrivate(prepareOutput(output),html);
       const opened=isTrue(args.open)?await (io.openFile||openLocalReport)(target):false;
-      return send({ok:true,path:target,mode,opened,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,generatedAt:new Date().toISOString(),warnings:p.snapshot?.warnings||[],syncError:cmd==='workspace'&&isTrue(args.sync)?syncStatus.error:null,areas:reportMod.reportAreas(p,{offlineExpert,mode}),note:'工作台为本机只读快照；更新时再次运行 workspace。未能自动打开时可用返回路径打开。'});
+      return send({ok:true,path:target,mode,opened,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,generatedAt:new Date().toISOString(),warnings:p.snapshot?.warnings||[],syncError,areas:reportMod.reportAreas(p,{offlineExpert,mode}),note:'工作台为本机只读快照；更新时再次运行 workspace。未能自动打开时可用返回路径打开。'});
     }
     if(offlineExpert&&cmd==='history'){
       return send({ok:true,profiles:profileHistory(),note:'先由读者确认具体历史空间和归属，再恢复。'});
@@ -595,5 +622,9 @@ export async function runCli(argv,io={}){
 let isMain=false;
 try{isMain=!!process.argv[1]&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(import.meta.url));}catch{}
 if(!connector&&isMain){
-  runCli(process.argv.slice(2)).then(code=>process.exit(code),e=>{console.error(JSON.stringify({ok:false,error:{code:1,message:e?.message||'操作未完成。'}}));process.exit(1);});
+  // A pipe may still have buffered JSON after runCli resolves.
+  runCli(process.argv.slice(2)).then(code=>{process.exitCode=code;},e=>{
+    console.error(JSON.stringify({ok:false,error:{code:1,message:e?.message||'操作未完成。'}}));
+    process.exitCode=1;
+  });
 }

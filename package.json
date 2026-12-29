@@ -9,18 +9,24 @@
     "preview": "vite preview",
     "test:sites": "node --test tests/sites-worker.test.mjs",
     "start": "node server/index.mjs",
-    "test": "node --test tests/domain.test.mjs tests/integration.test.mjs",
+    "test": "npm run test:all",
     "mcp": "node server/mcp.mjs",
     "test:mcp": "node --test tests/mcp.test.mjs",
     "prepare:connector": "node scripts/prepare-connector.mjs",
     "cli": "node server/cli.mjs",
     "build:skill": "node scripts/build-skill.mjs",
+    "build:auth-probe": "node scripts/build-auth-probe.mjs",
     "build:expert": "node scripts/build-expert.mjs",
     "package:expert": "node scripts/package-expert.mjs",
     "package:connector": "node scripts/package-connector.mjs",
-    "test:cli": "node --test tests/cli.test.mjs tests/optimization.test.mjs tests/readers.test.mjs tests/book-review.test.mjs",
+    "test:cli": "node --test tests/cli.test.mjs tests/optimization.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs tests/readers.test.mjs tests/book-review.test.mjs",
     "test:skill": "node --test tests/skill.test.mjs tests/report-dom.test.mjs",
-    "test:expert": "node --test tests/expert.test.mjs tests/practice.test.mjs tests/coach.test.mjs"
+    "test:expert": "node --test tests/expert.test.mjs tests/practice.test.mjs tests/coach.test.mjs",
+    "test:core": "node --test tests/domain.test.mjs tests/integration.test.mjs",
+    "test:all": "npm run build && node scripts/test-all.mjs",
+    "verify": "npm run format:check && npm run test:all",
+    "format": "prettier --write src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs scripts/build-auth-probe.mjs scripts/auth-probe-server.mjs server/review-period.mjs tests/contracts.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs",
+    "format:check": "prettier --check src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs scripts/build-auth-probe.mjs scripts/auth-probe-server.mjs server/review-period.mjs tests/contracts.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.0",
@@ -31,10 +37,11 @@
   "devDependencies": {
     "@phosphor-icons/react": "^2.1.10",
     "@vitejs/plugin-react": "5.0.4",
+    "esbuild": "0.25.12",
+    "prettier": "3.6.2",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "vite": "6.4.2",
-    "esbuild": "0.25.12"
+    "vite": "6.4.2"
   },
   "description": "Local-first WeRead reading companion: shelf/stats/notes sync, private reading cards and reviews via MCP.",
   "bin": {

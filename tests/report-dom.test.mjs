@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {periodRange} from '../server/review-period.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -253,6 +254,27 @@ test('offline workspace switches local review periods and hides stale statistics
   assert.equal(get('rv-stats').hidden,false);
   assert.match(get('rv-total').textContent,/10分钟/);
   assert.doesNotMatch(get('local-monthly').textContent,/卡片正文|原文与想法同在/);
+});
+
+test('workspace history switches dates, partial time and dated completions together',()=>{
+  for(const offlineExpert of [true,false]){
+    const profile=syntheticProfile();
+    const {start,end}=periodRange(profile.snapshot.weekly.end,'last-week');
+    profile.snapshot.dailyHistory={[start]:{seconds:480,fetchedAt:new Date().toISOString()}};
+    profile.snapshot.books[0].finishDate=end;
+    const {document}=renderReport(profile,{mode:'live',offlineExpert});
+    const get=id=>document.getElementById(id);
+    fire(document.querySelectorAll('[data-period]').find(b=>b.dataset.period==='last-week'),'click');
+    if(offlineExpert){assert.equal(get('local-last-week').hidden,false);assert.equal(get('local-weekly').hidden,true);}
+    assert.match(get('rv-total').textContent,/已记录 8分钟/);
+    assert.ok(get('rv-caption').textContent.includes(start+' — '+end));
+    assert.match(get('rv-caption').textContent,/1\/7/);
+    assert.match(get('rv-finished').textContent,/进度之书/);
+    fire(document.querySelectorAll('[data-period]').find(b=>b.dataset.period==='today'),'click');
+    assert.match(get('rv-total').textContent,/10分钟/);
+    assert.match(get('rv-caption').textContent,/1\/1/);
+    assert.doesNotMatch(get('rv-finished').textContent,/进度之书/);
+  }
 });
 
 function readingProfile(){

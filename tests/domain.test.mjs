@@ -8,3 +8,53 @@ test('unsafe and fabricated external links are removed',()=>{assert.equal(safeLi
 test('backup roundtrip validates schema and strips unknown secret fields',()=>{const p=demoProfile();assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(p)),'demo'),p);p.secret='should not survive';assert.equal(validateBackup(p,'demo').secret,undefined);assert.throws(()=>validateBackup(p,'live'));assert.throws(()=>validateBackup({...p,settings:{...p.settings,goal:-1}},'demo'));});
 test('merge is idempotent and protects newer user edits',()=>{const p=demoProfile(),c={id:'one',title:'新',body:'新内容',createdAt:'2026-09-10T00:00:00Z',updatedAt:'2026-09-12T00:00:00Z',kind:'card',noteIds:[],origin:'local'};p.cards=[c];const older=structuredClone(p);older.cards[0].body='旧';older.cards[0].updatedAt='2026-09-11T00:00:00Z';const merged=mergeBackup(p,older);assert.equal(merged.cards[0].body,'新内容');assert.deepEqual(mergeBackup(merged,older),merged);});
 test('card draft preserves source and does not invent personal reflections',()=>{const p=demoProfile(),draft=cardDraft(p.snapshot.notes.slice(0,1),'','2026-09-12');assert.match(draft,/阅读摘录整理/);assert.match(draft,/写下你自己的理解/);assert.match(draft,/第 1 章/);assert.match(draft,/未使用 AI 改写/);});
+
+const syncMeta=(complete,stamp)=>({complete,cursor:complete?null:'next',reviewIds:[],lastCompleteAt:complete?stamp:null,reason:complete?null:'page-limit'});
+test('backup merges shelf, detail and notes on independent clocks in either direction',()=>{
+  const local=demoProfile(), backup=structuredClone(local);
+  const early='2026-12-01T00:00:00.000Z',middle='2026-12-02T00:00:00.000Z',late='2026-12-28T00:00:00.000Z';
+  local.snapshot.syncedAt=early;
+  Object.assign(local.snapshot.books[0],{notesFetchedAt:late,notesSync:syncMeta(true,late),detailFetchedAt:late,progress:75,rating:90});
+  backup.snapshot.syncedAt=middle;
+  backup.snapshot.syncScope='basic';
+  Object.assign(backup.snapshot.books[0],{title:'更新的书名',notesFetchedAt:null,detailFetchedAt:null});
+  backup.snapshot.notes=[];
+  for(const [a,b] of [[local,backup],[backup,local]]){
+    const merged=mergeBackup(a,validateBackup(b,'demo'));
+    const book=merged.snapshot.books[0];
+    assert.equal(book.title,'更新的书名');
+    assert.equal(book.progress,75);
+    assert.equal(book.rating,90);
+    assert.equal(book.detailFetchedAt,late);
+    assert.equal(book.notesFetchedAt,late);
+    assert.equal(book.notesSync.complete,true);
+    assert.deepEqual(merged.snapshot.notes,local.snapshot.notes);
+    assert.deepEqual(mergeBackup(merged,b),merged);
+  }
+  assert.equal(backup.snapshot.notes.length,0);
+});
+
+test('partial and legacy backups cannot delete notes; only a newer complete pass can reconcile removals per book',()=>{
+  const local=demoProfile(), backup=structuredClone(local);
+  const early='2026-01-01T00:00:00.000Z',late='2026-02-01T00:00:00.000Z';
+  local.snapshot.syncedAt=early;
+  local.snapshot.books[0].notesFetchedAt=early;
+  local.snapshot.notes.push({...local.snapshot.notes[0],id:'other',bookId:'other'});
+  backup.snapshot.syncedAt=late;
+  const book=backup.snapshot.books[0];
+  book.notesFetchedAt=late;
+  backup.snapshot.notes=[{...local.snapshot.notes[0],quote:'更新过'}];
+  for(const meta of [undefined,syncMeta(false,late)]){
+    book.notesSync=meta;
+    const merged=mergeBackup(local,backup);
+    assert.equal(merged.snapshot.notes.length,4);
+    assert.equal(merged.snapshot.notes[0].quote,'更新过');
+    assert.equal(merged.snapshot.books[0].notesSync?.cursor,meta?.cursor);
+    assert.deepEqual(mergeBackup(merged,backup),merged);
+  }
+  book.notesSync=syncMeta(true,late);
+  backup.snapshot.notes=[];
+  for(const [a,b] of [[local,backup],[backup,local]]){
+    assert.deepEqual(mergeBackup(a,b).snapshot.notes.map(n=>n.id),['other']);
+  }
+});

@@ -2,11 +2,23 @@
 import json
 import re
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .models import Book, Day, Note
 
-TZ = timezone(timedelta(hours=8))
+
+def snapshot_zone(profile):
+    name = (profile.get('settings') or {}).get('timeZone', 'Asia/Shanghai')
+    if name == 'UTC':
+        return timezone.utc
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
+        # Preserve the original Beijing default on systems without an IANA database.
+        if name == 'Asia/Shanghai':
+            return timezone(timedelta(hours=8))
+        raise ValueError('无法读取快照时区，请检查 settings.timeZone 和系统时区数据库。') from exc
 
 
 def clean_title(raw):
@@ -78,7 +90,7 @@ def load_obsidian(raw_dir, year=2026, snapshot_path=None):
         for b in snap.get('books', []):
             t = clean_title(b.get('title', ''))
             p = b.get('progress')
-            if t and p is not None and p > 0:
+            if t and p is not None and 0 <= p <= 100:
                 prog_map[t] = max(prog_map.get(t, 0), int(p))
 
     books = []
@@ -99,7 +111,7 @@ def load_obsidian(raw_dir, year=2026, snapshot_path=None):
         author = get('author') or '佚名'
         nc = int(get('noteCount')) if get('noteCount').isdigit() else 0
         rc = int(get('reviewCount')) if get('reviewCount').isdigit() else 0
-        if nc + rc == 0 and title not in prog_map:
+        if nc + rc == 0 and not prog_map.get(title):
             continue
         m_cat = re.search(r'分类：\s*([^\n>]+)', txt)
         cat = m_cat.group(1).strip() if m_cat else ''
@@ -111,12 +123,11 @@ def load_obsidian(raw_dir, year=2026, snapshot_path=None):
         link = m_link.group(1).strip() if m_link else ''
         domain = map_domain(cat, title)
         notes = _extract_obsidian_notes(txt, yr) if yr == year else []
-        prog = prog_map.get(title, 100 if (nc + rc) >= 5 else 65)
-        mins = max(20, min(600, (nc + rc) * 4 + 30))
+        prog = prog_map.get(title)
         books.append(Book(
             title=title, year=yr, progress=prog, author=author,
             domain=domain, published=pub, note_count=nc + rc,
-            days=[Day(lrd, mins)], notes=notes, link=link,
+            days=[Day(lrd)], notes=notes, link=link,
         ))
     return books
 
@@ -130,7 +141,7 @@ def load_daily_reports(daily_dir, year=2026):
         if not m_date or not m_date.group(1).startswith(f'{year}-'):
             continue
         d = m_date.group(1)
-        m_dur = re.search(r'阅读时长：(?:(\d+)小时)?(?:(\d+)分钟)?', txt)
+        m_dur = re.search(r'(?<!累计)阅读时长：(?:(\d+)小时)?(?:(\d+)分钟)?', txt)
         mins = (int(m_dur.group(1) or 0) * 60 + int(m_dur.group(2) or 0)) if m_dur else 0
         m_goal = re.search(r'是否达到 1 小时目标：(是|否)', txt)
         m_cum_h = re.search(r'累计阅读时长：(\d+)小时(\d+)分钟', txt)
@@ -146,18 +157,20 @@ def load_daily_reports(daily_dir, year=2026):
     if not rows:
         return None
     # 剔除首日累计基线异常值（单日 > 1440 分钟即 24 小时视为首日基线）
-    monthly_hours = [0.0] * 12
+    monthly_minutes = [0] * 12
     monthly_days = [0] * 12
     monthly_goals = [0] * 12
     for row in rows:
         m = int(row['date'][5:7]) - 1
         if 0 < row['mins'] <= 1440:
-            monthly_hours[m] = round(monthly_hours[m] + row['mins'] / 60, 1)
+            monthly_minutes[m] += row['mins']
             monthly_days[m] += 1
             if row['goal']:
                 monthly_goals[m] += 1
     first, last = rows[0], rows[-1]
-    peak_m = max(range(12), key=lambda i: monthly_hours[i])
+    # Derive the peak and annual total from unrounded minutes, not display values.
+    peak_m = max(range(12), key=lambda i: monthly_minutes[i])
+    monthly_hours = [round(minutes / 60, 1) for minutes in monthly_minutes]
     full_months = [i + 1 for i, d in enumerate(monthly_days) if d >= 28]
     return dict(
         source='daily_reports',
@@ -166,8 +179,8 @@ def load_daily_reports(daily_dir, year=2026):
         monthly_hours=monthly_hours,
         monthly_days=monthly_days,
         monthly_goals=monthly_goals,
-        total_hours=round(sum(monthly_hours), 1),
-        peak_month=peak_m + 1 if monthly_hours[peak_m] > 0 else None,
+        total_hours=round(sum(monthly_minutes) / 60, 1),
+        peak_month=peak_m + 1 if monthly_minutes[peak_m] > 0 else None,
         peak_hours=monthly_hours[peak_m],
         full_months=full_months,
         cum_hours=last['cum_hours'],
@@ -180,38 +193,45 @@ def load_daily_reports(daily_dir, year=2026):
 def load_snapshot(snapshot_path, year=2026):
     """加载 ReadingBuddy 本地 JSON 快照，自动剔除 0 进度且 0 划线的未翻开书架噪声。"""
     profile = json.loads(Path(snapshot_path).read_text('utf-8'))
-    snap = profile.get('snapshot', {})
-    notes_by_book = defaultdict(list)
+    zone = snapshot_zone(profile)
+    snap = profile.get('snapshot') or {}
+    shelf = {b['id']: b for b in snap.get('books', []) if b.get('id')}
+    notes_by_book = defaultdict(lambda: defaultdict(list))
     for n in snap.get('notes', []):
         bid = n.get('bookId')
-        if not bid:
+        stamp = n.get('date') or ''
+        if not bid or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', stamp):
             continue
-        dt = n.get('date') or f'{year}-01-01'
-        if not re.match(r'^\d{4}-\d{2}-\d{2}$', dt):
-            dt = f'{year}-01-01'
-        notes_by_book[bid].append(Note(dt, (n.get('quote') or '').strip(), (n.get('thought') or '').strip(), chapter=(n.get('chapter') or '').strip()))
+        try:
+            note_year = date.fromisoformat(stamp).year
+        except ValueError:
+            continue
+        if not year - 4 <= note_year <= year:
+            continue
+        # A book may have left the shelf while its local notes remain.
+        shelf.setdefault(bid, {'title': n.get('title')})
+        notes_by_book[bid][note_year].append(Note(
+            stamp, (n.get('quote') or '').strip(), (n.get('thought') or '').strip(),
+            chapter=(n.get('chapter') or '').strip()))
 
     books = []
-    for b in snap.get('books', []):
+    for bid, b in shelf.items():
+        groups = notes_by_book[bid]
         ts = b.get('lastRead')
-        if not ts:
-            continue
-        dt = datetime.fromtimestamp(ts, TZ).date()
-        if dt.year < year - 4 or dt.year > year:
-            continue
-        prog = b.get('progress') or 0
-        note_total = int(b.get('highlightCount') or 0) + int(b.get('reviewCount') or 0)
-        w_sec = b.get('weeklySeconds') or 0
-        if prog <= 0 and note_total <= 0 and w_sec <= 0:
-            continue
-        bid = b.get('id')
-        b_notes = [n for n in notes_by_book.get(bid, []) if n.date.startswith(f'{dt.year}-')]
-        mins = max(10, round(w_sec / 60)) if w_sec else (60 if prog >= 80 else 25)
-        books.append(Book(
-            title=clean_title(b.get('title', '')), year=dt.year,
-            progress=max(0, min(100, int(prog))),
-            author=(b.get('author') or '佚名').strip() or '佚名',
-            note_count=note_total, days=[Day(dt.isoformat(), mins)],
-            notes=b_notes, link=b.get('deepLink') or '',
-        ))
+        last = datetime.fromtimestamp(ts, zone).date() if ts else None
+        prog = b.get('progress')
+        # Lifetime counts can establish activity but not the year of a note.
+        activity = any((b.get(key) or 0) > 0 for key in
+                       ('progress', 'highlightCount', 'reviewCount', 'weeklySeconds'))
+        if last and year - 4 <= last.year <= year and (activity or groups):
+            groups.setdefault(last.year, [])
+        for record_year, notes in sorted(groups.items()):
+            latest = last is not None and last.year == record_year
+            books.append(Book(
+                title=clean_title(b.get('title')), year=record_year,
+                progress=prog if latest and prog is not None and 0 <= prog <= 100 else None,
+                author=(b.get('author') or '佚名').strip() or '佚名',
+                note_count=len(notes), days=[Day(last.isoformat())] if latest else [],
+                notes=notes, link=b.get('deepLink') or '',
+            ))
     return books

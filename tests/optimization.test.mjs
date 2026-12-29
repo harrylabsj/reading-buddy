@@ -159,3 +159,146 @@ test('selected notes keep original and thought separate without other books or s
  assert.doesNotMatch(r.body,/不该出现|阅读时长|读完记录/);
  assert.doesNotMatch(JSON.stringify(localReview(p,{period:'weekly'},today)),/不该出现|我的批注|书中原文/);
 });
+
+test('basic sync rejects incomplete HTTP 200 payloads without advancing the snapshot; empty arrays and zeros are valid',async()=>{
+  fixture();
+  const before=storage.updateProfile('live',p=>{p.snapshot.syncedAt='2025-01-01T00:00:00.000Z';});
+  const valid={
+    '/shelf/sync':{books:[]},
+    '/user/notebooks':{books:[],totalBookCount:0,totalNoteCount:0},
+    '/readdata/detail':{totalReadTime:0,readDays:0,readTimes:{}}
+  };
+  let overrides;
+  globalThis.fetch=async(_url,{body})=>{
+    const {api_name,mode}=JSON.parse(body);
+    return response(Object.hasOwn(overrides,mode||api_name)?overrides[mode||api_name]:valid[api_name]);
+  };
+  for(overrides of [{'/shelf/sync':null},{'/shelf/sync':{}},{'/shelf/sync':{books:[{}]}},{weekly:{}},
+    {monthly:{totalReadTime:'oops'}},{'/user/notebooks':{}},{'/user/notebooks':{books:[]}}]){
+    const result=await cli(['sync','--if-stale']);
+    assert.equal(result.code,1,JSON.stringify(overrides));
+    assert.equal(weread.syncStatus.errorStatus,502);
+    assert.deepEqual(storage.readProfile(),before);
+  }
+  overrides={};
+  const result=await cli(['sync','--if-stale']);
+  assert.equal(result.code,0);
+  assert.equal(result.json.cached,false);
+  const {snapshot}=storage.readProfile();
+  assert.deepEqual(snapshot.books,[]);
+  assert.equal(snapshot.weekly.totalSeconds,0);
+  assert.equal(snapshot.totals.notes,0);
+});
+
+test('overlapping full requests upgrade one pending basic sync without repeating its calls',async()=>{
+  fixture();
+  const calls=[];
+  let resume,started;
+  const waiting=new Promise(resolve=>{resume=resolve;});
+  const shelfStarted=new Promise(resolve=>{started=resolve;});
+  globalThis.fetch=async(_url,{body})=>{
+    const {api_name}=JSON.parse(body);
+    calls.push(api_name);
+    if(api_name==='/shelf/sync'){
+      started();
+      await waiting;
+      return response({books:[{bookId:'book',title:'Test'}]});
+    }
+    const fixtures={
+      '/readdata/detail':{totalReadTime:600},
+      '/user/notebooks':{books:[{bookId:'book'}],totalBookCount:1,totalNoteCount:1},
+      '/book/info':{newRating:90},'/book/getprogress':{book:{progress:66}},
+      '/book/bookmarklist':{updated:[{bookmarkId:'latest',markText:'本次同步'}]},
+      '/review/list/mine':{reviews:[],hasMore:false}
+    };
+    return response(fixtures[api_name]);
+  };
+  const basic=cli(['sync']);
+  await shelfStarted;
+  const full=cli(['sync','--scope','full']);
+  const duplicate=cli(['sync','--scope','full']);
+  resume();
+  const results=await Promise.all([basic,full,duplicate]);
+  assert.deepEqual(results.map(r=>r.code),[0,0,0]);
+  const {snapshot}=storage.readProfile();
+  assert.equal(snapshot.syncScope,'full');
+  assert.equal(snapshot.books[0].progress,66);
+  assert.equal(snapshot.notes[0].quote,'本次同步');
+  assert.equal(calls.length,8);
+  assert.equal(calls.filter(name=>name==='/shelf/sync').length,1);
+});
+
+test('a cached basic check cannot suppress a subsequent forced sync in the same turn',async()=>{
+  fixture();
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;return response({},401);};
+  const [cached,forced]=await Promise.all([cli(['sync','--if-stale']),cli(['sync'])]);
+  assert.equal(cached.json?.cached,true);
+  assert.equal(forced.code,3);
+  assert.equal(calls,4);
+});
+
+test('gateway spaces actual starts even under contention while allowing three in flight',{timeout:5000},async t=>{
+  fixture();
+  const previous=process.env.READING_GATEWAY_PACE_MS;
+  const interval=30;
+  process.env.READING_GATEWAY_PACE_MS=String(interval);
+  t.after(()=>{
+    if(previous===undefined)delete process.env.READING_GATEWAY_PACE_MS;
+    else process.env.READING_GATEWAY_PACE_MS=previous;
+  });
+  const {gatewayCall}=await import('../server/weread.mjs?pace-test');
+  const starts=[];
+  let running=0,peak=0,release;
+  const batch=new Promise(resolve=>{release=resolve;});
+  globalThis.fetch=async()=>{
+    starts.push(performance.now());
+    peak=Math.max(peak,++running);
+    if(starts.length===3)release();
+    await batch;
+    running--;
+    return response({ok:true});
+  };
+  await Promise.all(Array.from({length:6},()=>gatewayCall('/paced')));
+  assert.equal(peak,3);
+  assert.equal(starts.length,6);
+  for(let i=1;i<starts.length;i++){
+    assert.ok(starts[i]-starts[i-1]>=interval-2,`request starts: ${starts.join(', ')}`);
+  }
+});
+
+test('forced full refresh arriving after detail cache checks runs after the current lease',async()=>{
+  fixture();
+  storage.updateProfile('live',p=>{
+    p.snapshot.books[0].detailFetchedAt=new Date().toISOString();
+    p.snapshot.syncScope='basic';
+  });
+  let release,started,detailCalls=0;
+  const firstPage=new Promise(resolve=>{started=resolve;});
+  const waiting=new Promise(resolve=>{release=resolve;});
+  globalThis.fetch=async(_url,{body})=>{
+    const {api_name}=JSON.parse(body);
+    if(api_name==='/book/bookmarklist'){
+      started();
+      await waiting;
+      return response({updated:[]});
+    }
+    if(api_name==='/book/info')detailCalls++;
+    return response({
+      '/shelf/sync':{books:[{bookId:'book',title:'Test'}]},
+      '/readdata/detail':{totalReadTime:0},
+      '/user/notebooks':{books:[{bookId:'book'}],totalBookCount:1,totalNoteCount:0},
+      '/book/info':{newRating:92},'/book/getprogress':{book:{progress:77}},
+      '/review/list/mine':{reviews:[],hasMore:false}
+    }[api_name]);
+  };
+  const first=cli(['sync','--scope','full','--if-stale']);
+  await firstPage;
+  assert.equal(detailCalls,0);
+  const second=cli(['sync','--scope','full']);
+  release();
+  assert.equal((await first).code,0);
+  assert.equal((await second).code,0);
+  assert.equal(detailCalls,1);
+  assert.equal(storage.readProfile().snapshot.books[0].progress,77);
+});

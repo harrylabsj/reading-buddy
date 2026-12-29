@@ -592,7 +592,7 @@ test('gateway adapts to a newer required skill version, persists it, and reports
   // 先清除限流测试遗留的跨进程退避期限，避免本组用例被上一组持久化的 retryAt 拦截。
   try{unlinkSync(join(dataDir,`request-state-${accountId()}.json`));}catch{}
   const {activeSkillVersion}=await import('../server/weread.mjs');
-  assert.equal(activeSkillVersion(),'1.0.6','前一用例已把进程内版本适配到 1.0.6（未持久化）');
+  assert.equal(activeSkillVersion(),'1.0.5','未被接受的版本不能污染后续请求');
   let seen=[];
   mockGateway((apiName,body)=>{
     seen.push(body.skill_version);
@@ -606,7 +606,7 @@ test('gateway adapts to a newer required skill version, persists it, and reports
   let stdout='';let stderr='';
   const code=await runCli(['sync'],{stdout:text=>{stdout=text;},stderr:text=>{stderr=text;}});
   assert.equal(code,0,stderr);
-  assert.deepEqual([...new Set(seen)],['1.0.6','1.0.7'],'被拒后立即用服务器要求的版本重试');
+  assert.deepEqual([...new Set(seen)],['1.0.5','1.0.7'],'被拒后立即用服务器要求的版本重试');
   assert.equal(activeSkillVersion(),'1.0.7');
   assert.equal(learnedSkillVersion(),'1.0.7','适配成功后按账户持久化');
   let doctorOut='';
@@ -641,4 +641,14 @@ test('gateway failures are classified locally for doctor diagnostics',async()=>{
   assert.ok(stats.total>0,'应有失败记录');
   assert.ok(stats.categories.auth,'授权失败应计入 auth 分类');
   assert.ok(stats.recent.at(-1).ts,'最近失败应带时间戳');
+});
+
+test('CLI flushes large UTF-8 JSON responses before exiting through a pipe',()=>{
+  const file=join(dirs().data,'long.txt');
+  const body='读'.repeat(90000);
+  writeFileSync(file,body);
+  const result=run(['save-card','--mode','demo','--title','长卡片','--body-file',file]);
+  assert.equal(result.code,0,result.stderr);
+  assert.ok(result.json,`invalid JSON: ${Buffer.byteLength(result.stdout)} bytes`);
+  assert.equal(result.json.card.body,body);
 });

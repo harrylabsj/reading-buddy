@@ -1,3 +1,4 @@
+import {expertVersion,connectorVersion,coreVersion} from '../server/versions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
@@ -26,7 +27,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   const manifest=JSON.parse(readFileSync(join(out,'.codebuddy-plugin','plugin.json'),'utf8'));
   assert.equal(manifest.name,'reading-buddy-expert');
   assert.equal(manifest.expertType,'agent');
-  assert.equal(manifest.version,'2.0.0');
+  assert.equal(manifest.version,expertVersion);
   assert.equal(manifest.agentName,'reading-buddy-expert');
   assert.deepEqual(manifest.skills,['./skills/reading-buddy']);
   assert.equal(manifest.categoryId,'15-Education');
@@ -55,6 +56,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   const skill=readFileSync(join(out,'skills/reading-buddy/SKILL.md'),'utf8');
   assert.ok(skill.includes('version: '+manifest.version));
   assert.equal(manifest.dependencies,undefined);
+  assert.equal(existsSync(join(out,'.mcp.json')),false);
   assert.doesNotMatch(agent,/reading_buddy_task|连接器/);
   for(const file of ['agents/reading-buddy-expert.md','skills/reading-buddy/SKILL.md',
     'skills/reading-buddy/references/security.md','skills/reading-buddy/references/commands.md']){
@@ -66,7 +68,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
 test('expert candidate archive is complete and does not contain a credential fixture',()=>{
   const packed=spawnSync(process.execPath,['scripts/package-expert.mjs'],{cwd:root,encoding:'utf8'});
   assert.equal(packed.status,0,packed.stderr);
-  const zip=join(root,'dist','expert','reading-buddy-expert-2.0.0.zip');
+  const zip=join(root,'dist','expert',`reading-buddy-expert-${expertVersion}.zip`);
   assert.ok(existsSync(zip));
   const listed=spawnSync('unzip',['-Z1',zip],{encoding:'utf8'});
   assert.equal(listed.status,0,listed.stderr);
@@ -76,7 +78,7 @@ test('expert candidate archive is complete and does not contain a credential fix
 
 test('packaged book review exports the approved Markdown offline and preserves existing files',()=>{
   const dir=mkdtempSync(join(tmpdir(),'reading-review-'));
-  const zip=join(root,'dist/expert/reading-buddy-expert-2.0.0.zip');
+  const zip=join(root,`dist/expert/reading-buddy-expert-${expertVersion}.zip`);
   const unpack=spawnSync('unzip',['-q',zip,'-d',dir],{encoding:'utf8'});
   assert.equal(unpack.status,0,unpack.stderr);
   const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
@@ -126,7 +128,14 @@ test('marketplace expert ignores legacy authorization and supports explicit offl
   const run=(...args)=>spawnSync(process.execPath,[bin,...args],{env,encoding:'utf8'});
   const doctor=run('doctor');
   assert.equal(doctor.status,0,doctor.stderr);
-  assert.equal(JSON.parse(doctor.stdout).configured,false);
+  const diagnostic=JSON.parse(doctor.stdout);
+  assert.equal(diagnostic.configured,false);
+  assert.equal(diagnostic.channel,'expert');
+  assert.deepEqual(diagnostic.versions,{expert:expertVersion,builtInSkill:expertVersion,core:coreVersion});
+  assert.equal(diagnostic.onlineSupported,false);
+  assert.equal(diagnostic.gateway,null);
+  assert.equal(diagnostic.marketplaceVersion,null);
+  assert.match(diagnostic.updateHint,/云电脑/);
   const sync=run('sync');
   assert.equal(sync.status,3,sync.stderr);
   assert.match(sync.stderr,/已有阅读材料/);
@@ -155,11 +164,29 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
   const meta=JSON.parse(readFileSync(join(packageDir,'connector-meta.json'),'utf8'));
   const manifest=JSON.parse(readFileSync(join(packageDir,'mcp.json'),'utf8')).mcpServers[meta.source];
   const field=JSON.parse(readFileSync(join(packageDir,'token-schema.json'),'utf8')).fields[0];
+  assert.equal(meta.version,connectorVersion);
   assert.equal(meta.auth_mode,'token');
   assert.equal(field.type,'password');
   assert.equal(manifest.env[field.key],'${'+field.key+'}');
 
   const dir=mkdtempSync(join(tmpdir(),'reading-connector-review-'));
+  const disconnected=new Client({name:'disconnected',version:'1.0.0'});
+  const noAuthDir=join(dir,'disconnected');
+  mkdirSync(noAuthDir);
+  // An unreadable offline profile must not prevent a component-only self-check.
+  writeFileSync(join(noAuthDir,'profile-unconnected.json'),'not a profile');
+  try {
+    await disconnected.connect(new StdioClientTransport({command:process.execPath,args:manifest.args,cwd:packageDir,
+      env:{...process.env,[field.key]:'',READING_DATA_DIR:noAuthDir,READING_CONFIG_DIR:dir}}));
+    const call=async command=>(await disconnected.callTool({name:'reading_buddy_task',arguments:{command}})).structuredContent;
+    const check=await call('doctor');
+    assert.equal(check.state,'needs-auth');
+    assert.equal(check.versions.connector,connectorVersion);
+    assert.equal(check.configured,false);
+    assert.equal(check.onlineSupported,true);
+    assert.doesNotMatch(JSON.stringify(check),/bookmarkCount|historyAvailable|syncedAt|unconnected|profile-/);
+    for(const cmd of ['sync','status','history','bookmarks'])assert.equal((await call(cmd)).error.code,3);
+  } finally { await disconnected.close(); }
   const secret='wrk-ConnectorReviewFixture012345';
   const fixture=join(dir,'gateway.mjs');
   writeFileSync(fixture,`
@@ -168,6 +195,7 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
       assert.equal(url,'https://i.weread.qq.com/api/agent/gateway');
       assert.equal(headers.Authorization,'Bearer '+process.env.WEREAD_API_KEY);
       const {api_name}=JSON.parse(body);
+      if(api_name==='/store/search')return Response.json({upgrade_info:{}});
       const fixtures={
         '/readdata/detail':{readLongest:[],readTimes:{},totalReadTime:1200,readDays:1},
         '/shelf/sync':{books:[{bookId:'b1',title:'模拟同步书',author:'作者',finishReading:0}]},
@@ -190,8 +218,20 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
       assert.equal(JSON.stringify(response).includes(secret),false);
       return response.structuredContent;
     };
-    assert.equal((await call({command:'doctor'})).configured,true);
+    assert.equal((await client.listTools()).tools.length,9);
+    const ui=await client.callTool({name:'reading_ui_state',arguments:{mode:'demo'}});
+    assert.equal(ui._meta.readingData.connection.connectorVersion,connectorVersion);
+    assert.equal(ui._meta.readingData.connection.connected,false);
+    const doctor=await call({command:'doctor'});
+    assert.equal(doctor.configured,true);
+    assert.deepEqual(doctor.versions,{core:coreVersion,connector:connectorVersion});
+    assert.equal(doctor.channel,'connector');
+    assert.equal(doctor.version,`${connectorVersion}-connector`);
     assert.equal((await call({command:'sync',options:{scope:'basic'}})).ok,true);
+    const range={start:'2024-02-28',end:'2024-02-29'};
+    const review=await call({command:'review',options:{period:'custom',...range}});
+    assert.deepEqual(review.range,range);
+    assert.equal(review.stats.totalSeconds,null);
     assert.equal((await call({command:'books'})).books[0].title,'模拟同步书');
     assert.equal((await call({command:'notes',positionals:['b1']})).metadataOnly,true);
     const input={title:'模拟书签',parent:null,question:'为什么？',judgment:'我的看法',
@@ -201,6 +241,9 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
     assert.equal(saved.ok,true);
     assert.equal((await call({command:'bookmark-resume',positionals:[saved.key]})).entries[0].judgment,'我的看法');
     assert.equal((await call({command:'draft',options:{'reflection-file':fixture}})).error.code,2);
+    const rejected=await call({command:'find-book',positionals:['模拟同步书']});
+    assert.match(rejected.error.message,/WorkBuddy 连接器/);
+    assert.doesNotMatch(rejected.error.message,/专家发布方|独立 Skill/);
     assert.equal(existsSync(join(dir,'credentials.json')),false);
   } finally {
     await client.close();
@@ -209,7 +252,7 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
 
 test('archive: independent workspace, scoped weekly report and demo separation without network',()=>{
   const dir=mkdtempSync(join(tmpdir(),'reading-p0-'));
-  const zip=join(root,'dist/expert/reading-buddy-expert-2.0.0.zip');
+  const zip=join(root,`dist/expert/reading-buddy-expert-${expertVersion}.zip`);
   assert.equal(spawnSync('unzip',['-q',zip,'-d',dir]).status,0);
   const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
   const env={...process.env,READING_DATA_DIR:join(dir,'data'),READING_CONFIG_DIR:join(dir,'config'),
@@ -224,12 +267,17 @@ test('archive: independent workspace, scoped weekly report and demo separation w
   const doctor=run(['doctor']);
   assert.equal(doctor.state,'empty');
   assert.doesNotMatch(doctor.hint,/授权|同步|登录|联网/);
-  assert.equal(doctor.version,'2.0.0-skill');
+  assert.equal(doctor.version,`${expertVersion}-skill`);
   assert.deepEqual(run(['bookmark-continue']),{ok:true,state:'empty'});
   const empty=run(['workspace']);
   assert.deepEqual(empty.areas,['today','review']);
   assert.match(readFileSync(empty.path,'utf8'),/贴一句开始/);
   assert.equal(run(['review']).availableBookmarks,0);
+  assert.equal(run(['review','--period','last-week']).title,'上周阅读复盘');
+  assert.equal(run(['review','--period','last-month']).title,'上月阅读复盘');
+  const custom=run(['review','--period','custom','--start','2024-02-29','--end','2024-03-01']);
+  assert.deepEqual(custom.range,{start:'2024-02-29',end:'2024-03-01'});
+  run(['review','--period','custom','--start','2024-02-30','--end','2024-03-01'],null,2);
   run(['review','--output','missing.html'],null,2);
   assert.ok(!existsSync(join(dir,'missing.html')));
   const first=run(['bookmark-save'],{title:'门灯',parent:null,question:'谁会看到灯？',excerpt:'他换了只新灯泡。',judgment:'他还盼着她回来。',nextQuestion:'她回来了么？'});
@@ -620,4 +668,32 @@ test('annual: private story follows linked revisions in local time; detachable c
   const cross=report([b,a]);
   assert.match(cross,/带进了 2 本书/);
   assert.doesNotMatch(cross,/两条相连的书签/);
+});
+
+test('packaged expert emits complete JSON for a large saved card',t=>{
+  const {run}=isolatedExpert(t);
+  const body='读'.repeat(90000);
+  const result=run(['save-card'],{title:'长卡片',body});
+  assert.equal(result.card.body,body);
+});
+
+test('isolated auth probe only checks a synthetic marker and cannot run reading tools',async()=>{
+  const built=spawnSync(process.execPath,['scripts/build-auth-probe.mjs'],{cwd:root,encoding:'utf8'});
+  assert.equal(built.status,0,built.stderr);
+  const dir=resolve(root,built.stdout.trim());
+  const plugin=JSON.parse(readFileSync(join(dir,'.codebuddy-plugin/plugin.json'),'utf8'));
+  assert.notEqual(plugin.name,'reading-buddy-expert');
+  const server=JSON.parse(readFileSync(join(dir,plugin.dependencies.mcpServers),'utf8')).mcpServers[plugin.name];
+  assert.equal(server['x-workbuddy'].auth.type,'token');
+  assert.deepEqual(server.env,{READING_PROBE_INPUT:'${READING_PROBE_INPUT}'});
+  for(const value of ['','${READING_PROBE_INPUT}','wrong-input','RB-PROBE-ONLY']){
+    const client=new Client({name:'probe-test',version:'1.0.0'});
+    try {
+      await client.connect(new StdioClientTransport({command:process.execPath,args:server.args,cwd:dir,
+        env:{READING_PROBE_INPUT:value,WEREAD_API_KEY:'RB-PROBE-ONLY'}}));
+      assert.deepEqual((await client.listTools()).tools.map(t=>t.name),['reading_auth_probe']);
+      const response=await client.callTool({name:'reading_auth_probe',arguments:{}});
+      assert.deepEqual(JSON.parse(response.content[0].text),{matched:value==='RB-PROBE-ONLY'});
+    } finally { await client.close(); }
+  }
 });

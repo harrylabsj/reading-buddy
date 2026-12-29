@@ -1,3 +1,5 @@
+import {shiftDay,periodRange,reviewPeriods,retainDays} from './review-period.mjs';
+export {shiftDay,periodRange};
 import {coachSchema} from './coach-schema.mjs';
 import {actionsSchema} from './action-schema.mjs';
 import {practiceSchema} from './practice-schema.mjs';
@@ -7,11 +9,6 @@ import { bookmarkEntrySchema } from './bookmarks.mjs';
 import {readerSessionSchema} from './readers-schema.mjs';
 
 export const dayKey = (date = new Date(), zone = 'Asia/Shanghai') => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
-export const shiftDay = (day, amount) => new Date(Date.parse(day + 'T12:00:00Z') + amount * 86400000).toISOString().slice(0, 10);
-export function periodRange(today, mode = 'weekly') {
-  const dow = new Date(today + 'T12:00:00Z').getUTCDay();
-  return { start: mode === 'monthly' ? today.slice(0, 8) + '01' : shiftDay(today, -((dow + 6) % 7)), end: today };
-}
 export const finite = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 export function safeLink(value) {
   if (typeof value !== 'string') return null;
@@ -48,13 +45,14 @@ export function normalizeShelf(raw, notebookRows = [], previous = []) {
 const iso = z.string().datetime();
 const nullableNumber = z.number().finite().nonnegative().nullable();
 const periodSchema = z.object({ start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), totalSeconds: nullableNumber, readDays: nullableNumber, days: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.number().finite().nonnegative()), fetchedAt: iso, source: z.string().max(80) }).nullable();
+const historySchema = z.record(z.iso.date(), z.object({seconds:z.number().finite().nonnegative(),fetchedAt:iso})).refine(rows=>Object.keys(rows).length<=730);
 const bookSchema = z.object({ id: z.string().min(1).max(120), title: z.string().max(1000), author: z.string().max(1000), cover: z.string().max(3000).nullable(), progress: z.number().min(0).max(100).nullable(), done: z.boolean(), lastRead: nullableNumber, deepLink: z.string().max(3000).nullable(), rating: nullableNumber, weeklySeconds: nullableNumber, reviewCount: nullableNumber, highlightCount: nullableNumber, bookmarkCount: nullableNumber, finishDate: z.string().nullable(), notesFetchedAt: z.string().nullable(),
   detailFetchedAt: iso.nullable().optional(), notesSync: z.object({complete:z.boolean(),cursor:z.union([z.string(),z.number()]).nullable(),reviewIds:z.array(z.string()).max(100000),lastCompleteAt:iso.nullable(),reason:z.string().nullable()}).nullable().optional() });
 export const noteSchema = z.object({ id: z.string().min(1).max(200), bookId: z.string().max(120), title: z.string().max(1000), chapter: z.string().max(1000), quote: z.string().max(50000), thought: z.string().max(50000), date: z.string().max(40), chapterUid:z.number().int().nonnegative().optional(), range:z.string().max(80).optional(), type: z.enum(['highlight', 'thought']), deepLink: z.string().max(3000).nullable() });
 export const settingsSchema = z.object({ goal: z.number().int().min(5).max(600), timeZone: z.string().refine(v => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }), primaryBookId: z.string().max(120).nullable() });
-export const cardSchema = z.object({ id: z.string().min(1).max(100), title: z.string().min(1).max(200), body: z.string().min(1).max(100000), createdAt: iso, updatedAt: iso, kind: z.enum(['card', 'weekly', 'monthly']), noteIds: z.array(z.string().max(200)).max(100), origin: z.enum(['local', 'workbuddy']) });
+export const cardSchema = z.object({ id: z.string().min(1).max(100), title: z.string().min(1).max(200), body: z.string().min(1).max(100000), createdAt: iso, updatedAt: iso, kind: z.enum(['card','weekly','monthly']), reviewPeriod:z.enum(reviewPeriods).optional(), noteIds: z.array(z.string().max(200)).max(100), origin: z.enum(['local', 'workbuddy']) });
 export const profileSchema = z.object({ schema: z.literal(1), portrait:portraitSchema.optional(), practice:practiceSchema.optional(), actions:actionsSchema.optional(), coach:coachSchema.optional(), favorites:z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(), mode: z.enum(['live', 'demo']), settings: settingsSchema,
-  snapshot: z.object({ syncedAt: iso, syncScope:z.enum(['basic','full']).optional(), books: z.array(bookSchema).max(20000), notes: z.array(noteSchema).max(100000), weekly: periodSchema, monthly: periodSchema, totals: z.object({ notebookBooks: nullableNumber, notes: nullableNumber, ebooks: nullableNumber, albums: nullableNumber, articles: nullableNumber }), warnings: z.array(z.string().max(500)).max(30) }).nullable(),
+  snapshot: z.object({ syncedAt: iso, syncScope:z.enum(['basic','full']).optional(), books: z.array(bookSchema).max(20000), notes: z.array(noteSchema).max(100000), weekly: periodSchema, monthly: periodSchema, dailyHistory: historySchema.optional(), totals: z.object({ notebookBooks: nullableNumber, notes: nullableNumber, ebooks: nullableNumber, albums: nullableNumber, articles: nullableNumber }), warnings: z.array(z.string().max(500)).max(30) }).nullable(),
   bookmarkEntries:z.array(bookmarkEntrySchema).max(10000).default([]), readerDiscoveries:z.array(readerSessionSchema).max(10).default([]), cards: z.array(cardSchema).max(10000), reflections: z.array(z.object({ noteId: z.string().max(200), text: z.string().max(10000), updatedAt: iso })).max(50000) });
 export function newProfile(mode = 'live') { return { schema: 1, mode, settings: { goal: 30, timeZone: 'Asia/Shanghai', primaryBookId: null }, snapshot: null, bookmarkEntries:[], readerDiscoveries:[], cards: [], reflections: [] }; }
 export function validateBackup(raw, expectedMode) {
@@ -93,19 +91,70 @@ export function validateBackup(raw, expectedMode) {
   for(const session of parsed.readerDiscoveries)for(const c of session.candidates)c.url=safeLink(c.url);
   return parsed;
 }
+// Basic sync, book detail and per-book note refreshes advance independently.
+function mergeSnapshots(current, incoming) {
+  if (!current || !incoming) return current ?? incoming;
+  const time = stamp => Date.parse(stamp) || 0;
+  const [shelf, other] = time(incoming.syncedAt) > time(current.syncedAt)
+    ? [incoming, current] : [current, incoming];
+  const otherBooks = new Map(other.books.map(b => [b.id, b]));
+  const noteSources = new Map();
+  const books = shelf.books.map(row => {
+    const book = {...row}, alt = otherBooks.get(row.id);
+    if (time(alt?.detailFetchedAt) > time(row.detailFetchedAt)) {
+      // The shelf sync also updates progress, cover and reading status.
+      const keys = ['detailFetchedAt','rating','finishDate'];
+      if (time(alt.detailFetchedAt) > time(shelf.syncedAt)) keys.push('progress','done','cover','deepLink');
+      for (const key of keys) {
+        book[key] = alt[key] ?? row[key];
+      }
+    }
+    const useOther = time(alt?.notesFetchedAt) > time(row.notesFetchedAt);
+    if (useOther) {
+      book.notesFetchedAt = alt.notesFetchedAt;
+      book.notesSync = alt.notesSync ?? null;
+    }
+    noteSources.set(book.id, {
+      preferred: useOther ? other : shelf,
+      // Only a completed pass with a strictly newer timestamp proves a deletion.
+      replace: book.notesSync?.complete && time(book.notesFetchedAt) > time(useOther ? row.notesFetchedAt : alt?.notesFetchedAt)
+    });
+    return book;
+  });
+  // Keep orphaned notes too: a basic shelf refresh can drop a book, not its history.
+  const byBook = new Map();
+  for (const source of [shelf, other]) {
+    for (const note of source.notes) {
+      const rule = noteSources.get(note.bookId);
+      if (rule?.replace && rule.preferred !== source) continue;
+      if (!byBook.has(note.bookId)) byBook.set(note.bookId, new Map());
+      const rows = byBook.get(note.bookId);
+      if (!rows.has(note.id) || rule?.preferred === source) rows.set(note.id, note);
+    }
+  }
+  const notes = [...byBook.values()].flatMap(rows => [...rows.values()])
+    .sort((a,b) => b.date.localeCompare(a.date));
+  return {...shelf, books, notes, dailyHistory:retainDays(shelf,other)};
+}
+
 export function mergeBackup(current, incoming) {
   const merge = (a, b, key, stamp = 'updatedAt') => {
     const map = new Map(a.map(x => [x[key], x]));
     for (const x of b) { const old = map.get(x[key]); if (!old || x[stamp] > old[stamp]) map.set(x[key], x); }
     return [...map.values()];
   };
+  // Daily aggregates have already been bucketed in the source time zone.
+  const snapshot = current.settings.timeZone===incoming.settings.timeZone ? incoming.snapshot :
+    incoming.snapshot && {...incoming.snapshot, weekly:current.snapshot?.weekly??null,
+      monthly:current.snapshot?.monthly??null, dailyHistory:current.snapshot?.dailyHistory};
   // Keep this space's preferences, including explicit deletion, on merge.
   return { ...current,
     ...(current.favorites || !incoming.favorites ? {} : {favorites:incoming.favorites}),
     ...(current.coach || !incoming.coach ? {} : {coach:incoming.coach}),
     ...(current.actions || !incoming.actions ? {} : {actions:incoming.actions}),
     ...(current.practice || !incoming.practice ? {} : {practice:incoming.practice}),
-    ...(current.portrait || !incoming.portrait ? {} : {portrait:incoming.portrait}), snapshot: !current.snapshot || (incoming.snapshot && incoming.snapshot.syncedAt > current.snapshot.syncedAt) ? incoming.snapshot : current.snapshot,
+    ...(current.portrait || !incoming.portrait ? {} : {portrait:incoming.portrait}),
+    snapshot: mergeSnapshots(current.snapshot, snapshot),
     bookmarkEntries:merge(current.bookmarkEntries||[],incoming.bookmarkEntries||[],'id','savedAt'),
     readerDiscoveries:merge(current.readerDiscoveries||[],incoming.readerDiscoveries||[],'id','fetchedAt').sort((a,b)=>b.fetchedAt.localeCompare(a.fetchedAt)).slice(0,10),
     cards: merge(current.cards, incoming.cards, 'id'), reflections: merge(current.reflections, incoming.reflections, 'noteId') };

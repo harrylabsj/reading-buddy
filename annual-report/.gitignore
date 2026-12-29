@@ -1,3 +1,13 @@
 __pycache__/
 *.pyc
 output_real_*/
+/output/
+/private-output/
+/local-output/
+/annotated/
+insights.json
+*_annual_cognitive_report.html
+*_annual_cognitive_report.md
+*_second_brain.md
+*_cognitive_twin_prompt.md
+*_q1_reading_plan.md

@@ -15,6 +15,10 @@ allowed-tools: Bash
 
 查看[三个虚构共读案例](references/examples.md)时只展示指定示例，不将人物、书名、观点当成用户资料。
 
+## 版本与旧数据
+
+查询版本或同步能力用 `doctor`，区分专家、内置 Skill 和核心版本。`onlineSupported:false` 表示本包只读已有资料，不是授权过期。`syncedAt` 是已有快照日期，不代表全周期覆盖。若市场版本未知就说明无法核实；更新后在实际任务位置（云电脑或这台电脑）重新自检，不提示卸载、换密钥或上传备份。旧空间用 `history` 查看目录，确认归属及目标后才能恢复。
+
 ## 共读书签
 
 读者说“接着聊上次那本书”或明确要求续聊但未指明书名时执行 `bookmark-continue`。按返回的 state 处理。
@@ -35,7 +39,7 @@ allowed-tools: Bash
 
 ## 笔记、复盘和工作台
 
-- 书架先用 `books` 确认书籍，`notes` 首次只取目录。只有读者选择或限定范围后才读取对应正文。复盘先用 `review --period weekly` 或 `monthly` 列目录，确认范围后用 `--bookmark-ids`、`--card-ids`、`--note-ids` 取对应材料，按 [复盘选材和导出](references/commands.md) 整理。截断时标明仅为节选。
+- 书架先用 `books` 确认书籍，`notes` 首次只取目录。只有读者选择或限定范围后才读取对应正文。复盘先用 `review --period <周期>` 列目录。上周用 `last-week`（上个周一至周日），上月用 `last-month`，今天、昨天用 `today`、`yesterday`，本周、本月用 `weekly`、`monthly`，指定日期用 `custom --start YYYY-MM-DD --end YYYY-MM-DD`。说明实际区间与记录覆盖，缺失不按零计算。确认范围后保留相同周期和日期，用 `--bookmark-ids`、`--card-ids`、`--note-ids` 取对应材料，按 [复盘选材和导出](references/commands.md) 整理。截断时标明仅为节选。
 - 卡片区分摘录、读者原有想法与 AI 分析，确认后才保存草稿。
 - `workspace --open` 从本机已有材料生成私有报告。没有数据时可用手工书签起步，或用 `workspace --mode demo --open` 展示虚构例子。交付文件路径和已有快照的日期。
 - 工作台提供下一问与本期材料目录。没有个人资料时给出贴摘录和查看示例两种选择。无 Node.js 20+ 时在对话里提供可复制的草稿，说明未写入本机。

@@ -1,10 +1,11 @@
+import {reviewPeriods,reviewLabels,inRange,reviewStats,coverageText} from './review-period.mjs';
 import {z} from 'zod';
 import {dayKey, duration, periodRange} from './domain.mjs';
 import {noteCatalog} from './selection.mjs';
 
 const ids = z.array(z.string().min(1)).max(20).default([]);
 const request = z.object({
-  period: z.enum(['weekly','monthly']), offset: z.number().int().min(0).default(0),
+  period: z.enum(reviewPeriods), start:z.string().optional(), end:z.string().optional(), offset: z.number().int().min(0).default(0),
   bookmarkIds: ids, cardIds: ids, noteIds: ids, priorIds: ids
 }).strict();
 function invalid(message) { throw Object.assign(new Error(message), {status:400}); }
@@ -13,13 +14,13 @@ function invalid(message) { throw Object.assign(new Error(message), {status:400}
 // entries if a requested identifier is missing from the current profile or period.
 export function localReview(profile, input, today = dayKey(new Date(), profile.settings.timeZone)) {
   const {period, offset, bookmarkIds, cardIds, noteIds, priorIds} = request.parse(input);
-  const range = periodRange(today, period);
-  const label = period === 'weekly' ? '本周' : '本月';
+  const range = periodRange(today, period, input);
+  const label = reviewLabels[period];
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone:profile.settings.timeZone, year:'numeric', month:'2-digit', day:'2-digit'
   });
   const date = stamp => formatter.format(new Date(stamp));
-  const inside = day => day >= range.start && day <= range.end;
+  const inside = day => inRange(day,range);
   const entries = profile.bookmarkEntries || [];
   const bookmarks = entries.filter(b => inside(date(b.savedAt))).sort((a,b) => a.savedAt.localeCompare(b.savedAt));
   const cards = profile.cards.filter(c => c.kind === 'card' && inside(date(c.updatedAt)));
@@ -49,11 +50,16 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
 
   const title = label+'阅读复盘';
   const parts = ['# '+title, range.start+' — '+range.end];
-  const stats = profile.snapshot?.[period];
-  const valid = stats && stats.start === range.start && stats.end === range.end;
+  const stats = count ? null : reviewStats(profile.snapshot,period,range);
   const finished = (profile.snapshot?.books || []).filter(b => inside(b.finishDate));
-  if (!count && valid && stats.totalSeconds != null) parts.push('阅读时长　'+duration(stats.totalSeconds));
-  if (!count && valid && stats.readDays != null) parts.push('有效阅读天数　'+stats.readDays+' 天');
+  if (stats) {
+    const coverage=coverageText(stats);
+    if (coverage) parts.push(coverage);
+    if (stats.totalSeconds != null) parts.push('阅读时长　'+duration(stats.totalSeconds));
+    else if (stats.source==='daily') parts.push('已记录时长　'+duration(stats.recordedSeconds));
+    if (stats.readDays != null) parts.push('有效阅读天数　'+stats.readDays+' 天');
+    else if (stats.source==='daily') parts.push('已记录的有效阅读天数　'+stats.recordedReadDays+' 天');
+  }
   if (!count && finished.length) parts.push('已核对的读完记录　'+finished.slice(0,30).map(b=>'《'+b.title.slice(0,200)+'》').join('、'));
   const summary = '共读书签 '+bookmarks.length+' 条 · 读书卡片 '+cards.length+' 张 · 笔记 '+notes.length+' 条';
   const hint = total ? '请选出想回顾的书签、读书卡片或笔记。' : label+'还没有可选材料。贴一句你读过的话，就可以开始回顾。';
@@ -89,7 +95,7 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
       if (source.thought) lines.push('原有批注　'+take(source.thought));
       if (source.truncated) truncated=true;
     }
-    if(period==='weekly' && rows.length>1 && !truncated){
+    if((period==='weekly'||period==='last-week') && rows.length>1 && !truncated){
       lines.push(normalize(rows[0].judgment)===normalize(last.judgment)
         ? '首尾判断文字相同，哪条依据让你更确定？'
         : '首尾表述不同，哪些想法改变了，哪些仍然保留？');
@@ -114,7 +120,7 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
     parts.push('## 读书卡片 · '+c.title+'（'+date(c.updatedAt)+'）'+(c.origin==='workbuddy'?' · AI 整理':'')+'\n\n'+take(c.body,2000));
   }
   if (truncated) parts.push('仅展示节选，部分材料可能未显示。请缩小范围分批回顾。');
-  return {title,kind:period,range,body:parts.join('\n\n'),summary,hint,
+  return {title,kind:period,range,stats,body:parts.join('\n\n'),summary,hint,
     scope:count?'selected-materials':'catalog',truncated,
     noteCatalog:noteCatalog(page(notes)),bookmarkCatalog,cardCatalog,
     availableNotes:notes.length,availableBookmarks:bookmarks.length,availableCards:cards.length,

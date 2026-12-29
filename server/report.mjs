@@ -1,3 +1,4 @@
+import {reviewLabels,reviewPeriods,reviewStats,coverageText} from './review-period.mjs';
 import {coachView} from './coach.mjs';
 import {actionSummary} from './reading-actions.mjs';
 import {practiceSummary} from './practice.mjs';
@@ -90,7 +91,7 @@ function agendaPanel(profile,{goal,weekly,validWeekly,activity}){
   {done:progress?.recordDays>1,label:'另一天接着读这本书，再记一条想法'},
   {done:!!profile.snapshot,label:'连接微信读书，同步书架与阅读统计'},
   {done:(profile.cards??[]).some(c=>c.kind==='card'),label:'从笔记里选一条，生成第一张读书卡片'},
-  {done:(profile.cards??[]).some(c=>c.kind!=='card')||(profile.reflections??[]).length>0,label:'做一次本周或本月复盘'},
+  {done:(profile.cards??[]).some(c=>c.kind!=='card')||(profile.reflections??[]).length>0,label:'做一次阅读复盘'},
   {done:(profile.readerDiscoveries??[]).length>0,label:'找一本书，看看谁也在认真读'}
  ];
  const stepRows=steps.map(s=>`<div class="agenda-step${s.done?' done':''}"><span class="agenda-mark">${s.done?'✓':'○'}</span><span>${esc(s.label)}</span></div>`).join('')
@@ -247,7 +248,12 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const areas=reportAreas(profile,{offlineExpert,mode});
  const activity=bookmarkActivity(profile.bookmarkEntries??[],settings.timeZone);
  const localNotice=snapshot?'已有备份快照 · '+esc(snapshot.syncedAt)+'。补充新材料可贴摘录或导入自己的读书搭子备份。':'本机共读 · 可随时在对话里补充摘录。';
- const reviews=offlineExpert?['weekly','monthly'].map(period=>localReview(profile,{period},today)):[];
+ const periods=reviewPeriods.filter(period=>period!=='custom');
+ const reviews=offlineExpert?periods.map(period=>localReview(profile,{period},today)):[];
+ const historical=Object.fromEntries(periods.filter(period=>!['weekly','monthly'].includes(period)).map(period=>{
+   const stats=reviews.find(r=>r.kind===period)?.stats??reviewStats(snapshot,period,periodRange(today,period));
+   return [period,{...stats,valid:stats.coveredDays>0,coverage:coverageText(stats)}];
+ }));
  const weekly=snapshot?.weekly,monthly=snapshot?.monthly,validWeekly=weekly?.end===today&&(!offlineExpert||weekly.start===reviews[0].range.start),validMonthly=monthly?.end===today&&(!offlineExpert||monthly.start===reviews[1].range.start);
  const primary=snapshot?.books.find(b=>b.id===settings.primaryBookId)||snapshot?.books[0]||null;
  const todaySeconds=validWeekly&&weekly.days[today]!=null?weekly.days[today]:null;
@@ -258,12 +264,12 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const heroImageUri=assetDataUri('reading-light');
  const reportCover=cover=>(cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png')?(demoCoverUri||null):(safeCover(cover)||null);
  const discoveries=profile.readerDiscoveries?.length?profile.readerDiscoveries:(mode==='demo'?[demoReaders()]:[]);
- const data={offlineExpert,readers:discoveries.map(s=>({id:s.id,title:s.title,query:s.query,fetchedAt:s.fetchedAt,coverage:s.coverage,demo:s.demo,views:Object.fromEntries(['popular','resonance','perspective'].map(v=>[v,readerView(s,v).map(c=>({...c,url:s.demo?null:safeLink(c.url)}))]))})),mode,today,settings:{goal:settings.goal},primaryBookId:settings.primaryBookId,
+ const data={offlineExpert,historical,readers:discoveries.map(s=>({id:s.id,title:s.title,query:s.query,fetchedAt:s.fetchedAt,coverage:s.coverage,demo:s.demo,views:Object.fromEntries(['popular','resonance','perspective'].map(v=>[v,readerView(s,v).map(c=>({...c,url:s.demo?null:safeLink(c.url)}))]))})),mode,today,settings:{goal:settings.goal},primaryBookId:settings.primaryBookId,
   books:(snapshot?.books||[]).map(b=>({id:b.id,title:b.title,author:b.author,cover:reportCover(b.cover),progress:b.progress,done:b.done,weeklySeconds:b.weeklySeconds,finishDate:b.finishDate,deepLink:safeLink(b.deepLink)})),
   notes:(snapshot?.notes||[]).map(n=>({id:n.id,bookId:n.bookId,title:n.title,chapter:n.chapter,quote:n.quote,thought:n.thought,date:n.date,chapterUid:n.chapterUid,range:n.range,type:n.type,deepLink:safeLink(n.deepLink)})),
   weekly:weekly?{start:weekly.start,end:weekly.end,totalSeconds:weekly.totalSeconds,readDays:weekly.readDays,days:weekly.days,fetchedAt:weekly.fetchedAt,valid:validWeekly}:null,
   monthly:monthly?{start:monthly.start,end:monthly.end,totalSeconds:monthly.totalSeconds,readDays:monthly.readDays,days:monthly.days,fetchedAt:monthly.fetchedAt,valid:validMonthly}:null,
-  cards:(profile.cards||[]).map(c=>({id:c.id,title:c.title,body:c.body,kind:c.kind,updatedAt:c.updatedAt}))};
+  cards:(profile.cards||[]).map(c=>({id:c.id,title:c.title,body:c.body,kind:c.reviewPeriod??c.kind,updatedAt:c.updatedAt}))};
  return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -420,7 +426,7 @@ ${primary?`<div class="hero">${heroImageUri?`<img class="hero-background" src="$
 </section>
 <section class="page" id="page-review">
 <div class="intro"><h1>每一页，都算数</h1><p>${offlineExpert?'从本期的书签、卡片和笔记里，选出值得再想一次的内容。':'只呈现已核对的完成日期与已载入笔记，缺口保持空白。'}</p></div>
-<div class="toolbar"><div class="tabs" id="review-tabs"><button data-period="weekly" class="active">本周回顾</button><button data-period="monthly">本月回顾</button></div></div>
+<div class="toolbar"><div class="tabs" id="review-tabs">${periods.map(period=>`<button data-period="${period}"${period==='weekly'?' class="active"':''}>${reviewLabels[period]}回顾</button>`).join('')}</div></div>
 ${reviews.map(localReviewPanel).join('')}
 <div class="panel" id="rv-stats"><div class="review-stats">
 <div><span>累计阅读与收听</span><strong id="rv-total"></strong></div>
@@ -584,19 +590,20 @@ if(D.offlineExpert){
  });
  $('open-review').addEventListener('click',function(){period='weekly';switchPage('review');renderReview();});
 }
-function renderReview(){var p=D[period];var valid=p&&p.valid;
+function renderReview(){var p=D.historical[period]||D[period];var valid=p&&p.valid;
  if(D.offlineExpert){
-  $('local-weekly').hidden=period!=='weekly';
-  $('local-monthly').hidden=period!=='monthly';
-  $('rv-stats').hidden=!valid;
+  document.querySelectorAll('[data-period]').forEach(function(x){$('local-'+x.dataset.period).hidden=x.dataset.period!==period;});
+  $('rv-stats').hidden=!valid && !p?.coverage;
   $('rv-finish-panel').hidden=!valid;
   document.querySelectorAll('[data-period]').forEach(function(x){x.classList.toggle('active',x.dataset.period===period);});
  }
- if(!D.offlineExpert||valid){
- $('rv-total').textContent=valid?fmtSec(p.totalSeconds):(D.offlineExpert?'未记录':'待同步');
- $('rv-days').textContent=valid?(p.readDays!=null?p.readDays+' 天':'—'):'—';
+ if(!D.offlineExpert||valid||p?.coverage){
+ var partial=p?.partial;
+ var days=partial?p.recordedReadDays:p?.readDays;
+ $('rv-total').textContent=valid?(partial?'已记录 ':'')+fmtSec(partial?p.recordedSeconds:p.totalSeconds):(D.offlineExpert||p?.coverage?'未记录':'待同步');
+ $('rv-days').textContent=valid&&days!=null?(partial?'已记录 ':'')+days+' 天':'—';
  barChart($('rv-chart'),p,D.settings.goal);
- $('rv-caption').textContent=p?('统计区间 '+p.start+' — '+p.end+' · 更新于 '+p.fetchedAt+(valid?'':' · 本期统计尚未同步')):'本周期统计数据尚未同步。';
+ $('rv-caption').textContent=p?.coverage?p.start+' — '+p.end+' · '+p.coverage+(p.fetchedAt?' · 最新记录 '+p.fetchedAt:''):p?('统计区间 '+p.start+' — '+p.end+' · 更新于 '+p.fetchedAt+(valid?'':' · 本期统计尚未同步')):'本周期统计数据尚未同步。';
  var box=$('rv-finished');box.textContent='';
  var fin=D.books.filter(function(b){return b.finishDate&&p&&b.finishDate>=p.start&&b.finishDate<=p.end;});
  if(!fin.length)box.appendChild(el('p','muted','暂无已核对的完成日期记录；不代表本期没有读完。'));
@@ -604,8 +611,8 @@ function renderReview(){var p=D[period];var valid=p&&p.valid;
  if(D.offlineExpert)$('rv-finish-panel').hidden=!fin.length;
  }
  var cb=$('rv-cards');cb.textContent='';
- var cards=D.cards.filter(function(c){return D.offlineExpert?c.kind===period:c.kind!=='card';});
- if(!cards.length)cb.appendChild(el('p','muted','还没有保存复盘。可以在 WorkBuddy 中让读书搭子生成本周/本月复盘草稿，确认后保存。'));
+ var cards=D.cards.filter(function(c){return D.offlineExpert?c.kind===period||c.kind==='custom':c.kind!=='card';});
+ if(!cards.length)cb.appendChild(el('p','muted','还没有保存复盘。可以在 WorkBuddy 中让读书搭子生成指定周期的复盘草稿，确认后保存。'));
  cards.forEach(function(c){var row=el('div','card-row');row.appendChild(el('h3','',c.title));row.appendChild(el('small','','更新于 '+c.updatedAt));row.appendChild(el('p','card-body',c.body));cb.appendChild(row);});}
 document.querySelectorAll('[data-period]').forEach(function(b){b.addEventListener('click',function(){period=b.dataset.period;document.querySelectorAll('[data-period]').forEach(function(x){x.classList.toggle('active',x===b);});renderReview();});});
 renderReview();
