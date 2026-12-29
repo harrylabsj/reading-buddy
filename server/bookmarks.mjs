@@ -100,7 +100,11 @@ export function appendBookmark(profile, raw) {
   const priorSave = profile.bookmarkEntries.find(entry => entry.id === id);
   if (priorSave) return priorSave;
 
-  const latest = listBookmarks(profile.bookmarkEntries).find(entry => entry.key === key);
+  // Keep archive-wide revision deduplication, but only rank this book.
+  let latest;
+  for (const entry of dedupeBookmarkEntries(profile.bookmarkEntries)) {
+    if (entry.key === key && (!latest || newest(entry, latest) < 0)) latest = entry;
+  }
   if ((latest?.id ?? null) !== parent)
     throw fail('书签已有其他进展。请先恢复最新判断，再确认要追加的内容。', 409);
   const book = input.bookId && profile.snapshot?.books.find(b => b.id === input.bookId);

@@ -84,3 +84,18 @@ test('review preserves material gap, blocks trivial or duplicated counter eviden
   assert.equal(res.sources[0].date,'2026-12-29');
   assert.equal(res.sources[0].thought,'我的想法在这里');
 });
+
+test('bookmark append uses the same revision as the catalog after archive restore', async () => {
+  const { listBookmarks } = await import('../server/bookmarks.mjs');
+  const p = { bookmarkEntries: [] };
+  const input = { title: 'A', parent: null, question: 'Q', judgment: 'J', nextQuestion: 'N', excerpt: 'E' };
+  const first = appendBookmark(p, input);
+  const winner = { ...first, id: 'f'.repeat(64) };
+  const olderCopy = { ...winner, savedAt: '2020-01-01T00:00:00Z' };
+  p.bookmarkEntries.push(winner, olderCopy, { ...first, id: 'b'.repeat(64), key: 'other' });
+  assert.equal(listBookmarks(p.bookmarkEntries).find(b => b.key === first.key).id, winner.id);
+  assert.throws(() => appendBookmark(p, { ...input, parent: first.id }), { status: 409 });
+  const next = appendBookmark(p, { ...input, parent: winner.id });
+  assert.equal(next.parent, winner.id);
+  assert.equal(appendBookmark(p, { ...input, parent: winner.id }), next);
+});
