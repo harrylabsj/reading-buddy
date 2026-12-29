@@ -12,6 +12,17 @@
 | `workspace --open` | 从已有材料生成本机工作台，注明快照日期 |
 | `readers-list` / `reading-compare --input <JSON 文件>` | 使用本地已缓存的同段证据 |
 | `book-review --input <JSON 文件>` | 校验引文并预览；确认后用 `--output <路径.md>` 导出 |
+| `bookmark-continue [key]` | 恢复唯一书签或列出多本书供选择续谈 |
+| `journey <key> [--bookmark-ids ...] [--output <路径.md>]` | 查看或导出单本书的观点变化卡 |
+| `revisit [key] [--kind question\|random\|latest] [--bookmark-ids ...]` | 按周轮换问题或抽取已选摘录回顾 |
+| `weekly-plan --weekday <1-7> --time <HH:MM> --timezone <tz>` | 生成每周一问提醒预览 |
+| `portrait [show\|save\|clear] [--input <JSON 文件>] [--revision <uuid>]` | 查看、保存或清除个人阅读偏好画像 |
+| `practice <list\|next\|add\|reveal\|rate\|pause\|resume\|remove\|reminders\|notice>` | 管理 1/3/7/14/30 天主动回忆复习队列 |
+| `cross --input <JSON 文件> [--output <路径.md>]` | 跨书对照与主题阅读路线导出 |
+| `action <list\|preview\|add\|show\|check\|finish\|pause\|resume\|remove> [--input <JSON 文件>]` | 把书中想法变成可跟踪的短期实践 |
+| `quotes <list\|show\|add\|remove> [--input <JSON 文件>]` | 管理个人收藏金句库 |
+| `annual <catalog\|report> --input <JSON 文件> [--output <路径.html>]` | 生成选材目录、年度报告与私藏分享卡 |
+| `coach <today\|show\|preview\|create\|check\|reflect\|pause\|resume\|clear> [--input <JSON 文件>]` | 管理多周私人阅读教练计划 |
 | `history` / `restore-history <标识>` | 查看旧版空间；确认归属和目标后恢复 |
 | `backup export\|import <路径>` | 导出、校验和合并本机工作区备份 |
 

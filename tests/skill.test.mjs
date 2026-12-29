@@ -2,7 +2,7 @@ import {skillVersion} from '../server/versions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,readFileSync,readdirSync,statSync,cpSync,existsSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,readdirSync,statSync,cpSync,existsSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 
@@ -18,8 +18,8 @@ test('build produces a portable connector-free Skill package with required metad
   assert.ok(files.length>=6);
   for(const name of ['SKILL.md','scripts/reading-buddy.mjs','references/commands.md','references/security.md','assets/reading-light.jpg','assets/demo-book.jpg'])
     assert.ok(existsSync(join(OUT,name)),'缺少 '+name);
-  // 不得包含连接器清单、MCP 运行时、node_modules 目录或 runtime.json
-  for(const name of ['mcp.json','connector-meta.json','token-schema.json','runtime.json','package.json'])assert.ok(!existsSync(join(OUT,name)),'不得包含 '+name);
+  // 不得包含连接器清单、MCP 运行时、node_modules 目录、runtime.json 或仅离线专家使用的 resvg.wasm
+  for(const name of ['mcp.json','connector-meta.json','token-schema.json','runtime.json','package.json','assets/resvg.wasm'])assert.ok(!existsSync(join(OUT,name)),'不得包含 '+name);
   assert.ok(!files.some(f=>f.includes('node_modules')));
   // 市场元数据
   const skill=readFileSync(join(OUT,'SKILL.md'),'utf8');
@@ -42,11 +42,13 @@ test('build produces a portable connector-free Skill package with required metad
   assert.ok(!script.includes('McpServer'),'脚本不得包含 MCP 服务器实现');
 });
 
-test('built Skill launches from a path with spaces and an arbitrary cwd without internal flags',()=>{
-  const spaced=join(mkdtempSync(join(tmpdir(),'reading skill ')),'搭子 skill 包');
+test('built Skill launches from a path with spaces and an arbitrary cwd without internal flags',(t)=>{
+  const spacedBase=mkdtempSync(join(tmpdir(),'reading skill '));
+  const spaced=join(spacedBase,'搭子 skill 包');
   cpSync(OUT,spaced,{recursive:true});
   const other=mkdtempSync(join(tmpdir(),'elsewhere-'));
   const data=mkdtempSync(join(tmpdir(),'reading-skill-data-')),config=mkdtempSync(join(tmpdir(),'reading-skill-config-'));
+  t.after(()=>{for(const d of [spacedBase,other,data,config])rmSync(d,{recursive:true,force:true});});
   // 不设置 READING_AUTH_MODE：入口必须自行初始化 Skill 模式（使用平台级配置目录语义）
   const env={...process.env,READING_DATA_DIR:data,READING_CONFIG_DIR:config};
   delete env.READING_AUTH_MODE;delete env.WEREAD_API_KEY;
@@ -75,11 +77,13 @@ test('built Skill launches from a path with spaces and an arbitrary cwd without 
   assert.equal(help.status,0);assert.match(help.stdout,/auth status\|import <文件>\|revoke/);
 });
 
-test('built Skill generates a self-contained demo report with embedded generated assets',()=>{
-  const spaced=join(mkdtempSync(join(tmpdir(),'reading skill ')),'搭子 skill 包');
+test('built Skill generates a self-contained demo report with embedded generated assets',(t)=>{
+  const spacedBase=mkdtempSync(join(tmpdir(),'reading skill '));
+  const spaced=join(spacedBase,'搭子 skill 包');
   cpSync(OUT,spaced,{recursive:true});
   const other=mkdtempSync(join(tmpdir(),'elsewhere-'));
   const data=mkdtempSync(join(tmpdir(),'reading-skill-data-')),config=mkdtempSync(join(tmpdir(),'reading-skill-config-'));
+  t.after(()=>{for(const d of [spacedBase,other,data,config])rmSync(d,{recursive:true,force:true});});
   const env={...process.env,READING_DATA_DIR:data,READING_CONFIG_DIR:config};
   delete env.READING_AUTH_MODE;delete env.WEREAD_API_KEY;
   const report=join(data,'报告 demo.html');

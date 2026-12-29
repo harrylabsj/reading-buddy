@@ -58,3 +58,33 @@ test('partial and legacy backups cannot delete notes; only a newer complete pass
     assert.deepEqual(mergeBackup(a,b).snapshot.notes.map(n=>n.id),['other']);
   }
 });
+
+test('deduplicated bookmark archives work across portrait, annual, journey, revisit and localReview; negative noteExcerpts budget does not leak', async () => {
+  const { portrait } = await import('../server/portrait.mjs');
+  const { annual } = await import('../server/reading-assets.mjs');
+  const { readingJourney } = await import('../server/reading-journey.mjs');
+  const { revisit } = await import('../server/reading-revisit.mjs');
+  const { localReview } = await import('../server/local-review.mjs');
+  const { noteExcerpts } = await import('../server/selection.mjs');
+  const { normalizePeriod } = await import('../server/domain.mjs');
+  const p = demoProfile();
+  const id = 'd'.repeat(64);
+  p.bookmarkEntries = [
+    { id, parent: null, key: 'manual-dup', title: '副本之书', savedAt: '2026-12-28T01:00:00.000Z', question: '旧问题', judgment: '旧判断', nextQuestion: '旧下一问', source: { kind: 'manual', excerpt: '旧摘录' } },
+    { id, parent: null, key: 'manual-dup', title: '副本之书', savedAt: '2026-12-28T05:00:00.000Z', question: '新问题', judgment: '新判断', nextQuestion: '新下一问', source: { kind: 'manual', excerpt: '新摘录' } },
+  ];
+  const savedPortrait = portrait(p, 'save', { ids: [id], genres: ['文学'], topics: ['时间'], style: 'question' }, 'new');
+  assert.equal(savedPortrait.selection.ids.length, 1);
+  assert.equal(portrait(p, 'show').books[0].title, '副本之书');
+  assert.equal(annual(p, 'report', { year: 2026, ids: [id] }).count, 1);
+  assert.match(readingJourney(p, 'manual-dup', [id]).markdown, /新判断/);
+  assert.equal(revisit(p, 'manual-dup', [id]).question, '新下一问');
+  const dedupedReview = localReview(p, { period: 'custom', start: '2026-12-28', end: '2026-12-28', bookmarkIds: [id, id] }, '2026-12-29');
+  assert.equal(dedupedReview.bookmarkIds.length, 1);
+  assert.match(dedupedReview.body, /新判断/);
+  const neg = noteExcerpts([{ title: '书', chapter: '章', quote: '私密原文', thought: '私密想法' }], -5);
+  assert.equal(neg[0].quote, '');
+  assert.equal(neg[0].thought, '');
+  const period = normalizePeriod({ totalReadTime: 60, readTimes: { '2026-12-2a': 60, '2026-12-29': 60 } }, 'weekly', 'Asia/Shanghai', new Date('2026-12-29T12:00:00+08:00'));
+  assert.deepEqual(Object.keys(period.days), ['2026-12-29']);
+});

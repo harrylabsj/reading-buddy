@@ -1,4 +1,4 @@
-import {shiftDay,periodRange,reviewPeriods,retainDays} from './review-period.mjs';
+import {shiftDay,periodRange,reviewPeriods,retainDays,validDate} from './review-period.mjs';
 export {shiftDay,periodRange};
 import {coachSchema} from './coach-schema.mjs';
 import {actionsSchema} from './action-schema.mjs';
@@ -10,6 +10,8 @@ import {readerSessionSchema} from './readers-schema.mjs';
 
 export const dayKey = (date = new Date(), zone = 'Asia/Shanghai') => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 export const finite = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+export const safeSlice = (value, max) => String(value ?? '').slice(0, Math.max(0, max)).replace(/[\uD800-\uDBFF]$/, '');
+export const normalizeText = value => String(value ?? '').normalize('NFC').replace(/\s+/gu, ' ').trim();
 export function safeLink(value) {
   if (typeof value !== 'string') return null;
   try { const u = new URL(value); return u.protocol === 'weread:' || (u.protocol === 'https:' && (u.hostname === 'weread.qq.com' || u.hostname.endsWith('.weread.qq.com'))) ? value : null; } catch { return null; }
@@ -23,7 +25,7 @@ export function normalizePeriod(raw, mode, zone, now = new Date()) {
   for (const [k, v] of Object.entries(raw.readTimes || {})) {
     let d; const stamp = Number(k);
     try { d = Number.isFinite(stamp) && stamp > 0 ? dayKey(new Date(stamp > 1e12 ? stamp : stamp * 1000), zone) : k.slice(0, 10); } catch { continue; }
-    if (d >= range.start && d <= today && finite(v) !== null) days[d] = v;
+    if (validDate(d) && d >= range.start && d <= today && finite(v) !== null) days[d] = v;
   }
   return { ...range, totalSeconds: finite(raw.totalReadTime), readDays: finite(raw.readDays), days, fetchedAt: now.toISOString(), source: '微信读书' };
 }
@@ -33,7 +35,7 @@ export function normalizeShelf(raw, notebookRows = [], previous = []) {
     const id = String(item.bookId), n = notes.get(id), prior = old.get(id);
     const progress = n ? finite(n.readingProgress) : prior?.progress ?? null;
     const done = item.finishReading === 1 || n?.markedStatus === 1 || progress === 100;
-    return { id, title: String(item.title || n?.book?.title || '未命名书籍'), author: String(item.author || n?.book?.author || ''), cover: safeCover(item.cover || n?.book?.cover) || prior?.cover || null,
+    return { id, title: safeSlice(item.title || n?.book?.title || '未命名书籍', 1000), author: safeSlice(item.author || n?.book?.author || '', 1000), cover: safeCover(item.cover || n?.book?.cover) || prior?.cover || null,
       progress, done, lastRead: finite(item.readUpdateTime), deepLink: safeLink(item.deepLink) || prior?.deepLink || null,
       rating: prior?.rating ?? null, weeklySeconds: null, reviewCount: n ? finite(n.reviewCount) : prior?.reviewCount ?? null,
       highlightCount: n ? finite(n.noteCount) : prior?.highlightCount ?? null, bookmarkCount: n ? finite(n.bookmarkCount) : prior?.bookmarkCount ?? null,

@@ -11,8 +11,8 @@ import {
 } from '@phosphor-icons/react';
 import { Modal } from './components.jsx';
 export function Settings({ a, onClose }) {
-  const { data, mode, busy, error, changeMode, request, act, notify } = a,
-    [goal, setGoal] = useState(data.settings.goal),
+  const { data, mode, busy, error, toast, changeMode, request, act, notify } = a,
+    [goal, setGoal] = useState(String(data.settings.goal)),
     [zone, setZone] = useState(data.settings.timeZone),
     [key, setKey] = useState(''),
     [persist, setPersist] = useState(false),
@@ -20,8 +20,13 @@ export function Settings({ a, onClose }) {
     [importData, setImportData] = useState(null),
     [localError, setLocalError] = useState(''),
     input = useRef();
+  const managedAuth = embedded || data.connection.managedByWorkBuddy || data.connection.managedBySkill;
+  const parsedGoal = /^\d+$/.test(String(goal).trim()) ? Number(goal) : NaN;
+  const validGoal = Number.isInteger(parsedGoal) && parsedGoal >= 5 && parsedGoal <= 600;
   const choose = async (e) => {
     setLocalError('');
+    setImportData(null);
+    setImportFile('');
     const f = e.target.files?.[0];
     if (!f) return;
     try {
@@ -32,12 +37,14 @@ export function Settings({ a, onClose }) {
       if (d.mode !== mode) throw Error('备份的数据模式不一致，请先切换对应模式。');
       setImportData(d);
       setImportFile(f.name);
-    } catch (e) {
-      setLocalError(e.message);
+    } catch (err) {
+      setLocalError(err.message);
+    } finally {
+      e.target.value = '';
     }
   };
   return (
-    <Modal title="设置与连接" onClose={onClose}>
+    <Modal title="设置与连接" onClose={onClose} notice={toast}>
       {error && (
         <p className="inline-error" role="alert">
           {error}
@@ -60,9 +67,13 @@ export function Settings({ a, onClose }) {
           {data.connection.connectorVersion && `连接器 ${data.connection.connectorVersion}。`}
           仅表示本次运行版本，不代表市场最新版。
         </p>
-        {embedded ? (
+        {managedAuth ? (
           <div className="local-auth-info">
-            <p>微信读书授权由 WorkBuddy 的本地连接器管理。请在连接器设置中填写个人 API Key，然后重新连接。</p>
+            <p>
+              {data.connection.managedBySkill && !embedded
+                ? '当前运行在 Skill 受管授权模式下，请通过命令行受支持的授权入口管理微信读书凭证。'
+                : '微信读书授权由 WorkBuddy 的本地连接器管理。请在连接器设置中填写个人 API Key，然后重新连接。'}
+            </p>
             <p>
               授权不会经过这个页面或模型对话。书架、卡片和回顾保存在当前运行环境中；调用云端模型时，选中的笔记可能用于模型处理。
             </p>
@@ -127,7 +138,7 @@ export function Settings({ a, onClose }) {
         <h3>给阅读留一点时间</h3>
         <div className="goal-options">
           {[15, 30, 60].map((g) => (
-            <button key={g} className={goal === g ? 'selected' : ''} onClick={() => setGoal(g)}>
+            <button key={g} className={parsedGoal === g ? 'selected' : ''} onClick={() => setGoal(String(g))}>
               {g} 分钟
             </button>
           ))}
@@ -136,8 +147,9 @@ export function Settings({ a, onClose }) {
             type="number"
             min="5"
             max="600"
+            step="1"
             value={goal}
-            onChange={(e) => setGoal(Number(e.target.value))}
+            onChange={(e) => setGoal(e.target.value)}
           />
         </div>
         <label className="field">
@@ -160,10 +172,10 @@ export function Settings({ a, onClose }) {
         </label>
         <button
           className="outline"
-          disabled={!!busy || goal < 5 || goal > 600}
+          disabled={!!busy || !validGoal}
           onClick={() =>
             act('settings', async () => {
-              await request('settings', { ...data.settings, goal, timeZone: zone });
+              await request('settings', { ...data.settings, goal: parsedGoal, timeZone: zone });
               notify('阅读目标已保存。');
             })
           }

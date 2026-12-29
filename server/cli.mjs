@@ -149,13 +149,21 @@ const SPECS={
 const BOOLEAN_FLAGS=new Set(['help','refresh','restart','list','if-stale','open','sync','force']);
 
 function parseArgs(argv){
-  const args={_:[]};
+  const args=Object.assign(Object.create(null),{_:[]});
   for(let i=0;i<argv.length;i++){const a=argv[i];
-    if(a==='--help'||a==='-h'){if(args.help)throw badArgs('存在重复提供的选项。');args.help=true;}
-    else if(a.startsWith('--')){const k=a.slice(2),eq=k.indexOf('=');
-      if((eq>=0?k.slice(0,eq):k) in args)throw badArgs('存在重复提供的选项。');
-      if(eq>=0)args[k.slice(0,eq)]=k.slice(eq+1);
-      else if(argv[i+1]!==undefined&&!argv[i+1].startsWith('--')){args[k]=argv[i+1];i++;}
+    if(a==='--help'||a==='-h'){if(Object.hasOwn(args,'help'))throw badArgs('存在重复提供的选项。');args.help=true;}
+    else if(a.startsWith('--')){const raw=a.slice(2),eq=raw.indexOf('='),k=eq>=0?raw.slice(0,eq):raw;
+      if(!k||k==='_'||Object.hasOwn(args,k))throw badArgs('存在重复提供的选项。');
+      if(eq>=0)args[k]=raw.slice(eq+1);
+      else if(BOOLEAN_FLAGS.has(k)){
+        const next=argv[i+1];
+        const cmd=args._[0];
+        const spec=cmd&&Object.hasOwn(SPECS,cmd)?SPECS[cmd]:null;
+        const needPos=spec?Math.max(0,spec.pos[0]-(args._.length-1)):0;
+        if(next==='true'||next==='false'){args[k]=next;i++;}
+        else if(next!==undefined&&!next.startsWith('--')&&needPos===0){args[k]=next;i++;}
+        else args[k]=true;
+      }else if(argv[i+1]!==undefined&&!argv[i+1].startsWith('--')){args[k]=argv[i+1];i++;}
       else args[k]=true;}
     else args._.push(a);}
   return args;
@@ -449,7 +457,7 @@ export async function runCli(argv,io={}){
       else storage.updateProfile(mode,p=>{result=readingAction(p,op,input);});
       return send({ok:true,...result});
     }
-    if(cmd==='annual'){
+    if(offlineExpert&&cmd==='annual'){
       const data=annual(readProfile(mode),rest[0],inputJson());
       if(args.output===undefined){
         if(JSON.stringify(data).length>24000)throw badArgs('请缩小选材范围，或使用 --output 在本机导出。');

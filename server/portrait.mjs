@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import {dedupeBookmarkEntries} from './bookmarks.mjs';
 
 const tags=z.array(z.string().trim().min(1).max(48)).max(8)
   .refine(tags=>new Set(tags).size===tags.length,'标签不能重复');
@@ -14,12 +15,12 @@ export const portraitSchema=z.object({
 
 const invalid=message=>{throw Object.assign(new Error(message),{status:400});};
 export const styles={question:'一次只问一个问题',compare:'对照不同解释',apply:'联系日常实践',neutral:'跟随本次提问'};
-const normalize=s=>s.normalize('NFC').replace(/\s+/gu,' ').trim();
+const normalize=s=>String(s??'').normalize('NFC').replace(/\s+/gu,' ').trim();
 
 function describe(profile,s){
   const wanted=new Set(s.ids);
-  const rows=profile.bookmarkEntries.filter(b=>wanted.has(b.id))
-    .sort((a,b)=>a.savedAt.localeCompare(b.savedAt)||a.id.localeCompare(b.id));
+  const rows=dedupeBookmarkEntries(profile.bookmarkEntries).filter(b=>wanted.has(b.id))
+    .sort((a,b)=>(Date.parse(a.savedAt)-Date.parse(b.savedAt))||(a.id<b.id?-1:a.id>b.id?1:0));
   if(rows.length!==wanted.size) invalid('部分书签不在当前空间，请重新选择。');
   const books=new Map(), questions=new Map();
   for(const row of rows){

@@ -14,13 +14,15 @@ export function actionSummary(a,today){
   const done=a.logs.filter(x=>x.done).length;
   const missed=a.logs.length-done;
   const until=[today,a.end,a.outcome?.date].filter(Boolean).sort()[0];
-  const elapsed=Math.max(0,Math.min(a.days,1+(Date.parse(until)-Date.parse(a.start))/86400000));
+  const elapsed=Math.max(0,Math.min(a.days,Math.round(1+(Date.parse(until)-Date.parse(a.start))/86400000)));
+  const loggedUntil=a.logs.filter(x=>x.date<=until).length;
   return {id:a.id,revision:a.revision,task:a.task,status:a.status,start:a.start,end:a.end,
-    done,missed,unrecorded:Math.max(0,elapsed-a.logs.length),
+    done,missed,unrecorded:Math.max(0,elapsed-loggedUntil),
     reviewDue:a.status!=='closed'&&today>=a.end};
 }
 
 export function readingAction(profile,op,input,now=new Date()){
+  if(!['list','add','preview','show','check','finish','pause','resume','remove'].includes(op))invalid('未知实践操作。');
   const today=dayKey(now,profile.settings.timeZone);
   const list=profile.actions??[];
   if(op==='list'){
@@ -37,6 +39,7 @@ export function readingAction(profile,op,input,now=new Date()){
       if(prior.measure!==idea.measure||prior.days!==idea.days)invalid('已有同名实践，请核对原计划。');
       return {created:false,...actionSummary(prior,today)};
     }
+    if(list.length>=250)invalid('阅读实践最多保留 250 项，请先清理已结束的记录。');
     const item={...plan,id:randomUUID(),revision:randomUUID(),status:'active',logs:[],outcome:null};
     profile.actions=[...list,item];
     return {created:true,...actionSummary(item,today)};
@@ -62,7 +65,8 @@ export function readingAction(profile,op,input,now=new Date()){
     if(log.date<a.start||log.date>a.end||log.date>today)invalid('只能记录周期内已发生的日期。');
     a.logs=[...a.logs.filter(x=>x.date!==log.date),log].sort((x,y)=>x.date.localeCompare(y.date));
   }else if(op==='finish'){
-    a.outcome={...req.outcome,date:today};
+    const finishDate=today<a.start?a.start:today;
+    a.outcome={...req.outcome,date:finishDate};
     a.status='closed';
   }else if(op==='pause'||op==='resume'){
     a.status=op==='pause'?'paused':'active';

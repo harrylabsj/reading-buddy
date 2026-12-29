@@ -17,7 +17,7 @@ export const reflection=z.object({week:z.number().int().min(1).max(52),
 const plan=planSchema.extend({
   start:z.iso.date(),paused:z.boolean(),logs:z.array(session).max(364),
   reviews:z.array(reflection).max(52)
-}).refine(p=>unique(p.logs.map(l=>l.date))&&unique(p.reviews.map(r=>r.week))&&
+}).refine(p=>p.books.length<=p.weeks&&unique(p.logs.map(l=>l.date))&&unique(p.reviews.map(r=>r.week))&&
   p.reviews.every(r=>r.week<=p.weeks)&&p.logs.every(l=>{
     const diff=(Date.parse(l.date)-Date.parse(p.start))/86400000;
     return diff>=0&&diff<7*p.weeks&&p.weekdays.includes(new Date(l.date).getUTCDay()||7);

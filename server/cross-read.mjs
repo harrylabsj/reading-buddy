@@ -1,12 +1,13 @@
 import {z} from 'zod';
 import {literal} from './reading-journey.mjs';
-import {dayKey} from './domain.mjs';
+import {dayKey,normalizeText} from './domain.mjs';
+import {dedupeBookmarkEntries} from './bookmarks.mjs';
 
 export const recordId=z.string().regex(/^[a-f0-9]{64}$/);
 export const uniqueIds=(max,min=1)=>z.array(recordId).min(min).max(max).refine(a=>new Set(a).size===a.length);
 export function invalid(message){throw Object.assign(new Error(message),{status:400});}
 export function selectRows(profile,ids){
-  const index=new Map(profile.bookmarkEntries.map(r=>[r.id,r]));
+  const index=new Map(dedupeBookmarkEntries(profile.bookmarkEntries).map(r=>[r.id,r]));
   return ids.map(id=>index.get(id)??invalid('部分记录不在当前空间，请重新选材。'));
 }
 export const excerpt=row=>row.source.kind==='manual'?row.source.excerpt:row.source.quote;
@@ -36,7 +37,7 @@ export function crossRead(profile,input){
   }
   const groups=new Map();
   for(const [i,r] of rows.entries()){
-    const question=r.question.trim().replace(/\s+/gu,' ');
+    const question=normalizeText(r.question);
     if(!groups.has(question))groups.set(question,[]);
     groups.get(question).push(i);
   }

@@ -17,8 +17,8 @@ def render(r, a):
         dict(**r, assets=a, brains=BRAINS, steps=STEPS, labels=LAYERS),
         ensure_ascii=False,
     ).replace('<', '\\u003c')
-    y = r['year']
-    titles = r['titles']
+    y = escape(str(r['year']))
+    titles = [escape(str(t)) for t in r['titles']]
     st = r.get('stats') or {}
     total_books = st.get('total_books', sum(len(x) for x in r['layers']))
     total_notes = st.get('total_notes', 0)
@@ -46,7 +46,7 @@ def render(r, a):
 
     # P00 封面页：全幅水墨远山与旭日画卷 + 极简三联收获数字 + 模板徽章
     rh = r.get('rhythm') or {}
-    cover_mid_val = f'{rh["cum_finished"]}' if rh.get('cum_finished') else f'{total_notes}'
+    cover_mid_val = escape(f'{rh["cum_finished"]}' if rh.get('cum_finished') else f'{total_notes}')
     cover_mid_lbl = '累计读完里程碑' if rh.get('cum_finished') else '划线思考'
     cover = (
         f'<section class="slide t-cover is-active" id="s0">'
@@ -129,7 +129,7 @@ def render(r, a):
     exhibit_rows = ''.join(
         f'<div class="exhibit-slim">'
         f'<div style="min-width:0"><h3>《{escape(t)}》</h3><p>{escape(c or msg)}</p></div>'
-        f'<div class="exhibit-pct"><strong>{p}%</strong><span>{escape(tag)}</span></div>'
+        f'<div class="exhibit-pct"><strong>{escape(str(p))}%</strong><span>{escape(tag)}</span></div>'
         f'</div>'
         for t, p, c, tag, msg in featured
     )
@@ -206,21 +206,21 @@ def render(r, a):
         f'<p id="route-reason" class="poetic anim"></p>'
         f'<div class="canvas-stage anim"><div id="ladder-svg"></div></div>'
         f'<div class="anim" style="display:flex;flex-direction:column;gap:8px">'
-        f'<p class="caption">点亮 1–2 颗 {y + 1} 新年愿望星芒，定制你的 Q1 轻松书单：</p>'
+        f'<p class="caption">点亮 1–2 颗 {r["year"] + 1} 新年愿望星芒，定制你的 Q1 轻松书单：</p>'
         f'<div class="star-picks" id="star-picks"></div>'
         f'<p id="status" class="caption" aria-live="polite" style="color:var(--jade);font-weight:600"></p>'
-        f'<button class="plan btn-primary" style="width:100%">领取 {y + 1} Q1 新年阅读小计划 ↓</button>'
+        f'<button class="plan btn-primary" style="width:100%">领取 {r["year"] + 1} Q1 新年阅读小计划 ↓</button>'
         f'</div>'
     )
     s7 = slide('s7', 't-7', '第三幕 · 新年新风景', f'<h2><i>07</i>{titles[6]}</h2>', s7_content)
 
     # 模块 08：三枚博物馆纪念书签风行动卡
     s8_content = (
-        f'<p class="poetic anim">这一年的每一次阅读都值得被好好珍藏。带上这份新年行囊，祝你 {y + 1} 开卷皆欢喜！</p>'
+        f'<p class="poetic anim">这一年的每一次阅读都值得被好好珍藏。带上这份新年行囊，祝你 {r["year"] + 1} 开卷皆欢喜！</p>'
         f'<div class="bookmark-cards anim">'
         f'<button id="brain" class="bm-card"><div><strong>珍藏 {y} 第二大脑</strong><span>结构化 Markdown 知识库 · 适配 Obsidian / Notion</span></div><em>↓</em></button>'
         f'<button id="twin" class="bm-card"><div><strong>唤醒 {y} 认知分身</strong><span>复制 Prompt 粘贴到 WorkBuddy，与今年的自己对话</span></div><em>⎘</em></button>'
-        f'<button class="plan bm-card"><div><strong>带走 {y + 1} Q1 新年书单</strong><span>已点亮星芒的三阶书单与每月前导小建议</span></div><em>↓</em></button>'
+        f'<button class="plan bm-card"><div><strong>带走 {r["year"] + 1} Q1 新年书单</strong><span>已点亮星芒的三阶书单与每月前导小建议</span></div><em>↓</em></button>'
         f'</div>'
         f'<p id="notice" class="caption anim" role="status" style="color:var(--jade)"></p>'
     )
@@ -232,7 +232,7 @@ def render(r, a):
         f'<div class="text-tabs" id="tabs"></div>'
         f'<canvas width="1500" height="2000" aria-label="分享卡预览"></canvas>'
         f'<button id="png" class="btn-primary">保存岁末贺岁海报 PNG ↓</button>'
-        f'<p class="caption" style="text-align:center">1500×2000 喜庆水彩画册海报 · 分享前请确认私人内容</p>'
+        f'<p id="poster-privacy" class="caption" style="text-align:center">1500×2000 喜庆水彩画册海报 · 当前卡片不含私人原话与书单</p>'
         f'</div>'
     )
     s9 = slide('s9', 't-9', '终章 · 岁末珍藏与贺岁', f'<h2><i>09</i>{titles[8]}</h2>', s9_content, is_last=True)
@@ -243,6 +243,8 @@ def render(r, a):
     return (
         f'<!doctype html><html lang="zh-CN" data-theme="{escape(default_theme)}"><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+        f'<meta name="referrer" content="no-referrer">'
+        f'<meta http-equiv="Content-Security-Policy" content="default-src \'none\';style-src \'unsafe-inline\';script-src \'unsafe-inline\';img-src data:;base-uri \'none\';form-action \'none\'">'
         f'<title>{y} 你的大脑进化史 · 年度认知年鉴</title>'
         f'<style>{css}</style>'
         f'<div class="stage">'

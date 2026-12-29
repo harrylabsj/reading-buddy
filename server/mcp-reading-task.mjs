@@ -34,8 +34,8 @@ export function registerReadingTask(server) {
     const fail = (code, message) => result({ok:false, error:{code, message}});
     if (mode === 'live' && command !== 'doctor' && !getKey()) return fail(3, '请在 WorkBuddy 的「读书搭子」连接器中完成连接。');
     if (Object.keys(options).some(option => !allowedOptions.has(option))) return fail(2, '存在不支持的选项。');
-    if (confirmedWrites.has(command) || (command === 'book-review' && options.output)) {
-      if (!confirmed) return fail(2, '请先由读者确认本次写入或恢复。');
+    if (confirmedWrites.has(command) || (command === 'book-review' && options.output) || options.open === true || options.open === 'true') {
+      if (!confirmed) return fail(2, '请先由读者确认本次写入、打开或恢复操作。');
     }
     if (command === 'restore-history') {
       if (mode !== 'live' || positionals.length !== 1 || Object.keys(options).length || input !== undefined)
@@ -52,8 +52,11 @@ export function registerReadingTask(server) {
     const args = command === 'history' ? ['auth', 'history', ...positionals] : [command, ...positionals];
     for (const [flag, value] of Object.entries(flags)) args.push(`--${flag}=${value}`);
     let output;
-    const capture = value => { output = JSON.parse(value); };
+    const capture = value => {
+      try { output = JSON.parse(value); }
+      catch { output = {ok:false, error:{code:1, message:'本地命令返回了非预期格式。'}}; }
+    };
     await runCli(args, {input, stdout:capture, stderr:capture});
-    return result(output);
+    return result(output ?? {ok:false, error:{code:1, message:'本地命令未返回结果。'}});
   });
 }

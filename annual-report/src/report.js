@@ -91,6 +91,7 @@ function setSlideState(idx) {
 }
 
 // 3 套视觉皮肤即时切换（同步更新分享海报配色）
+let current = 0;
 const themeBtns = $$('#theme-switcher button');
 function applyTheme(name) {
   document.documentElement.dataset.theme = name;
@@ -304,6 +305,7 @@ r.rivers.forEach(({ name, values, tips }, i) => {
   }
   path.onpointermove = path.onclick = e => {
     const box = path.ownerSVGElement.getBoundingClientRect();
+    if (!box.width) return;
     show(Math.min(11, Math.max(0, Math.floor(((e.clientX - box.left) * 12) / box.width))));
   };
   path.onfocus = () => show(values.indexOf(Math.max(...values)));
@@ -563,9 +565,16 @@ async function copy(text, b) {
   const orig = b.innerHTML;
   try { await navigator.clipboard.writeText(text); }
   catch {
-    const t = el('textarea', document.body, text); t.select();
-    if (!document.execCommand('copy')) { $('#notice').textContent = '请手动复制下方选中文本'; return; }
-    t.remove();
+    const t = el('textarea', document.body, text);
+    try {
+      t.select();
+      if (!document.execCommand('copy')) {
+        $('#notice').textContent = '当前环境不支持自动复制，请在弹出框或导出文件中复制。';
+        return;
+      }
+    } finally {
+      t.remove();
+    }
   }
   if (b.id === 'twin') $('#notice').textContent = '已复制 ' + r.year + ' 认知分身 Prompt，去 WorkBuddy 粘贴即可对话！';
   else { b.textContent = '已复制 ✓'; setTimeout(() => (b.innerHTML = orig), 1800); }
@@ -576,16 +585,22 @@ $('#copy').onclick = () => copy($('textarea').value, $('#copy'));
 /* ========== P10 东方画册级 1500×2000 分享海报 ========== */
 const canvas = $('canvas');
 const ctx = canvas.getContext('2d');
-let current = 0;
 
 function wrapLines(text, maxW, limit) {
-  let line = '', rows = [];
-  for (const ch of text) {
-    if (ctx.measureText(line + ch).width > maxW) { rows.push(line); line = ''; }
-    line += ch;
+  const rows = [];
+  for (const para of String(text || '').split(/\r?\n/)) {
+    let line = '';
+    for (const ch of Array.from(para)) {
+      if (ctx.measureText(line + ch).width > maxW && line) { rows.push(line); line = ''; }
+      line += ch;
+    }
+    rows.push(line);
   }
-  rows.push(line);
-  if (rows.length > limit) { rows.length = limit; rows[limit - 1] = rows[limit - 1].slice(0, -1) + '…'; }
+  if (rows.length > limit) {
+    rows.length = limit;
+    const chars = Array.from(rows[limit - 1]);
+    rows[limit - 1] = chars.slice(0, Math.max(0, chars.length - 1)).join('') + '…';
+  }
   return rows;
 }
 function drawWash(x, y, rad, c1, c2) {
@@ -612,6 +627,14 @@ function drawSeal(x, y, text) {
 
 function draw(i) {
   current = i; select($('#tabs'), i);
+  const privacy = $('#poster-privacy');
+  if (privacy) {
+    privacy.textContent = i === 0
+      ? '1500×2000 喜庆水彩画册海报 · 当前卡片不含私人原话与书单'
+      : i === 1
+        ? '隐私提示：此海报包含你的个人想法摘录，对外分享前请先确认内容'
+        : '隐私提示：此海报包含你的未读完书单与进度，对外分享前请先确认内容';
+  }
   const [title, ...body] = r.cards[i];
   const theme = document.documentElement.dataset.theme || 'watercolor';
   const dark = theme === 'starry';
@@ -696,4 +719,4 @@ function draw(i) {
 
 r.cards.forEach(([t], i) => button($('#tabs'), t, () => draw(i)));
 draw(0);
-$('#png').onclick = () => canvas.toBlob(blob => download(r.year + '_' + r.cards[current][0] + '.png', blob), 'image/png');
+$('#png').onclick = () => canvas.toBlob(blob => { if (blob) download(r.year + '_' + r.cards[current][0] + '.png', blob); }, 'image/png');

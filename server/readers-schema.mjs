@@ -1,7 +1,7 @@
 import {z} from 'zod';
 
 export const readerQuerySchema=z.object({
- bookId:z.string().min(1).max(120),
+ bookId:z.string().trim().min(1).max(120),
  chapterUid:z.number().int().nonnegative().optional(),
  range:z.string().regex(/^\d+-\d+$/).max(80).refine(v=>{const [a,b]=v.split('-').map(Number);return Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b>a;}).optional(),
  question:z.string().trim().max(300).default(''),

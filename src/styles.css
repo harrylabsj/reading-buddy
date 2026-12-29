@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600;700&display=swap');
 :root {
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   color: #302d28;
@@ -2007,12 +2006,18 @@ blockquote p {
     font-size: 28px;
   }
 }
+@media (max-width: 900px) {
+  .hero-content h3 {
+    font-size: 26px;
+  }
+}
 @media (max-width: 650px) {
   .reading-hero:not(.welcome) {
     grid-template-columns: 104px minmax(0, 1fr);
     column-gap: 18px;
     row-gap: 22px;
-    min-height: 490px;
+    min-height: 460px;
+    align-content: start;
   }
   .hero-book {
     grid-column: 1;
@@ -2027,12 +2032,18 @@ blockquote p {
   .hero-content {
     grid-column: 1 / -1;
     grid-row: 2;
+    min-width: 0;
   }
   .hero-content h3 {
     font-size: 25px;
     line-height: 1.7;
     letter-spacing: 1px;
-    margin-bottom: 20px;
+    margin: 0 0 20px;
+    padding: 0;
+    position: relative;
+  }
+  .hero-content .hero-actions {
+    flex-wrap: wrap;
   }
   .hero-meta .author {
     margin-bottom: 0;
@@ -2059,22 +2070,16 @@ blockquote p {
     letter-spacing: 1.4px;
   }
 }
-@media (max-width: 650px) {
-  .hero-content h3 {
-    margin: 0 0 20px;
-    padding: 0;
-    position: relative;
-  }
-  .reading-hero:not(.welcome) {
-    min-height: 460px;
-    align-content: start;
-  }
-  .hero-content {
-    min-width: 0;
-  }
-  .hero-content .hero-actions {
-    flex-wrap: wrap;
-  }
+
+.inline-notice {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: #f2f7f1;
+  border: 1px solid #d2e4cf;
+  color: #2c5b34;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .local-auth-info {

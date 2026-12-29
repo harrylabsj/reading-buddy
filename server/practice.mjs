@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {dayKey,shiftDay} from './domain.mjs';
+import {dedupeBookmarkEntries} from './bookmarks.mjs';
 import {enrollment} from './practice-schema.mjs';
 
 const stages=[
@@ -27,7 +28,7 @@ export function practice(profile,op,args={},now=new Date()){
   const state=profile.practice??{items:[],reminders:false,lastNotice:null};
   const {items}=state;
   const summary=()=>practiceSummary(profile,today);
-  const records=new Map(profile.bookmarkEntries.map(row=>[row.id,row]));
+  const records=new Map(dedupeBookmarkEntries(profile.bookmarkEntries).map(row=>[row.id,row]));
   const due=items.filter(x=>pending(x)&&x.due<=today).sort((a,b)=>a.due.localeCompare(b.due));
   const commit=()=>{profile.practice=state;return {today,...summary()};};
   if(op==='list')return {today,...summary(),items:items.map(x=>({...x,title:records.get(x.id)?.title}))};
@@ -36,7 +37,7 @@ export function practice(profile,op,args={},now=new Date()){
     if(ids.some(id=>!records.has(id)))fail('请只选择当前空间已有的书签。');
     const added=ids.filter(id=>!items.some(x=>x.id===id));
     if(items.length+added.length>500)fail('复习计划最多保留 500 条，请先移除已完成的条目。');
-    for(const id of added)items.push({id,days,step:0,due:today,paused:false,revision:randomUUID(),retries:0});
+    for(const id of added)items.push({id,days:[...days],step:0,due:today,paused:false,revision:randomUUID(),retries:0});
     return {...commit(),added:added.length};
   }
   if(op==='reminders'){
@@ -46,25 +47,28 @@ export function practice(profile,op,args={},now=new Date()){
     return {...commit(),hostScheduled:false};
   }
   if(op==='notice'){
-    if(!state.reminders||!due.length||state.lastNotice>=today)return {action:'silent'};
+    if(!state.reminders||!due.length||(state.lastNotice&&state.lastNotice>=today))return {action:'silent'};
     state.lastNotice=today;
     commit();
     return {action:'send',message:'今天有读书卡待复习。打开读书搭子，说“开始复习”，先凭记忆想一想。'};
   }
-  if(op==='next'&&!due.length)return {state:'none',today,...summary()};
-  const item=op==='next'?due[0]:items.find(x=>x.id===args.id);
-  if(!item||!records.has(item.id))fail('找不到复习条目，请先查看计划。');
+  const activeDue=due.filter(x=>records.has(x.id));
+  if(op==='next'&&!activeDue.length)return {state:'none',today,...summary()};
+  const item=op==='next'?activeDue[0]:items.find(x=>x.id===args.id);
+  if(!item)fail('找不到复习条目，请先查看计划。');
+  if(op==='remove'){
+    if(item.revision!==args.revision)fail('复习进度已改变，请刷新计划后再操作。');
+    items.splice(items.indexOf(item),1);
+    if(!items.some(pending))state.reminders=false;
+    return commit();
+  }
+  if(!records.has(item.id))fail('找不到对应书签，请先移除这条复习条目。');
   const row=records.get(item.id);
   if(op==='next'){
     return {state:'prompt',id:item.id,revision:item.revision,title:row.title,
       question:row.question,prompt:stages[item.step],stage:item.step+1,day:item.days[item.step]};
   }
   if(item.revision!==args.revision)fail('复习进度已改变，请刷新计划后再操作。');
-  if(op==='remove'){
-    items.splice(items.indexOf(item),1);
-    if(!items.length)state.reminders=false;
-    return commit();
-  }
   if(!item.due)fail('这条复习已经完成。');
   if(op==='pause'||op==='resume'){
     item.paused=op==='pause';
@@ -84,10 +88,11 @@ export function practice(profile,op,args={},now=new Date()){
     if(args.result==='good'){
       const previous=item.days[item.step++];
       item.due=item.step===stages.length?null:shiftDay(today,item.days[item.step]-previous);
+      if(!items.some(pending))state.reminders=false;
     }else{
-      if(args.result==='again')item.retries++;
       const delay=args.result==='again'?1:args.delay;
       if(!Number.isInteger(delay)||delay<1||delay>90)fail('延后时间应为 1 至 90 天。');
+      if(args.result==='again')item.retries++;
       item.due=shiftDay(today,delay);
     }
   }

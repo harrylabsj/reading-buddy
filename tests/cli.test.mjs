@@ -652,3 +652,16 @@ test('CLI flushes large UTF-8 JSON responses before exiting through a pipe',()=>
   assert.ok(result.json,`invalid JSON: ${Buffer.byteLength(result.stdout)} bytes`);
   assert.equal(result.json.card.body,body);
 });
+
+test('boolean flags before positional arguments do not swallow positionals and prototype keys are rejected cleanly',()=>{
+  const {data}=dirs();
+  const reportFile=join(data,'flag-order.html');
+  const r1=run(['report','--mode','demo','--open=false',reportFile]);
+  assert.equal(r1.code,0,r1.stderr);
+  const r2=run(['notes','--list','demo-mountain','--mode','demo']);
+  assert.equal(r2.code,0,r2.stderr);
+  assert.equal(r2.json.metadataOnly,true);
+  const r3=run(['status','--toString','foo']);
+  assert.equal(r3.code,2);
+  assert.match(r3.stderr,/不支持的选项/);
+});

@@ -3,11 +3,16 @@ import {z} from 'zod';
 import {readerQuerySchema,readerSessionSchema,readerPickSchema} from './readers-schema.mjs';
 import {gatewayCall,ReaderError} from './weread.mjs';
 import {accountId,getKey,readProfile,updateProfile,acquireSyncLease} from './storage.mjs';
-import {dayKey,safeLink,finite} from './domain.mjs';
+import {dayKey,safeLink,finite,safeSlice} from './domain.mjs';
 
 // A bounded discovery, not a global leaderboard: two passages and two pages per source.
 const PAGES=2,HIGHLIGHTS=2,COUNT=20,CACHE_MS=15*60*1000;
-const text=(v,n)=>typeof v==='string'?v.slice(0,n):'';
+const text=(v,n)=>typeof v==='string'?safeSlice(v,n):'';
+function parseRange(value){
+ if(typeof value!=='string'||!/^\d+-\d+$/.test(value))return null;
+ const [a,b]=value.split('-').map(Number);
+ return Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b>a?[a,b]:null;
+}
 const id=v=>typeof v==='string'||Number.isSafeInteger(v)?String(v):'';
 const more=v=>v===true||v===1;
 const count=v=>Number.isInteger(v)&&v>=0?v:null;
@@ -31,13 +36,19 @@ function normalize(row,source,zone,scope){
  if(!reviewId||!userVid||!text(r.content,800).trim())return null;
  if(r.bookId&&String(r.bookId)!==scope.bookId)return null;
  if(scope.range){
-  if(r.chapterUid!==undefined&&r.chapterUid!==scope.chapterUid)return null;
-  if(r.range){const [a,b]=String(r.range).split('-').map(Number),[c,d]=scope.range.split('-').map(Number);if(![a,b,c,d].every(Number.isFinite)||Math.min(b,d)<=Math.max(a,c))return null;}
+  const chap=r.chapterUid===undefined?undefined:Number(r.chapterUid);
+  if(chap!==undefined&&chap!==scope.chapterUid)return null;
+  if(r.range){
+   const rBounds=parseRange(String(r.range)),sBounds=parseRange(scope.range);
+   if(!rBounds||!sBounds||Math.min(rBounds[1],sBounds[1])<=Math.max(rBounds[0],sBounds[0]))return null;
+  }
  }
+ const rawQuote=typeof r.abstract==='string'&&r.abstract?r.abstract:(typeof scope.quote==='string'?scope.quote:'');
+ const chapUid=Number.isInteger(Number(r.chapterUid))&&Number(r.chapterUid)>=0?Number(r.chapterUid):(scope.chapterUid??null);
  const candidate={reviewId,userVid,name:text(a.name||a.nick,100)||'未提供昵称',
-  content:text(r.content,800),quote:text(r.abstract||scope.quote,240),truncated:r.content.length>800||(r.abstract||scope.quote||'').length>240,
+  content:text(r.content,800),quote:text(rawQuote,240),truncated:r.content.length>800||rawQuote.length>240,
   likes:count(wrapper.likesCount)??count(r.likesCount),date:stamp(r.createTime,zone),
-  chapterUid:Number.isInteger(r.chapterUid)?r.chapterUid:(scope.chapterUid??null),range:text(r.range||scope.range,80),
+  chapterUid:chapUid,range:text(r.range||scope.range,80),
   source,url:thoughtLink(reviewId,wrapper.deepLink||r.deepLink)};
  const parsed=readerSessionSchema.shape.candidates.element.safeParse(candidate);
  return parsed.success?parsed.data:null;
@@ -119,6 +130,7 @@ export async function discoverReaders(input,{refresh=false,mode='live'}={}){
    }
   }
   if(identity!==accountId())throw new ReaderError('连接已更改，请重新查找读友。',409);
+  if(candidates.size>120)limited=true;
   const rows=[...candidates.values()].slice(0,120);
   const session=readerSessionSchema.parse({id:key,query,title,fetchedAt:new Date().toISOString(),candidates:rows,
    coverage:{requests,sampled:rows.length,missingLikes:rows.filter(c=>c.likes===null).length,scope:query.range?'passage':'book-sample',limited,warnings:[...new Set(warnings)].slice(0,10)},
@@ -127,11 +139,12 @@ export async function discoverReaders(input,{refresh=false,mode='live'}={}){
  }finally{unlock();}
 }
 export function curateReaders(input,mode='live'){
- const value=z.object({sessionId:z.string(),fetchedAt:z.string().datetime(),view:z.enum(['resonance','perspective']),picks:z.array(readerPickSchema).max(5)}).parse(input);
+ const value=z.object({sessionId:z.string(),fetchedAt:z.string().datetime(),view:z.enum(['resonance','perspective']),picks:z.array(readerPickSchema).max(5)}).strict().parse(input);
  let result;
  updateProfile(mode,p=>{
   const session=p.readerDiscoveries.find(s=>s.id===value.sessionId);
   if(!session)throw new ReaderError('发现记录不存在，请先查找读友。',404);
+  if(session.demo!==(mode==='demo'))throw fail('发现记录与当前模式不一致。');
   if(session.fetchedAt!==value.fetchedAt)throw new ReaderError('发现记录已更新，请按最新内容重新整理。',409);
   if(value.view==='resonance'&&!session.query.question)throw fail('同频观点需要用户明确关心的问题，请带 --question 重新查找。');
   const seen=new Set();

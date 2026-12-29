@@ -1,8 +1,9 @@
 import {cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs';
-import {join, relative, resolve} from 'node:path';
+import {join, relative} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 
-const root=resolve('.');
+const root=fileURLToPath(new URL('..',import.meta.url)).replace(/\/$/,'');
 const source=join(root,'experts','reading-buddy-expert');
 const out=join(root,'dist','expert','reading-buddy-expert');
 
@@ -10,9 +11,10 @@ if(!existsSync(source))throw Error('找不到读书搭子专家源码。');
 rmSync(out,{recursive:true,force:true});
 mkdirSync(out,{recursive:true});
 // Only ship known resources: local WorkBuddy experts may be uploaded for cloud tasks.
-for(const file of ['.codebuddy-plugin/plugin.json','avatars/reading-buddy.png','agents/reading-buddy-expert.md','README.md','SUBMISSION.md'])
+// Internal submission checklists (SUBMISSION.md) stay in source only.
+for(const file of ['.codebuddy-plugin/plugin.json','avatars/reading-buddy.png','agents/reading-buddy-expert.md','README.md'])
   cpSync(join(source,file),join(out,file));
-const skill=spawnSync(process.execPath,['scripts/build-skill.mjs','--workbuddy-expert'],{stdio:'inherit'});
+const skill=spawnSync(process.execPath,[join(root,'scripts/build-skill.mjs'),'--workbuddy-expert'],{cwd:root,stdio:'inherit'});
 if(skill.status!==0)throw skill.error||Error('无法构建专家的本地 Skill。');
 
 const required=[

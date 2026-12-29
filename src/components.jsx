@@ -16,15 +16,7 @@ export const stamp = (v) =>
         hour12: false,
       })
     : '尚未同步';
-export const short = (t) => (t || '').replace(/（.*?）/g, '').trim();
-export function exportText(name, text, type = 'text/markdown;charset=utf-8') {
-  const u = URL.createObjectURL(new Blob([text], { type })),
-    a = document.createElement('a');
-  a.href = u;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(u), 1000);
-}
+export const short = (t) => (t || '').replace(/（.*?）/g, '').trim() || (t || '').trim();
 export function Cover({ book, hero = false }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [book?.cover]);
@@ -44,20 +36,27 @@ export function Cover({ book, hero = false }) {
     </div>
   );
 }
-export function Modal({ title, onClose, children, wide = false }) {
+export function Modal({ title, onClose, children, wide = false, notice = '' }) {
   const ref = useRef();
+  const pointerOnBackdrop = useRef(false);
   useEffect(() => {
     const d = ref.current;
-    d.showModal();
-    return () => d.close();
+    if (d && !d.open) d.showModal();
+    return () => {
+      if (d?.open) d.close();
+    };
   }, []);
   return (
     <dialog
       ref={ref}
       className={'modal ' + (wide ? 'modal-wide' : '')}
       onCancel={onClose}
+      onPointerDown={(e) => {
+        pointerOnBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (pointerOnBackdrop.current && e.target === e.currentTarget) onClose();
+        pointerOnBackdrop.current = false;
       }}
     >
       <div className="modal-heading">
@@ -66,6 +65,11 @@ export function Modal({ title, onClose, children, wide = false }) {
           <X size={22} />
         </button>
       </div>
+      {notice && (
+        <p className="inline-notice" role="status">
+          {notice}
+        </p>
+      )}
       {children}
     </dialog>
   );

@@ -63,3 +63,16 @@ test('no daily notice when paused, switched off, already claimed or not due',()=
   go('reminders','2026-12-30',{setting:'off'});
   assert.equal(go('notice','2027-01-01').action,'silent');
 });
+
+test('orphaned practice items do not deadlock next and can still be removed',()=>{
+  const {profile,id,go,current}=fixture();
+  const id2='b'.repeat(64);
+  profile.bookmarkEntries.push({id:id2,title:'第二本',question:'问',judgment:'答',source:{kind:'manual',excerpt:'摘'}});
+  go('add','2026-12-28',{input:{ids:[id,id2]}});
+  const rev1=current().revision;
+  profile.bookmarkEntries=profile.bookmarkEntries.filter(b=>b.id!==id);
+  const nextItem=go('next','2026-12-28');
+  assert.equal(nextItem.id,id2);
+  const after=go('remove','2026-12-28',{id,revision:rev1});
+  assert.equal(after.total,1);
+});

@@ -226,6 +226,16 @@ def scan(active,year,lookup):
     radar = [round(100*s/max(1,len(active)*5)) for s in scores]
     fog = {}
     titles = {b.title for b in active}
+    lookup_cache = {}
+    def safe_lookup(book_title):
+        if not lookup:
+            return ''
+        if book_title not in lookup_cache:
+            try:
+                lookup_cache[book_title] = ' · ' + str(lookup(book_title))
+            except Exception:
+                lookup_cache[book_title] = ' · 书城检索暂不可用'
+        return lookup_cache[book_title]
     for area,(intro,deep,bridge,q,near,opposite) in ROUTES.items():
         if area in freq or any(area in b.title for b in active):
             continue
@@ -234,7 +244,7 @@ def scan(active,year,lookup):
         picks = [intro,deep,bridge]
         if titles.intersection(picks):
             continue
-        fog[area] = dict(reason=reason,question=q,books=['《'+t+'》'+(' · '+lookup(t) if lookup else '') for t in picks],
+        fog[area] = dict(reason=reason,question=q,books=['《'+t+'》'+safe_lookup(t) for t in picks],
                          near=freq[near],opposite=freq[opposite])
     near = sorted(fog,key=lambda k:-fog[k]['near'])
     opposite = sorted(fog,key=lambda k:-fog[k]['opposite'])

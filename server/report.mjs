@@ -9,7 +9,7 @@ import {bookmarkActivity,listBookmarks} from './bookmarks.mjs';
 import {readerView,demoReaders} from './readers.mjs';
 import {writePrivate} from './storage.mjs';
 import {dayKey,periodRange,duration,safeCover,safeLink} from './domain.mjs';
-import {readFileSync} from 'node:fs';
+import {mkdirSync,readFileSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -22,15 +22,6 @@ const here=dirname(fileURLToPath(import.meta.url));
 const ASSET_DIRS=[join(here,'..','assets'),join(here,'assets'),join(here,'..','public','assets')];
 const MIME_BY_EXT={'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png'};
 function assetDataUri(stem){for(const dir of ASSET_DIRS){for(const ext of ['.jpg','.png']){try{const buf=readFileSync(join(dir,stem+ext));return `data:${MIME_BY_EXT[ext]};base64,${buf.toString('base64')}`;}catch{}}}return null;}
-
-function bars(period,today,goal){
- if(!period)return '<p class="muted">本周期统计数据尚未同步。</p>';
- const days=period.days||{},max=Math.max(goal*60,...Object.values(days),1);
- const cells=[];const range=periodRange(today,period.end===period.start||period.start.endsWith('01')&&period.end.slice(0,7)===period.start.slice(0,7)?'monthly':'weekly');
- for(let d=new Date(range.start+'T12:00:00Z'),end=new Date(today+'T12:00:00Z');d<=end;d=new Date(d.getTime()+86400000)){const key=d.toISOString().slice(0,10),v=days[key];
-  cells.push(`<div class="bar-column${key===today?' is-today':''}" title="${key}${v!=null?' · '+duration(v):' · 暂不可用'}"><div class="bar-track">${v!=null?`<span class="bar" style="height:${Math.round(v/max*100)}%"></span>`:'<span class="bar unknown"></span>'}</div><small>${d.getUTCDate()}日</small></div>`);}
- return `<div class="chart-area"><div class="chart-guide"><span>${duration(max)}</span><span>0</span></div><div class="bar-row">${cells.join('')}</div></div>`;
-}
 
 function comparisonPanel(entry,offlineExpert) {
  const c = entry.comparison;
@@ -228,6 +219,8 @@ export function buildReviewDocument(review,mode) {
    ? '<h2>'+esc(block.slice(3))+'</h2>' : '<p>'+esc(block)+'</p>');
  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
 <title>读书搭子 · ${esc(review.title)}</title>
 <style>
 body{margin:0;background:#faf8f3;color:#302d28;font:17px/1.8 -apple-system,"PingFang SC",sans-serif}
@@ -254,12 +247,12 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
    const stats=reviews.find(r=>r.kind===period)?.stats??reviewStats(snapshot,period,periodRange(today,period));
    return [period,{...stats,valid:stats.coveredDays>0,coverage:coverageText(stats)}];
  }));
- const weekly=snapshot?.weekly,monthly=snapshot?.monthly,validWeekly=weekly?.end===today&&(!offlineExpert||weekly.start===reviews[0].range.start),validMonthly=monthly?.end===today&&(!offlineExpert||monthly.start===reviews[1].range.start);
+ const weeklyReview=reviews.find(r=>r.kind==='weekly'),monthlyReview=reviews.find(r=>r.kind==='monthly');
+ const weekly=snapshot?.weekly,monthly=snapshot?.monthly,validWeekly=weekly?.end===today&&(!offlineExpert||weekly.start===weeklyReview?.range.start),validMonthly=monthly?.end===today&&(!offlineExpert||monthly.start===monthlyReview?.range.start);
  const primary=snapshot?.books.find(b=>b.id===settings.primaryBookId)||snapshot?.books[0]||null;
  const todaySeconds=validWeekly&&weekly.days[today]!=null?weekly.days[today]:null;
  const todayMins=todaySeconds===null?null:Math.floor(todaySeconds/60);
  const gap=todayMins===null?null:Math.max(0,settings.goal-todayMins);
- const finished=(snapshot?.books||[]).filter(b=>b.finishDate&&weekly&&b.finishDate>=weekly.start&&b.finishDate<=today);
  const demoCoverUri=assetDataUri('demo-book');
  const heroImageUri=assetDataUri('reading-light');
  const reportCover=cover=>(cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png')?(demoCoverUri||null):(safeCover(cover)||null);
@@ -276,6 +269,7 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';img-src data: https://*.qpic.cn https://*.qq.com https://*.qlogo.cn;base-uri 'none';form-action 'none'">
 <title>读书搭子 · 本机阅读报告</title>
 <style>
 ${offlineExpert?'.card-body{max-height:none!important;overflow:visible!important}.panel .note-meta{font-size:14px;color:#61564c}':''}
@@ -390,7 +384,7 @@ ${areas.includes('readers')?'<button data-tab="readers">'+(offlineExpert?'已有
 ${offlineExpert?localAgenda(profile,reviews[0],activity):agendaPanel(profile,{goal:settings.goal,weekly,validWeekly,activity})}
 ${offlineExpert?coachPanel(profile,today)+assetsPanel(profile)+actionPanel(profile,today)+practicePanel(profile,today)+portraitPanel(profile):''}
 ${bookmarkPanel(profile,offlineExpert,activity)}
-${primary?`<div class="hero">${heroImageUri?`<img class="hero-background" src="${heroImageUri}" alt="" aria-hidden="true" referrerpolicy="no-referrer">`:''}<div class="hero-book">${reportCover(primary.cover)?`<img class="cover" src="${esc(reportCover(primary.cover))}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cover-ph',textContent:'封面暂不可用'}))">`:`<div class="cover-ph">封面暂不可用</div>`}</div>
+${primary?`<div class="hero">${heroImageUri?`<img class="hero-background" src="${heroImageUri}" alt="" aria-hidden="true" referrerpolicy="no-referrer">`:''}<div class="hero-book">${reportCover(primary.cover)?`<img class="cover" id="hero-cover" src="${esc(reportCover(primary.cover))}" alt="" referrerpolicy="no-referrer">`:`<div class="cover-ph">封面暂不可用</div>`}</div>
 <div class="hero-copy"><span class="eyebrow">TODAY'S READING</span><h2>${todayMins===null?`给自己 ${esc(settings.goal)} 分钟，慢慢进入一本书。`:gap?`再读 ${esc(gap)} 分钟，给今天一个留白。`:`今天的阅读，已经好好留下。`}</h2>
 <p class="author" data-book-title></p>
 <div class="progress-caption"><span>阅读进度</span><strong data-book-progress></strong></div>
@@ -449,11 +443,12 @@ var NOTE_BOOK_CAP=1000;
 function $(id){return document.getElementById(id);}
 function el(tag,cls,text){var n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined&&text!==null)n.textContent=String(text);return n;}
 function fmtSec(s){if(s===null||s===undefined)return '暂不可用';var h=Math.floor(s/3600),m=Math.round(s%3600/60);return (h?h+'小时':'')+m+'分钟';}
-// 客户端再做一层链接/封面白名单校验：封面只允许 https 的微信读书图片域名或本报告内嵌的 data URI；链接只允许微信读书域名或 weread: 深链。
-function safeCoverUrl(u){if(typeof u!=='string'||!u)return null;if(u.indexOf('data:image/png;base64,')===0)return u;var x;try{x=new URL(u);}catch(e){return null;}if(x.protocol!=='https:')return null;var h=x.hostname;
- return h==='qpic.cn'||h==='qq.com'||h==='qlogo.cn'||h.indexOf('.qpic.cn')===h.length-8||h.indexOf('.qq.com')===h.length-7||h.indexOf('.qlogo.cn')===h.length-9?u:null;}
+// 客户端再做一层链接/封面白名单校验：封面只允许 https 的微信读书图片域名或本报告内嵌的 PNG/JPEG data URI；链接只允许微信读书域名或 weread: 深链。
+function safeCoverUrl(u){if(typeof u!=='string'||!u)return null;if(u.indexOf('data:image/png;base64,')===0||u.indexOf('data:image/jpeg;base64,')===0)return u;var x;try{x=new URL(u);}catch(e){return null;}if(x.protocol!=='https:')return null;var h=x.hostname;
+ return h==='qpic.cn'||h==='qq.com'||h==='qlogo.cn'||h.endsWith('.qpic.cn')||h.endsWith('.qq.com')||h.endsWith('.qlogo.cn')?u:null;}
 function safeLinkUrl(u){if(typeof u!=='string'||!u)return null;var x;try{x=new URL(u);}catch(e){return null;}
- return x.protocol==='weread:'||(x.protocol==='https:'&&(x.hostname==='weread.qq.com'||x.hostname.indexOf('.weread.qq.com')===x.hostname.length-13))?u:null;}
+ return x.protocol==='weread:'||(x.protocol==='https:'&&(x.hostname==='weread.qq.com'||x.hostname.endsWith('.weread.qq.com')))?u:null;}
+var heroCover=$('hero-cover');if(heroCover)heroCover.addEventListener('error',function(){heroCover.replaceWith(el('div','cover-ph','封面暂不可用'));});
 function coverNode(book){var u=safeCoverUrl(book.cover);if(!u)return el('div','cover-ph','封面暂不可用');var img=el('img');img.className='cover';img.referrerPolicy='no-referrer';img.loading='lazy';img.decoding='async';img.alt='';img.src=u;img.onerror=function(){img.replaceWith(el('div','cover-ph','封面暂不可用'));};return img;}
 function barChart(node,period,goal){node.textContent='';if(!period){node.appendChild(el('p','muted','本周期统计数据尚未同步。'));return;}
  var days=period.days||{},max=Math.max(goal*60,1),k;for(k in days)if(days[k]>max)max=days[k];
@@ -622,4 +617,4 @@ renderReview();
 </html>`;
 }
 
-export function writeReport(file,profile,options={}){const target=resolve(file);writePrivate(target,buildReport(profile,options));return target;}
+export function writeReport(file,profile,options={}){const target=resolve(file);mkdirSync(dirname(target),{recursive:true,mode:0o700});writePrivate(target,buildReport(profile,options));return target;}

@@ -12,7 +12,7 @@ export function protocolVersion(value) {
 
 export function newerProtocol(current, candidate) {
   if (!protocolVersion(candidate)) return current;
-  if (!current) return candidate;
+  if (!protocolVersion(current)) return candidate;
   const parts = current.split('.').map(Number);
   for (const [i, n] of candidate.split('.').map(Number).entries()) {
     if (n !== parts[i]) return n > parts[i] ? candidate : current;
@@ -21,6 +21,9 @@ export function newerProtocol(current, candidate) {
 }
 
 export function runtimeInfo(channel) {
+  if (!['expert', 'connector', 'skill'].includes(channel)) {
+    throw Object.assign(new Error(`未知运行渠道：${channel}`), { status: 400 });
+  }
   const product =
     channel === 'expert'
       ? { expert: expertVersion, builtInSkill: expertVersion }

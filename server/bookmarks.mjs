@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { compareReading, comparisonInput, comparisonRecord } from './reading-comparison.mjs';
 import { z } from 'zod';
+const safeSlice = (v, n) => String(v ?? '').slice(0, Math.max(0, n)).replace(/[\uD800-\uDBFF]$/, '');
 
 const text = max => z.string().trim().min(1).max(max);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -35,11 +36,23 @@ const inputSchema = z.object({
 }).strict();
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-const newest = (a, b) => b.savedAt.localeCompare(a.savedAt) || b.id.localeCompare(a.id);
+const timeOf = stamp => Date.parse(stamp) || 0;
+const newest = (a, b) => (timeOf(b.savedAt) - timeOf(a.savedAt)) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
+// A restored archive can include the same revision ID more than once.
+// Deduplicate by ID, keeping the copy with the latest savedAt timestamp.
+export function dedupeBookmarkEntries(entries = []) {
+  const byId = new Map();
+  for (const entry of entries) {
+    const prior = byId.get(entry.id);
+    if (!prior || timeOf(entry.savedAt) > timeOf(prior.savedAt)) byId.set(entry.id, entry);
+  }
+  return [...byId.values()];
+}
 
 export function listBookmarks(entries) {
   const books = new Map();
-  for (const entry of entries) {
+  for (const entry of dedupeBookmarkEntries(entries)) {
     const prior = books.get(entry.key);
     if (!prior || newest(entry, prior) < 0) books.set(entry.key, entry);
   }
@@ -54,7 +67,7 @@ export function bookmarkActivity(entries, timeZone = 'Asia/Shanghai') {
   for (const {key,id,savedAt} of entries) {
     if (!books.has(key)) books.set(key,new Map());
     const revisions = books.get(key);
-    if (!revisions.has(id) || savedAt > revisions.get(id)) revisions.set(id,savedAt);
+    if (!revisions.has(id) || timeOf(savedAt) > timeOf(revisions.get(id))) revisions.set(id,savedAt);
   }
   const activity = new Map();
   for (const [key,revisions] of books) {
@@ -66,7 +79,7 @@ export function bookmarkActivity(entries, timeZone = 'Asia/Shanghai') {
 }
 
 export function bookmarkHistory(entries, key) {
-  const history = entries.filter(entry => entry.key === key).sort(newest);
+  const history = dedupeBookmarkEntries(entries).filter(entry => entry.key === key).sort(newest);
   if (!history.length) throw fail('当前空间没有这本书的共读书签。', 404);
   return history;
 }
@@ -106,10 +119,11 @@ export function appendBookmark(profile, raw) {
         (note.range && note.range !== comparison.range)))
       throw fail('所选笔记与对读段落的位置不一致。');
     if (!note.quote.trim() && !note.thought.trim()) throw fail('所选笔记没有可用文字。');
+    const quote = safeSlice(note.quote, 800), thought = safeSlice(note.thought, 800);
     source = {
-      kind: 'note', noteId: note.id, chapter: note.chapter,
-      quote: note.quote.slice(0, 800), thought: note.thought.slice(0, 800),
-      truncated: note.quote.length > 800 || note.thought.length > 800
+      kind: 'note', noteId: note.id, chapter: safeSlice(note.chapter, 1000),
+      quote, thought,
+      truncated: quote.length < note.quote.length || thought.length < note.thought.length
     };
   }
   if (comparison) {

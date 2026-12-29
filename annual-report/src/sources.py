@@ -51,22 +51,40 @@ def map_domain(cat, title):
     return ''
 
 
-def _extract_obsidian_notes(txt, year):
+def _valid_iso_day(text):
+    if not isinstance(text, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', text):
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _frontmatter(txt):
+    m = re.match(r'^---\s*\n(.*?)\n---\s*(?:\n|$)', txt, re.S)
+    if m:
+        return m.group(1)
+    return '\n'.join(txt.splitlines()[:40])
+
+
+def _extract_obsidian_notes(txt, min_year, max_year):
     sec = re.split(r'^# 读书笔记\s*$', txt, flags=re.M)
     if len(sec) < 2:
-        return []
+        return defaultdict(list)
     body = re.split(r'^# ', sec[1], flags=re.M)[0]
-    notes, cur_quote, cur_thought = [], '', []
+    by_year = defaultdict(list)
+    cur_quote, cur_thought = '', []
     for line in body.splitlines():
         s = line.strip()
         if not s or s.startswith('---') or s.startswith('!['):
             continue
         m_ts = re.search(r'⏱\s*(\d{4}-\d{2}-\d{2})', s)
         if m_ts:
-            d = m_ts.group(1)
+            parsed = _valid_iso_day(m_ts.group(1))
             th = ' '.join(cur_thought).strip()
-            if th and d.startswith(f'{year}-'):
-                notes.append(Note(d, cur_quote[:160], th[:220]))
+            if parsed and min_year <= parsed.year <= max_year and (th or cur_quote):
+                by_year[parsed.year].append(Note(parsed.isoformat(), cur_quote[:160], th[:220]))
+            cur_quote = ''
             cur_thought = []
             continue
         if s.startswith('>'):
@@ -79,39 +97,42 @@ def _extract_obsidian_notes(txt, year):
             cl = re.sub(r'\s*\^[A-Za-z0-9_-]+$', '', cl).strip()
             if cl and len(cl) >= 6:
                 cur_thought.append(cl)
-    return notes
+    return by_year
 
 
 def load_obsidian(raw_dir, year=2026, snapshot_path=None):
     """直接解析 Obsidian 微信读书同步目录，自动清洗无效噪声书目。"""
     prog_map = {}
     if snapshot_path and Path(snapshot_path).exists():
-        snap = json.loads(Path(snapshot_path).read_text('utf-8')).get('snapshot', {})
-        for b in snap.get('books', []):
+        raw_snap = json.loads(Path(snapshot_path).read_text('utf-8-sig'))
+        snap = (raw_snap.get('snapshot') or {}) if isinstance(raw_snap, dict) else {}
+        for b in (snap.get('books') or []):
+            if not isinstance(b, dict):
+                continue
             t = clean_title(b.get('title', ''))
             p = b.get('progress')
-            if t and p is not None and 0 <= p <= 100:
-                prog_map[t] = max(prog_map.get(t, 0), int(p))
+            if t and isinstance(p, int) and not isinstance(p, bool) and 0 <= p <= 100:
+                prog_map[t] = max(prog_map.get(t, 0), p)
 
-    books = []
+    merged = {}
     for f in sorted(Path(raw_dir).glob('*.md')):
         txt = f.read_text('utf-8', 'ignore')
+        head = _frontmatter(txt)
 
         def get(k):
-            m = re.search(rf'^{k}:\s*(.+)$', txt, re.M)
+            m = re.search(rf'^{k}:\s*(.+)$', head, re.M)
             return m.group(1).strip().strip('"').strip("'") if m else ''
 
-        lrd = get('lastReadDate')
-        if not re.match(r'^\d{4}-\d{2}-\d{2}$', lrd):
-            continue
-        yr = int(lrd[:4])
-        if yr < year - 4 or yr > year:
-            continue
+        lrd = _valid_iso_day(get('lastReadDate'))
         title = clean_title(get('title') or f.stem)
         author = get('author') or '佚名'
         nc = int(get('noteCount')) if get('noteCount').isdigit() else 0
         rc = int(get('reviewCount')) if get('reviewCount').isdigit() else 0
-        if nc + rc == 0 and not prog_map.get(title):
+        notes_by_year = _extract_obsidian_notes(txt, year - 4, year)
+        has_last = lrd is not None and year - 4 <= lrd.year <= year
+        if not has_last and not notes_by_year:
+            continue
+        if nc + rc == 0 and not prog_map.get(title) and not notes_by_year:
             continue
         m_cat = re.search(r'分类：\s*([^\n>]+)', txt)
         cat = m_cat.group(1).strip() if m_cat else ''
@@ -122,40 +143,63 @@ def load_obsidian(raw_dir, year=2026, snapshot_path=None):
         m_link = re.search(r'PC地址：(https://weread\.qq\.com/\S+)', txt)
         link = m_link.group(1).strip() if m_link else ''
         domain = map_domain(cat, title)
-        notes = _extract_obsidian_notes(txt, yr) if yr == year else []
-        prog = prog_map.get(title)
-        books.append(Book(
-            title=title, year=yr, progress=prog, author=author,
-            domain=domain, published=pub, note_count=nc + rc,
-            days=[Day(lrd)], notes=notes, link=link,
-        ))
-    return books
+        target_years = set(notes_by_year.keys())
+        if has_last:
+            target_years.add(lrd.year)
+        for yr in sorted(target_years):
+            is_latest = has_last and lrd.year == yr
+            yr_notes = notes_by_year.get(yr, [])
+            prog = prog_map.get(title) if is_latest else None
+            key = (title, yr)
+            existing = merged.get(key)
+            if existing:
+                if prog is not None:
+                    existing.progress = max(existing.progress or 0, prog)
+                existing.note_count = max(existing.note_count, (nc + rc) if is_latest else len(yr_notes))
+                if is_latest and not any(d.date == lrd.isoformat() for d in existing.days):
+                    existing.days.append(Day(lrd.isoformat()))
+                existing.notes.extend(yr_notes)
+                if not existing.link and link:
+                    existing.link = link
+            else:
+                merged[key] = Book(
+                    title=title, year=yr, progress=prog, author=author,
+                    domain=domain, published=pub, note_count=(nc + rc) if is_latest else len(yr_notes),
+                    days=[Day(lrd.isoformat())] if is_latest else [], notes=list(yr_notes), link=link,
+                )
+    return list(merged.values())
 
 
 def load_daily_reports(daily_dir, year=2026):
     """解析逐日微信读书日报目录，返回 1–12 月真实心律与累计里程碑。"""
-    rows = []
+    by_date = {}
     for f in sorted(Path(daily_dir).glob('*.md')):
         txt = f.read_text('utf-8', 'ignore')
         m_date = re.search(r'date:\s*"?(\d{4}-\d{2}-\d{2})"?', txt)
-        if not m_date or not m_date.group(1).startswith(f'{year}-'):
+        parsed = _valid_iso_day(m_date.group(1)) if m_date else None
+        if not parsed or parsed.year != year:
             continue
-        d = m_date.group(1)
+        d = parsed.isoformat()
         m_dur = re.search(r'(?<!累计)阅读时长：(?:(\d+)小时)?(?:(\d+)分钟)?', txt)
         mins = (int(m_dur.group(1) or 0) * 60 + int(m_dur.group(2) or 0)) if m_dur else 0
         m_goal = re.search(r'是否达到 1 小时目标：(是|否)', txt)
-        m_cum_h = re.search(r'累计阅读时长：(\d+)小时(\d+)分钟', txt)
+        m_cum_h = re.search(r'累计阅读时长：(?:(\d+)小时)?(?:(\d+)分钟)?', txt)
+        cum_mins = (int(m_cum_h.group(1) or 0) * 60 + int(m_cum_h.group(2) or 0)) if (m_cum_h and (m_cum_h.group(1) or m_cum_h.group(2))) else 0
         m_cum_fin = re.search(r'累计读完：(\d+)', txt)
         m_cum_note = re.search(r'累计笔记：(\d+)', txt)
-        rows.append(dict(
+        row = dict(
             date=d, mins=mins,
             goal=(m_goal.group(1) == '是') if m_goal else False,
-            cum_hours=round((int(m_cum_h.group(1)) * 60 + int(m_cum_h.group(2))) / 60, 1) if m_cum_h else 0,
+            cum_hours=round(cum_mins / 60, 1),
             cum_fin=int(m_cum_fin.group(1)) if m_cum_fin else 0,
             cum_notes=int(m_cum_note.group(1)) if m_cum_note else 0,
-        ))
-    if not rows:
+        )
+        prev = by_date.get(d)
+        if not prev or row['mins'] >= prev['mins']:
+            by_date[d] = row
+    if not by_date:
         return None
+    rows = [by_date[k] for k in sorted(by_date)]
     # 剔除首日累计基线异常值（单日 > 1440 分钟即 24 小时视为首日基线）
     monthly_minutes = [0] * 12
     monthly_days = [0] * 12
@@ -192,34 +236,44 @@ def load_daily_reports(daily_dir, year=2026):
 
 def load_snapshot(snapshot_path, year=2026):
     """加载 ReadingBuddy 本地 JSON 快照，自动剔除 0 进度且 0 划线的未翻开书架噪声。"""
-    profile = json.loads(Path(snapshot_path).read_text('utf-8'))
+    profile = json.loads(Path(snapshot_path).read_text('utf-8-sig'))
+    if not isinstance(profile, dict):
+        raise ValueError('快照文件根节点必须是 JSON 对象')
     zone = snapshot_zone(profile)
     snap = profile.get('snapshot') or {}
-    shelf = {b['id']: b for b in snap.get('books', []) if b.get('id')}
+    if not isinstance(snap, dict):
+        snap = {}
+    shelf = {b['id']: b for b in (snap.get('books') or []) if isinstance(b, dict) and b.get('id')}
     notes_by_book = defaultdict(lambda: defaultdict(list))
-    for n in snap.get('notes', []):
+    for n in (snap.get('notes') or []):
+        if not isinstance(n, dict):
+            continue
         bid = n.get('bookId')
-        stamp = n.get('date') or ''
-        if not bid or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', stamp):
+        parsed = _valid_iso_day(n.get('date') or '')
+        if not bid or not parsed:
             continue
-        try:
-            note_year = date.fromisoformat(stamp).year
-        except ValueError:
-            continue
+        note_year = parsed.year
         if not year - 4 <= note_year <= year:
             continue
         # A book may have left the shelf while its local notes remain.
         shelf.setdefault(bid, {'title': n.get('title')})
         notes_by_book[bid][note_year].append(Note(
-            stamp, (n.get('quote') or '').strip(), (n.get('thought') or '').strip(),
+            parsed.isoformat(), (n.get('quote') or '').strip(), (n.get('thought') or '').strip(),
             chapter=(n.get('chapter') or '').strip()))
 
     books = []
     for bid, b in shelf.items():
         groups = notes_by_book[bid]
         ts = b.get('lastRead')
-        last = datetime.fromtimestamp(ts, zone).date() if ts else None
+        last = None
+        if isinstance(ts, (int, float)) and not isinstance(ts, bool) and ts > 0:
+            sec = ts / 1000 if ts > 1e12 else ts
+            try:
+                last = datetime.fromtimestamp(sec, zone).date()
+            except (OverflowError, OSError, ValueError):
+                last = None
         prog = b.get('progress')
+        valid_prog = prog if isinstance(prog, int) and not isinstance(prog, bool) and 0 <= prog <= 100 else None
         # Lifetime counts can establish activity but not the year of a note.
         activity = any((b.get(key) or 0) > 0 for key in
                        ('progress', 'highlightCount', 'reviewCount', 'weeklySeconds'))
@@ -229,7 +283,7 @@ def load_snapshot(snapshot_path, year=2026):
             latest = last is not None and last.year == record_year
             books.append(Book(
                 title=clean_title(b.get('title')), year=record_year,
-                progress=prog if latest and prog is not None and 0 <= prog <= 100 else None,
+                progress=valid_prog if latest else None,
                 author=(b.get('author') or '佚名').strip() or '佚名',
                 note_count=len(notes), days=[Day(last.isoformat())] if latest else [],
                 notes=notes, link=b.get('deepLink') or '',

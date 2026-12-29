@@ -7,10 +7,20 @@ import {
   reviewStats,
   coverageText,
 } from './review-period.mjs';
+import { readdirSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { dataDir, writeJson, readProfile, updateProfile, getKey, setKey, disconnect } from './storage.mjs';
+import {
+  dataDir,
+  accountId,
+  writeJson,
+  readProfile,
+  updateProfile,
+  getKey,
+  setKey,
+  disconnect,
+} from './storage.mjs';
 import {
   settingsSchema,
   cardSchema,
@@ -31,7 +41,7 @@ import {
 } from './weread.mjs';
 import { noteCatalog, noteExcerpts } from './selection.mjs';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-const skillMode = ['skill', 'offline-skill'].includes(process.env.READING_AUTH_MODE);
+const isSkillMode = () => ['skill', 'offline-skill'].includes(process.env.READING_AUTH_MODE);
 export function getState(mode = 'live') {
   const p = readProfile(mode);
   const connected = mode === 'live' && !!getKey();
@@ -43,7 +53,7 @@ export function getState(mode = 'live') {
         typeof __READING_CONNECTOR__ !== 'undefined' && __READING_CONNECTOR__ ? connectorVersion : undefined,
       source: mode === 'demo' ? '示例数据（无需连接）' : connected ? '已配置个人凭证' : '未连接',
       managedByWorkBuddy: process.env.READING_AUTH_MODE === 'workbuddy',
-      managedBySkill: skillMode,
+      managedBySkill: isSkillMode(),
     },
     sync: currentSyncStatus(mode),
     today: dayKey(new Date(), p.settings.timeZone),
@@ -52,7 +62,7 @@ export function getState(mode = 'live') {
 export async function action(path, mode = 'live', input = {}) {
   if (process.env.READING_AUTH_MODE === 'workbuddy' && ['/api/connect', '/api/disconnect'].includes(path))
     throw fail('请在 WorkBuddy 的连接器设置中管理微信读书授权。', 403);
-  if (skillMode && ['/api/connect', '/api/disconnect'].includes(path))
+  if (isSkillMode() && ['/api/connect', '/api/disconnect'].includes(path))
     throw fail('请通过受支持的授权入口管理微信读书授权。', 403);
   if (path === '/api/settings') {
     const value = settingsSchema.parse(input);
@@ -93,11 +103,12 @@ export async function action(path, mode = 'live', input = {}) {
     return { ok: true, started: true };
   }
   if (path === '/api/book') {
-    if (mode === 'demo') return { ok: true };
+    if (mode === 'demo') return { ok: true, deepLink: null };
     const { id } = z.object({ id: z.string().max(120) }).parse(input);
     if (!readProfile().snapshot?.books.some((b) => b.id === id)) throw fail('书籍不存在。', 404);
     await refreshBook(id);
-    return { ok: true };
+    const updated = readProfile().snapshot?.books.find((b) => b.id === id);
+    return { ok: true, deepLink: updated?.deepLink ?? null };
   }
   if (path === '/api/notes') {
     if (mode === 'demo') return { ok: true };
@@ -134,7 +145,7 @@ function prepareCard(mode, input) {
   const excerpts = noteExcerpts(notes);
   const draft = cardDraft(excerpts, reflection, dayKey(new Date(), p.settings.timeZone));
   // Skill 模式只给面向用户的措辞，不出现连接器工具名；连接器（workbuddy）路径保留原提示。
-  const prompt = skillMode
+  const prompt = isSkillMode()
     ? `已在本机根据所选笔记整理好读书卡片草稿（模式：${mode}；笔记：${noteIds.join('、')}）。请把草稿展示给用户确认：保留来源，区分摘录、我的理解与 AI 建议，不要编造个人经历或原文。${reflection.trim() ? '已附上用户的补充理解。' : '用户尚未提供个人理解，不要代写成用户的感悟。'}用户确认具体草稿或已明确要求保存该草稿时，调用本 Skill 保存；已有保存授权不重复询问。专家改写的内容应标注 AI 整理并使用 workbuddy 来源；不要沿用原始模板的未使用 AI 声明。`
     : `请使用读书搭子连接器，根据这些已选笔记写一份读书卡片草稿。不要编造个人经历或原文，区分摘录、我的理解和AI建议，保留来源。模式：${mode}，笔记ID：${noteIds.join('、')}。先调用 reading_prepare_card 获取这些笔记；我的补充理解：${reflection || '尚未提供，不代写为我的感悟'}。完成后展示草稿供我确认；我确认后再用 reading_save_card 保存。`;
   return {
@@ -254,7 +265,7 @@ function saveCard(mode, input) {
   // optional metadata, not new values in the legacy card kind enum.
   const historical = !['card', 'weekly', 'monthly'].includes(kind);
   const storedKind = historical ? (kind === 'last-month' ? 'monthly' : 'weekly') : kind;
-  const reviewPeriod = historical ? kind : prior?.kind === storedKind ? prior.reviewPeriod : undefined;
+  const reviewPeriod = historical ? kind : undefined;
   const card = cardSchema.parse({
     id: prior?.id || randomUUID(),
     title,
@@ -277,7 +288,14 @@ function saveCard(mode, input) {
 function importBackup(mode, input) {
   const imported = validateBackup(input, mode);
   const before = readProfile(mode);
-  writeJson(join(dataDir, `before-import-${Date.now()}.json`), before);
+  const prefix = `before-import-${mode === 'demo' ? 'demo' : accountId()}-`;
+  writeJson(join(dataDir, `${prefix}${Date.now()}.json`), before);
+  try {
+    const old = readdirSync(dataDir)
+      .filter((name) => name.startsWith(prefix) && name.endsWith('.json'))
+      .sort();
+    for (const stale of old.slice(0, -10)) rmSync(join(dataDir, stale), { force: true });
+  } catch {}
   updateProfile(mode, (p) => Object.assign(p, mergeBackup(p, imported)));
   return { ok: true, cards: imported.cards.length, reflections: imported.reflections.length };
 }

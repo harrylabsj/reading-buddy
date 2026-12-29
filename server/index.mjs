@@ -1,13 +1,13 @@
 import { coreVersion } from './versions.mjs';
-import {action,getState} from './service.mjs';
+import { action, getState } from './service.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { resolve, join, extname } from 'node:path';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { resolve, join, extname, sep } from 'node:path';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { dataDir, writeJson, readProfile, updateProfile, getKey, setKey, disconnect } from './storage.mjs';
-import { settingsSchema, cardSchema, validateBackup, mergeBackup, dayKey, periodRange, cardDraft, duration } from './domain.mjs';
-import { gatewayCall, syncAll, syncStatus, refreshBook, fetchBookNotes } from './weread.mjs';
+import { dataDir, writeJson, readProfile, getKey } from './storage.mjs';
+import { dayKey } from './domain.mjs';
+import { syncAll } from './weread.mjs';
 
 const port = Number(process.env.PORT || 3788), token = randomBytes(32).toString('hex');
 const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
@@ -54,8 +54,11 @@ const server=createServer(async(req,res)=>{
     }
     if(path.startsWith('/api/'))throw fail('没有这个接口。',404);
     if(req.method!=='GET')throw fail('不支持的请求。',405);
-    const root=resolve('dist/client');let file=resolve(root,'.'+decodeURIComponent(path));
-    if(!file.startsWith(root+'/'))file=join(root,'index.html');
+    const root=resolve('dist/client');
+    let decodedPath;
+    try{decodedPath=decodeURIComponent(path);}catch{throw fail('请求路径编码无效。',400);}
+    let file=resolve(root,'.'+decodedPath);
+    if(file!==root&&!file.startsWith(root+sep))file=join(root,'index.html');
     if(!existsSync(file)||!statSync(file).isFile())file=join(root,'index.html');
     if(!existsSync(file))throw fail('请先构建前端或使用开发预览。',503);
     res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');res.end(readFileSync(file));

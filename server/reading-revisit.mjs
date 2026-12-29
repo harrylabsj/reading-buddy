@@ -1,30 +1,32 @@
 import {randomInt} from 'node:crypto';
 import {dayKey,periodRange} from './domain.mjs';
-import {bookmarkHistory,listBookmarks} from './bookmarks.mjs';
+import {bookmarkHistory,dedupeBookmarkEntries,listBookmarks} from './bookmarks.mjs';
 
 function invalid(message){ throw Object.assign(new Error(message),{status:400}); }
 
-export function revisit(profile,key,ids,kind='question',now=new Date()){
+export function revisit(profile,key,ids=[],kind='question',now=new Date()){
   if(!key && !ids.length) invalid('请先指定一本书或选定书签记录。');
   if(!['question','random','latest'].includes(kind)) invalid('请选择 question、random 或 latest。');
   const zone=profile.settings.timeZone;
-  let rows=key?bookmarkHistory(profile.bookmarkEntries,key):profile.bookmarkEntries;
+  let rows=key?bookmarkHistory(profile.bookmarkEntries,key):dedupeBookmarkEntries(profile.bookmarkEntries);
   if(ids.length){
     const selected=new Set(ids);
-    rows=rows.filter(row=>selected.has(row.id));
+    rows=rows.filter(row=>selected.has(row.id))
+      .sort((a,b)=>(Date.parse(b.savedAt)-Date.parse(a.savedAt))||(a.id<b.id?1:a.id>b.id?-1:0));
     if(ids.length>20 || selected.size!==ids.length || rows.length!==ids.length)
       invalid('请在选定范围内选择 1 到 20 条不同记录。');
   }
   if(kind==='question'){
-    const books=listBookmarks(rows);
+    const pool=ids.length?rows:listBookmarks(rows);
     const {start}=periodRange(dayKey(now,zone),'weekly');
     const week=Math.floor(Date.parse(start)/604800000);
-    const row=books[((week%books.length)+books.length)%books.length];
+    const row=pool[((week%pool.length)+pool.length)%pool.length];
     return {kind,weekOf:start,id:row.id,title:row.title,date:dayKey(new Date(row.savedAt),zone),question:row.nextQuestion};
   }
-  const candidates=rows.filter(({source:s})=>s.kind==='manual'||s.quote);
+  const candidates=rows.filter(({source:s})=>s.kind==='manual'||Boolean(s.quote?.trim()));
   if(!candidates.length) return {kind,state:'no-excerpt'};
-  const row=kind==='random'?candidates[randomInt(candidates.length)]:listBookmarks(candidates)[0];
+  const row=kind==='random'?candidates[randomInt(candidates.length)]
+    :candidates.sort((a,b)=>(Date.parse(b.savedAt)-Date.parse(a.savedAt))||(a.id<b.id?1:a.id>b.id?-1:0))[0];
   const s=row.source;
   return {kind,id:row.id,title:row.title,date:dayKey(new Date(row.savedAt),zone),
     excerpt:s.kind==='manual'?s.excerpt:s.quote,source:s.kind,chapter:s.chapter||'',truncated:!!s.truncated};

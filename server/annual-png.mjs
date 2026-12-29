@@ -8,6 +8,7 @@ const fonts={
   linux:[['/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc','Noto Serif CJK SC'],['/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc','Noto Sans CJK SC']]
 };
 let ready;
+const fontCache=new Map();
 
 // A missing font or disabled WASM must not block a private report: the browser
 // can still display and save the original vector with its own fallback fonts.
@@ -18,9 +19,14 @@ export async function pngRenderer(){
     const wasm=typeof __READING_OFFLINE_EXPERT__!=='undefined'
       ?new URL('../assets/resvg.wasm',import.meta.url)
       :new URL(import.meta.resolve('@resvg/resvg-wasm/index_bg.wasm'));
-    await (ready??=initWasm(readFileSync(wasm)));
+    if(!ready){
+      ready=initWasm(readFileSync(wasm)).catch(err=>{ready=undefined;throw err;});
+    }
+    await ready;
     const [path,family]=face;
-    const font={fontBuffers:[readFileSync(path)],defaultFontFamily:family,serifFamily:family,sansSerifFamily:family};
+    let fontBuffer=fontCache.get(path);
+    if(!fontBuffer){fontBuffer=readFileSync(path);fontCache.set(path,fontBuffer);}
+    const font={fontBuffers:[fontBuffer],defaultFontFamily:family,serifFamily:family,sansSerifFamily:family};
     return svg=>{
       const doc=new Resvg(svg,{font});
       try{

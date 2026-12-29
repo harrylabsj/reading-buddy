@@ -44,7 +44,7 @@
 
 
 ## 共读书签（离线）
-- `bookmarks [--query 书名] [--offset n]` 只列书名、键、日期，每页最多 20 本。手工书名可含作者或版次，续谈沿用原名称。
+- `bookmarks [--query 书名] [--offset n]` 列出书名、键、最近保存时间以及 `entryCount`（同书去重记录条数）与 `recordDays`（按账户时区去重的记录日期数），每页最多 20 本。手工书名可含作者或版次，续谈沿用原名称。
 - `bookmark-resume <key> [--offset n]` 对选定书按新到旧取两次判断，各含依据、问题与待解问题。返回 null 的 nextOffset 表示已到末页。
 - `bookmark-save --input <文件>` 保存已确认的具体内容。手工书示例：
   ```json

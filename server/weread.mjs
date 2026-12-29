@@ -3,7 +3,7 @@ import {retainDays} from './review-period.mjs';
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import {getKey,readProfile,updateProfile,accountId,acquireSyncLease,retryDeadline,persistRetryDeadline,learnedSkillVersion,persistLearnedSkillVersion,recordGatewayFailure,recordSyncSuccess} from './storage.mjs';
-import {normalizePeriod,normalizeShelf,finite,safeLink,safeCover,dayKey} from './domain.mjs';
+import {normalizePeriod,normalizeShelf,finite,safeLink,safeCover,dayKey,safeSlice} from './domain.mjs';
 const gateway='https://i.weread.qq.com/api/agent/gateway';
 // A protocol hint can change the wire version, not the request/response schema.
 export const WEREAD_SKILL_VERSION='1.0.5';
@@ -60,6 +60,7 @@ async function request(apiName,params,credential,identity,session){
  checkBackoff();
  let adapted=false; // 本次调用链里是否自动切换过 skill_version；成功后要持久化。
  for(let attempt=0;attempt<3;attempt++){
+  let retryDelay=null;
   await slot();
   try{
    let sentVersion;
@@ -69,10 +70,10 @@ async function request(apiName,params,credential,identity,session){
     return fetch(gateway,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({...params,api_name:apiName,skill_version:sentVersion}),signal:AbortSignal.timeout(15000)});
    });
    if(res.status===429){
-    const raw=res.headers?.get?.('retry-after');const seconds=raw?Number(raw):NaN;const parsed=raw?Date.parse(raw):NaN;
+    const raw=res.headers?.get?.('retry-after')?.trim();const seconds=raw?Number(raw):NaN;const parsed=raw?Date.parse(raw):NaN;
     const waitMs=Number.isFinite(seconds)&&seconds>=0?seconds*1000:Number.isFinite(parsed)?parsed-Date.now():NaN;
-    // 服务器给出短暂限流窗口（≤5s）且还有重试机会时，就地退避重试；否则保留原有跨进程退回语义。
-    if(Number.isFinite(waitMs)&&waitMs<=5000&&attempt<2){await sleep(Math.max(1000,waitMs)+Math.random()*500);continue;}
+    // 服务器给出短暂限流窗口（≤5s）且还有重试机会时，释放并发槽位后退避重试；否则保留跨进程退回语义。
+    if(Number.isFinite(waitMs)&&waitMs<=5000&&attempt<2){retryDelay=Math.max(1000,waitMs)+Math.random()*500;continue;}
     const deadline=Date.now()+Math.max(1000,Math.min(Number.isFinite(waitMs)?waitMs:60000,3600000));persistRetryDeadline(deadline,identity);
     recordGatewayFailure('rate_limited',identity);
     throw Object.assign(new ReaderError('微信读书请求较多，请在 retryAt 之后重试；本机历史数据仍可使用。',429),{retryAt:new Date(deadline).toISOString()});
@@ -81,7 +82,7 @@ async function request(apiName,params,credential,identity,session){
     ?'微信读书授权失效，请在 WorkBuddy 连接器设置中重新连接。'
     :'微信读书授权失效，请重新配置授权。',401);}
    if(!res.ok){
-    if(res.status>=500&&attempt<2){await sleep(400*2**attempt+Math.random()*250);continue;}
+    if(res.status>=500&&attempt<2){retryDelay=400*2**attempt+Math.random()*250;continue;}
     recordGatewayFailure('server',identity);throw new ReaderError(`微信读书服务暂不可用（${res.status}），已保留历史记录。`,502);
    }
    const d=await res.json();
@@ -103,15 +104,16 @@ async function request(apiName,params,credential,identity,session){
     throw Object.assign(new ReaderError(`微信读书网关协议不兼容，已暂停操作（内置 ${WEREAD_SKILL_VERSION}，本次请求 ${sentVersion}，${reason}）。${retry}。${protocolHint(process.env.READING_AUTH_MODE)}`,409),{upgradeInfo});
    }
    if(d.errcode){recordGatewayFailure('api',identity);throw new ReaderError(`微信读书未能完成请求（错误码 ${Number(d.errcode)||'未知'}）。`,502);}
-   if(sentVersion!==WEREAD_SKILL_VERSION && sentVersion===session.version && learnedSkillVersion(identity)!==sentVersion)
+   if(sentVersion!==WEREAD_SKILL_VERSION && learnedSkillVersion(identity)!==sentVersion)
      persistLearnedSkillVersion(sentVersion,identity);
    return d;
   }catch(e){
    if(e instanceof ReaderError)throw e;
    if(attempt>=2){recordGatewayFailure('network',identity);throw new ReaderError('暂时无法连接微信读书，已保留上次成功数据。',502);}
-   await sleep(400*2**attempt+Math.random()*250);
+   retryDelay=400*2**attempt+Math.random()*250;
   }
   finally{release();}
+  if(retryDelay!==null)await sleep(retryDelay);
  }
  recordGatewayFailure('network',identity);
  throw new ReaderError('暂时无法连接微信读书，已保留上次成功数据。',502);
@@ -138,17 +140,18 @@ export async function fetchBookNotes(bookId,{force=true,restart=false,leaseHeld=
    cursor=next.synckey;
   }
   if(more&&!reason)reason='page-limit';
-  const chapters=new Map((highlights.chapters||[]).map(c=>[String(c.chapterUid),c.title]));
-  const highlightsRows=(highlights.updated||[]).filter(n=>n.markText).map(n=>({id:'h-'+n.bookmarkId,bookId,title:book.title,chapter:chapters.get(String(n.chapterUid))||'',quote:String(n.markText),thought:'',date:noteDate(n.createTime,p.settings.timeZone),...(Number.isInteger(n.chapterUid)?{chapterUid:n.chapterUid}:{}),...(typeof n.range==='string'?{range:n.range.slice(0,80)}:{}),type:'highlight',deepLink:safeLink(n.deepLink)}));
-  const thoughts=[];for(const row of all){const n=row.review||row;if(!n.content)continue;thoughts.push({id:'t-'+n.reviewId,bookId,title:book.title,chapter:n.chapterName||chapters.get(String(n.chapterUid))||'',quote:String(n.abstract||''),thought:String(n.content),date:noteDate(n.createTime,p.settings.timeZone),...(Number.isInteger(n.chapterUid)?{chapterUid:n.chapterUid}:{}),...(typeof n.range==='string'?{range:n.range.slice(0,80)}:{}),type:'thought',deepLink:safeLink(n.deepLink)});}
+  const chapters=new Map((highlights.chapters||[]).filter(c=>c&&typeof c==='object').map(c=>[String(c.chapterUid),safeSlice(c.title||'',1000)]));
+  const highlightsRows=(highlights.updated||[]).filter(n=>n&&typeof n==='object'&&n.bookmarkId!=null&&n.markText).map(n=>({id:safeSlice('h-'+n.bookmarkId,200),bookId,title:safeSlice(book.title,1000),chapter:chapters.get(String(n.chapterUid))||'',quote:safeSlice(n.markText,50000),thought:'',date:noteDate(n.createTime,p.settings.timeZone),...(Number.isInteger(n.chapterUid)&&n.chapterUid>=0?{chapterUid:n.chapterUid}:{}),...(typeof n.range==='string'?{range:safeSlice(n.range,80)}:{}),type:'highlight',deepLink:safeLink(n.deepLink)}));
+  const thoughts=[];for(const row of all){const n=row&&typeof row==='object'?(row.review||row):null;if(!n||typeof n!=='object'||n.reviewId==null||!n.content)continue;thoughts.push({id:safeSlice('t-'+n.reviewId,200),bookId,title:safeSlice(book.title,1000),chapter:safeSlice(n.chapterName||chapters.get(String(n.chapterUid))||'',1000),quote:safeSlice(n.abstract||'',50000),thought:safeSlice(n.content,50000),date:noteDate(n.createTime,p.settings.timeZone),...(Number.isInteger(n.chapterUid)&&n.chapterUid>=0?{chapterUid:n.chapterUid}:{}),...(typeof n.range==='string'?{range:safeSlice(n.range,80)}:{}),type:'thought',deepLink:safeLink(n.deepLink)});}
   const receivedIds=[...new Set([...(resume?previous.reviewIds:[]),...thoughts.map(n=>n.id)])];
+  const receivedSet=new Set(receivedIds);
   if(identity!==accountId())throw new ReaderError('连接已更改，请重新同步。',409);
   const now=new Date().toISOString();
   updateProfile('live',q=>{
    const current=q.snapshot?.books.find(b=>b.id===bookId);if(!current)throw new ReaderError('书架已更新，请重新选择书籍。',409);
    const prior=q.snapshot.notes.filter(n=>n.bookId===bookId);
    // Partial pages merge into the old cache. Only a completed pass reconciles removed rows.
-   const retained=more?prior:resume?prior.filter(n=>n.type==='thought'&&receivedIds.includes(n.id)):[];
+   const retained=more?prior:resume?prior.filter(n=>n.type==='thought'&&receivedSet.has(n.id)):[];
    const merged=new Map([...retained,...highlightsRows,...thoughts].map(n=>[n.id,n]));
    q.snapshot.notes=[...q.snapshot.notes.filter(n=>n.bookId!==bookId),...merged.values()].sort((a,b)=>b.date.localeCompare(a.date));
    current.notesFetchedAt=now;
