@@ -88,3 +88,12 @@ test('deduplicated bookmark archives work across portrait, annual, journey, revi
   const period = normalizePeriod({ totalReadTime: 60, readTimes: { '2026-12-2a': 60, '2026-12-29': 60 } }, 'weekly', 'Asia/Shanghai', new Date('2026-12-29T12:00:00+08:00'));
   assert.deepEqual(Object.keys(period.days), ['2026-12-29']);
 });
+
+test('dayKey switches profiles across New Year and recovers after invalid zones', () => {
+  const instant = new Date('2026-12-31T16:00:00Z');
+  assert.equal(dayKey(instant), '2027-01-01');
+  assert.equal(dayKey(instant, 'America/Los_Angeles'), '2026-12-31');
+  assert.throws(() => dayKey(instant, 'Invalid/Zone'), RangeError);
+  assert.equal(dayKey(instant, 'America/Los_Angeles'), '2026-12-31');
+  assert.equal(dayKey(instant), '2027-01-01');
+});
