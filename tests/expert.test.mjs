@@ -14,9 +14,12 @@ import {annual,annualHtml} from '../server/reading-assets.mjs';
 const root=resolve('.');
 const out=join(root,'dist','expert','reading-buddy-expert');
 
+test.before(()=>{
+  const packed=spawnSync(process.execPath,['scripts/package-expert.mjs'],{cwd:root,encoding:'utf8'});
+  assert.equal(packed.status,0,packed.stderr);
+});
+
 test('build produces a standalone reading buddy expert with its local Skill',()=>{
-  const built=spawnSync(process.execPath,['scripts/build-expert.mjs'],{cwd:root,encoding:'utf8'});
-  assert.equal(built.status,0,built.stderr);
   for(const file of [
     '.codebuddy-plugin/plugin.json',
     'agents/reading-buddy-expert.md',
@@ -66,8 +69,6 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
 });
 
 test('expert candidate archive is complete and does not contain a credential fixture',()=>{
-  const packed=spawnSync(process.execPath,['scripts/package-expert.mjs'],{cwd:root,encoding:'utf8'});
-  assert.equal(packed.status,0,packed.stderr);
   const zip=join(root,'dist','expert',`reading-buddy-expert-${expertVersion}.zip`);
   assert.ok(existsSync(zip));
   const listed=spawnSync('unzip',['-Z1',zip],{encoding:'utf8'});
@@ -162,8 +163,10 @@ test('marketplace expert ignores legacy authorization and supports explicit offl
 });
 
 test('packaged WorkBuddy connector uses the declared credential for scoped sync and keeps it out of results',async()=>{
-  const packed=spawnSync(process.execPath,['scripts/package-connector.mjs'],{cwd:root,encoding:'utf8'});
-  assert.equal(packed.status,0,packed.stderr);
+  if (!process.env.READING_SUITE_CONNECTOR || join(process.env.READING_SUITE_CONNECTOR, 'data') !== process.env.READING_DATA_DIR) {
+    const packed=spawnSync(process.execPath,['scripts/package-connector.mjs'],{cwd:root,encoding:'utf8'});
+    assert.equal(packed.status,0,packed.stderr);
+  }
   const packageDir=join(root,'dist/connector/reading-buddy-connector');
   const meta=JSON.parse(readFileSync(join(packageDir,'connector-meta.json'),'utf8'));
   const manifest=JSON.parse(readFileSync(join(packageDir,'mcp.json'),'utf8')).mcpServers[meta.source];

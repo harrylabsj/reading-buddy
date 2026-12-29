@@ -20,7 +20,10 @@ function run(command, args, cwd = root) {
 }
 
 try {
-  // Some suites rebuild the same package directories. Never run them concurrently.
+  // Packaging also builds MCP. Share this fresh build only with this run's children.
+  run(process.execPath, ['scripts/package-connector.mjs']);
+  env.READING_SUITE_CONNECTOR = sandbox;
+
   const suites = readdirSync(join(root, 'tests'))
     .filter((file) => file.endsWith('.test.mjs'))
     .sort()
