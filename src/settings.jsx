@@ -1,4 +1,5 @@
 import { embedded, exportBackup } from './transport.js';
+import { coreVersion } from '../server/versions.mjs';
 import React, { useRef, useState } from 'react';
 import {
   PlugsConnected,
@@ -48,15 +49,22 @@ export function Settings({ a, onClose }) {
           微信读书连接
         </h3>
         <p className="muted">
-          {data.connection.connected
-            ? '已配置个人凭证。阅读数据保存在这台电脑上。'
-            : '连接后即可同步自己的电子书、阅读时长和笔记。'}
+          {mode === 'demo'
+            ? '示例模式使用虚构数据。'
+            : data.connection.connected
+              ? '已配置个人凭证。阅读数据保存在当前运行环境中。'
+              : '连接后即可同步自己的电子书、阅读时长和笔记。'}
+        </p>
+        <p className="small muted">
+          当前看板核心 {coreVersion}。
+          {data.connection.connectorVersion && `连接器 ${data.connection.connectorVersion}。`}
+          仅表示本次运行版本，不代表市场最新版。
         </p>
         {embedded ? (
           <div className="local-auth-info">
             <p>微信读书授权由 WorkBuddy 的本地连接器管理。请在连接器设置中填写个人 API Key，然后重新连接。</p>
             <p>
-              授权不会经过这个页面或模型对话。书架、卡片和回顾保存在本机；调用云端模型时，选中的笔记可能用于模型处理。
+              授权不会经过这个页面或模型对话。书架、卡片和回顾保存在当前运行环境中；调用云端模型时，选中的笔记可能用于模型处理。
             </p>
           </div>
         ) : (

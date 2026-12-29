@@ -1,3 +1,4 @@
+import { connectorVersion } from './versions.mjs';
 import {
   reviewPeriods,
   reviewLabels,
@@ -20,21 +21,31 @@ import {
   cardDraft,
   duration,
 } from './domain.mjs';
-import { gatewayCall, syncAll, syncStatus, refreshBook, fetchBookNotes } from './weread.mjs';
+import {
+  gatewayCall,
+  syncAll,
+  syncStatus,
+  currentSyncStatus,
+  refreshBook,
+  fetchBookNotes,
+} from './weread.mjs';
 import { noteCatalog, noteExcerpts } from './selection.mjs';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const skillMode = ['skill', 'offline-skill'].includes(process.env.READING_AUTH_MODE);
 export function getState(mode = 'live') {
   const p = readProfile(mode);
+  const connected = mode === 'live' && !!getKey();
   return {
     ...p,
     connection: {
-      connected: !!getKey(),
-      source: getKey() ? '已配置个人凭证' : '未连接',
+      connected,
+      connectorVersion:
+        typeof __READING_CONNECTOR__ !== 'undefined' && __READING_CONNECTOR__ ? connectorVersion : undefined,
+      source: mode === 'demo' ? '示例数据（无需连接）' : connected ? '已配置个人凭证' : '未连接',
       managedByWorkBuddy: process.env.READING_AUTH_MODE === 'workbuddy',
       managedBySkill: skillMode,
     },
-    sync: { ...syncStatus },
+    sync: currentSyncStatus(mode),
     today: dayKey(new Date(), p.settings.timeZone),
   };
 }

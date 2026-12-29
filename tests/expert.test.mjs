@@ -1,4 +1,4 @@
-import {expertVersion,connectorVersion} from '../server/versions.mjs';
+import {expertVersion,connectorVersion,coreVersion} from '../server/versions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
@@ -56,6 +56,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   const skill=readFileSync(join(out,'skills/reading-buddy/SKILL.md'),'utf8');
   assert.ok(skill.includes('version: '+manifest.version));
   assert.equal(manifest.dependencies,undefined);
+  assert.equal(existsSync(join(out,'.mcp.json')),false);
   assert.doesNotMatch(agent,/reading_buddy_task|连接器/);
   for(const file of ['agents/reading-buddy-expert.md','skills/reading-buddy/SKILL.md',
     'skills/reading-buddy/references/security.md','skills/reading-buddy/references/commands.md']){
@@ -127,7 +128,14 @@ test('marketplace expert ignores legacy authorization and supports explicit offl
   const run=(...args)=>spawnSync(process.execPath,[bin,...args],{env,encoding:'utf8'});
   const doctor=run('doctor');
   assert.equal(doctor.status,0,doctor.stderr);
-  assert.equal(JSON.parse(doctor.stdout).configured,false);
+  const diagnostic=JSON.parse(doctor.stdout);
+  assert.equal(diagnostic.configured,false);
+  assert.equal(diagnostic.channel,'expert');
+  assert.deepEqual(diagnostic.versions,{expert:expertVersion,builtInSkill:expertVersion,core:coreVersion});
+  assert.equal(diagnostic.onlineSupported,false);
+  assert.equal(diagnostic.gateway,null);
+  assert.equal(diagnostic.marketplaceVersion,null);
+  assert.match(diagnostic.updateHint,/云电脑/);
   const sync=run('sync');
   assert.equal(sync.status,3,sync.stderr);
   assert.match(sync.stderr,/已有阅读材料/);
@@ -162,6 +170,23 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
   assert.equal(manifest.env[field.key],'${'+field.key+'}');
 
   const dir=mkdtempSync(join(tmpdir(),'reading-connector-review-'));
+  const disconnected=new Client({name:'disconnected',version:'1.0.0'});
+  const noAuthDir=join(dir,'disconnected');
+  mkdirSync(noAuthDir);
+  // An unreadable offline profile must not prevent a component-only self-check.
+  writeFileSync(join(noAuthDir,'profile-unconnected.json'),'not a profile');
+  try {
+    await disconnected.connect(new StdioClientTransport({command:process.execPath,args:manifest.args,cwd:packageDir,
+      env:{...process.env,[field.key]:'',READING_DATA_DIR:noAuthDir,READING_CONFIG_DIR:dir}}));
+    const call=async command=>(await disconnected.callTool({name:'reading_buddy_task',arguments:{command}})).structuredContent;
+    const check=await call('doctor');
+    assert.equal(check.state,'needs-auth');
+    assert.equal(check.versions.connector,connectorVersion);
+    assert.equal(check.configured,false);
+    assert.equal(check.onlineSupported,true);
+    assert.doesNotMatch(JSON.stringify(check),/bookmarkCount|historyAvailable|syncedAt|unconnected|profile-/);
+    for(const cmd of ['sync','status','history','bookmarks'])assert.equal((await call(cmd)).error.code,3);
+  } finally { await disconnected.close(); }
   const secret='wrk-ConnectorReviewFixture012345';
   const fixture=join(dir,'gateway.mjs');
   writeFileSync(fixture,`
@@ -170,6 +195,7 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
       assert.equal(url,'https://i.weread.qq.com/api/agent/gateway');
       assert.equal(headers.Authorization,'Bearer '+process.env.WEREAD_API_KEY);
       const {api_name}=JSON.parse(body);
+      if(api_name==='/store/search')return Response.json({upgrade_info:{}});
       const fixtures={
         '/readdata/detail':{readLongest:[],readTimes:{},totalReadTime:1200,readDays:1},
         '/shelf/sync':{books:[{bookId:'b1',title:'模拟同步书',author:'作者',finishReading:0}]},
@@ -193,8 +219,13 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
       return response.structuredContent;
     };
     assert.equal((await client.listTools()).tools.length,9);
+    const ui=await client.callTool({name:'reading_ui_state',arguments:{mode:'demo'}});
+    assert.equal(ui._meta.readingData.connection.connectorVersion,connectorVersion);
+    assert.equal(ui._meta.readingData.connection.connected,false);
     const doctor=await call({command:'doctor'});
     assert.equal(doctor.configured,true);
+    assert.deepEqual(doctor.versions,{core:coreVersion,connector:connectorVersion});
+    assert.equal(doctor.channel,'connector');
     assert.equal(doctor.version,`${connectorVersion}-connector`);
     assert.equal((await call({command:'sync',options:{scope:'basic'}})).ok,true);
     const range={start:'2024-02-28',end:'2024-02-29'};
@@ -210,6 +241,9 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
     assert.equal(saved.ok,true);
     assert.equal((await call({command:'bookmark-resume',positionals:[saved.key]})).entries[0].judgment,'我的看法');
     assert.equal((await call({command:'draft',options:{'reflection-file':fixture}})).error.code,2);
+    const rejected=await call({command:'find-book',positionals:['模拟同步书']});
+    assert.match(rejected.error.message,/WorkBuddy 连接器/);
+    assert.doesNotMatch(rejected.error.message,/专家发布方|独立 Skill/);
     assert.equal(existsSync(join(dir,'credentials.json')),false);
   } finally {
     await client.close();
@@ -641,4 +675,25 @@ test('packaged expert emits complete JSON for a large saved card',t=>{
   const body='读'.repeat(90000);
   const result=run(['save-card'],{title:'长卡片',body});
   assert.equal(result.card.body,body);
+});
+
+test('isolated auth probe only checks a synthetic marker and cannot run reading tools',async()=>{
+  const built=spawnSync(process.execPath,['scripts/build-auth-probe.mjs'],{cwd:root,encoding:'utf8'});
+  assert.equal(built.status,0,built.stderr);
+  const dir=resolve(root,built.stdout.trim());
+  const plugin=JSON.parse(readFileSync(join(dir,'.codebuddy-plugin/plugin.json'),'utf8'));
+  assert.notEqual(plugin.name,'reading-buddy-expert');
+  const server=JSON.parse(readFileSync(join(dir,plugin.dependencies.mcpServers),'utf8')).mcpServers[plugin.name];
+  assert.equal(server['x-workbuddy'].auth.type,'token');
+  assert.deepEqual(server.env,{READING_PROBE_INPUT:'${READING_PROBE_INPUT}'});
+  for(const value of ['','${READING_PROBE_INPUT}','wrong-input','RB-PROBE-ONLY']){
+    const client=new Client({name:'probe-test',version:'1.0.0'});
+    try {
+      await client.connect(new StdioClientTransport({command:process.execPath,args:server.args,cwd:dir,
+        env:{READING_PROBE_INPUT:value,WEREAD_API_KEY:'RB-PROBE-ONLY'}}));
+      assert.deepEqual((await client.listTools()).tools.map(t=>t.name),['reading_auth_probe']);
+      const response=await client.callTool({name:'reading_auth_probe',arguments:{}});
+      assert.deepEqual(JSON.parse(response.content[0].text),{matched:value==='RB-PROBE-ONLY'});
+    } finally { await client.close(); }
+  }
 });

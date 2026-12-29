@@ -4,7 +4,7 @@
 
 | 命令 | 说明 |
 | --- | --- |
-| `doctor` | 检查本机环境、已有快照和历史目录 |
+| `doctor` | 离线查看当前任务的 versions.expert、versions.builtInSkill、onlineSupported、syncedAt 与有无历史空间；不是市场查询 |
 | `books --query <书名>` / `book <bookId>` | 查已有书架和单本详情 |
 | `notes <bookId> --list` / `notes <bookId> --note-ids <id,id>` | 查目录，或查选定笔记的有限摘要 |
 | `draft --notes <id,id>` / `save-card --input <JSON 文件>` | 准备草稿，确认后传入 title、body、kind、noteIds 和 origin 保存 |

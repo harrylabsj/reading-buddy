@@ -9,7 +9,9 @@ const out=join(root,'dist','expert','reading-buddy-expert');
 if(!existsSync(source))throw Error('找不到读书搭子专家源码。');
 rmSync(out,{recursive:true,force:true});
 mkdirSync(out,{recursive:true});
-cpSync(source,out,{recursive:true,filter:path=>path!==join(source,'skills')});
+// Only ship known resources: local WorkBuddy experts may be uploaded for cloud tasks.
+for(const file of ['.codebuddy-plugin/plugin.json','avatars/reading-buddy.png','agents/reading-buddy-expert.md','README.md','SUBMISSION.md'])
+  cpSync(join(source,file),join(out,file));
 const skill=spawnSync(process.execPath,['scripts/build-skill.mjs','--workbuddy-expert'],{stdio:'inherit'});
 if(skill.status!==0)throw skill.error||Error('无法构建专家的本地 Skill。');
 
@@ -26,6 +28,8 @@ for(const file of required){
   if(lstatSync(path).isSymbolicLink())throw Error(`专家包不允许符号链接：${file}`);
 }
 
+const manifest=JSON.parse(readFileSync(join(out,'.codebuddy-plugin/plugin.json'),'utf8'));
+if(manifest.dependencies||existsSync(join(source,'.mcp.json')))throw Error('离线专家不得隐式启用 MCP 或依赖授权。');
 const avatar=statSync(join(out,'avatars','reading-buddy.png'));
 if(avatar.size>500*1024)throw Error('专家头像超过 500KB。');
 const files=[];

@@ -1,3 +1,4 @@
+import {protocolVersion,newerProtocol} from './versions.mjs';
 import {mkdirSync,readFileSync,writeFileSync,renameSync,existsSync,chmodSync,openSync,closeSync,unlinkSync,statSync,readdirSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {homedir} from 'node:os';
@@ -69,25 +70,57 @@ export function persistRetryDeadline(deadline,identity=accountId()){const path=r
 // 微信读书网关要求的技能版本：内置基线之外，本机可在收到 upgrade_info 后学习并记住可用版本。
 // 只有当新版本真实调用成功时才保存；更换 Key 后按账户隔离，互不影响。
 const skillVersionPath=identity=>join(dataDir,`skill-version-${identity}.json`);
-const versionPattern=/^\d+\.\d+\.\d+$/;
-export function learnedSkillVersion(identity=accountId()){try{const raw=JSON.parse(readFileSync(skillVersionPath(identity),'utf8'));return typeof raw.version==='string'&&versionPattern.test(raw.version)?raw.version:'';}catch{return '';}}
-export function persistLearnedSkillVersion(version,identity=accountId()){if(!versionPattern.test(version))return;locked(skillVersionPath(identity),()=>writeJson(skillVersionPath(identity),{version,learnedAt:new Date().toISOString()}));}
+export function learnedSkillVersion(identity=accountId()){
+ try{return protocolVersion(JSON.parse(readFileSync(skillVersionPath(identity),'utf8')).version)||'';}catch{return '';}
+}
+export function persistLearnedSkillVersion(version,identity=accountId()){
+ if(!protocolVersion(version))return;
+ const path=skillVersionPath(identity);
+ locked(path,()=>{
+  const previous=learnedSkillVersion(identity);
+  if(newerProtocol(previous,version)!==previous)writeJson(path,{version,learnedAt:new Date().toISOString()});
+ });
+}
 export function clearLearnedSkillVersion(identity=accountId()){try{unlinkSync(skillVersionPath(identity));}catch(e){if(e.code!=='ENOENT')throw e;}}
-// 网关失败原因的本机诊断日志（不含任何请求内容，只有分类与时间），供 doctor 输出最近失败分布。
+// Only keep bounded diagnostic fields, never upstream messages, URLs or request contents.
 const gatewayLogPath=identity=>join(dataDir,`gateway-log-${identity}.json`);
 const GATEWAY_LOG_LIMIT=100;
-export function recordGatewayFailure(category,identity=accountId()){
- const allowed=['rate_limited','auth','upgrade','server','network','api'];
- if(!allowed.includes(category))return;
- try{locked(gatewayLogPath(identity),()=>{let rows=[];try{rows=JSON.parse(readFileSync(gatewayLogPath(identity),'utf8'));if(!Array.isArray(rows))rows=[];}catch{}
-  rows.push({ts:new Date().toISOString(),category});
-  writeJson(gatewayLogPath(identity),rows.slice(-GATEWAY_LOG_LIMIT));});}catch{}
+const gatewayCategories=['rate_limited','auth','upgrade','server','network','api'];
+function gatewayRows(identity){
+ try{
+  const rows=JSON.parse(readFileSync(gatewayLogPath(identity),'utf8'));
+  return rows.slice(-GATEWAY_LOG_LIMIT).flatMap(row=>{
+   if(!row||(!gatewayCategories.includes(row.category)&&row.category!=='sync_ok')||
+      typeof row.ts!=='string'||!Number.isFinite(Date.parse(row.ts)))return [];
+   const safe={category:row.category,ts:new Date(row.ts).toISOString()};
+   if(row.category==='upgrade')Object.assign(safe,upgradeFields(row));
+   return [safe];
+  });
+ }catch{return [];}
+}
+function upgradeFields(info){
+ return {appliedVersion:protocolVersion(info?.appliedVersion),latestVersion:protocolVersion(info?.latestVersion)};
+}
+function appendGatewayRow(identity,row){
+ const path=gatewayLogPath(identity);
+ try{locked(path,()=>{
+  const rows=gatewayRows(identity);
+  if(row.category==='sync_ok'&&(!rows.length||rows.at(-1).category==='sync_ok'))return;
+  rows.push({...row,ts:new Date().toISOString()});
+  writeJson(path,rows.slice(-GATEWAY_LOG_LIMIT));
+ });}catch{} // Best effort: local diagnostics must not fail a sync.
+}
+export function recordGatewayFailure(category,identity=accountId(),info){
+ if(gatewayCategories.includes(category))appendGatewayRow(identity,{category,...(category==='upgrade'?upgradeFields(info):{})});
+}
+export function recordSyncSuccess(identity){
+ if(existsSync(gatewayLogPath(identity)))appendGatewayRow(identity,{category:'sync_ok'});
 }
 export function gatewayFailureStats(identity=accountId()){
- let rows=[];try{rows=JSON.parse(readFileSync(gatewayLogPath(identity),'utf8'));if(!Array.isArray(rows))rows=[];}catch{}
+ const events=gatewayRows(identity),rows=events.filter(row=>row.category!=='sync_ok');
  const categories={};
  for(const row of rows){const c=categories[row.category]||(categories[row.category]={count:0,lastAt:null});c.count++;if(!c.lastAt||row.ts>c.lastAt)c.lastAt=row.ts;}
- return {total:rows.length,categories,recent:rows.slice(-5)};
+ return {total:rows.length,categories,recent:rows.slice(-5),lastFailure:events.at(-1)?.category==='sync_ok'?null:rows.at(-1)??null};
 }
 export function profileHistory(){return readdirSync(dataDir).filter(name=>/^profile-([a-f0-9]{20}|unconnected)\.json$/.test(name)).map(name=>{
  const identity=name.slice(8,-5);try{const p=profileSchema.parse(JSON.parse(readFileSync(join(dataDir,name),'utf8')));return {account:identity,current:identity===accountId(),cards:p.cards.length,bookmarks:listBookmarks(p.bookmarkEntries).length,reflections:p.reflections.length,syncedAt:p.snapshot?.syncedAt||null};}catch{return {account:identity,current:identity===accountId(),unreadable:true};}

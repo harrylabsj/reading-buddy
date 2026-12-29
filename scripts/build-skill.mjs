@@ -15,7 +15,7 @@ const result=await build({entryPoints:['server/cli.mjs'],bundle:true,minify:true
 const code=result.outputFiles[0].text.replace(/^(#![^\n]*\n)+/,'');
 writeFileSync(join(out,'scripts','reading-buddy.mjs'),'#!/usr/bin/env node\n'+code,{mode:0o755});
 copyFileSync(join(src,'SKILL.md'),join(out,'SKILL.md'));
-for(const name of readdirSync(join(src,'references')))copyFileSync(join(src,'references',name),join(out,'references',name));
+for(const name of ['commands.md','readers.md','security.md',offline?'examples.md':'book-review.md'])copyFileSync(join(src,'references',name),join(out,'references',name));
 if(offline)copyFileSync(join(root,'skills/reading-buddy/references/book-review.md'),join(out,'references/book-review.md'));
 // 报告需要复用已生成的图片素材（内嵌进 HTML）；随包分发，脚本按自身位置查找，不依赖仓库路径。
 for(const name of ['reading-light.jpg','demo-book.jpg'])copyFileSync(join(root,'public','assets',name),join(out,'assets',name));
@@ -32,5 +32,5 @@ const banned=[/node_modules/,/connector-meta/,/token-schema/,/mcp\.json/,/runtim
 const files=[];
 (function walk(dir){for(const name of readdirSync(dir)){const p=join(dir,name);if(statSync(p).isDirectory())walk(p);else files.push(p);}})(out);
 const textFiles=files.filter(p=>/\.(mjs|md|json|html)$/.test(p));
-for(const file of textFiles){const text=readFileSync(file,'utf8');for(const pattern of banned)if(pattern.test(text))throw new Error(`Skill 包包含不允许的内容（${pattern}）：${relative(root,file)}`);}
+for(const file of textFiles){const text=readFileSync(file,'utf8');if(/wrk-[A-Za-z0-9_-]{8,}/.test(text))throw Error('Skill 包疑似包含凭证。');for(const pattern of banned)if(pattern.test(text))throw new Error(`Skill 包包含不允许的内容（${pattern}）：${relative(root,file)}`);}
 console.log(`已生成本地 Skill 包：${relative(root,out)}/（${files.length} 个文件）。`);

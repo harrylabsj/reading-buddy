@@ -4,7 +4,7 @@
 
 ## 状态、工作台和按需同步
 
-- `doctor`：离线检查 Node.js、授权配置、快照、历史空间是否存在以及限流期限。`authorizationVerified:false` 表示配置检查未验证联网授权。
+- `doctor`：离线查看当前 `channel`、`versions`、`onlineSupported`、快照日期、历史空间和限流期限。`gateway.baseline` 是协议基线，`active` 是当前首选协议，`lastFailure` 在后续无失败同步后清空；`recentGatewayFailures` 保留历史。`authorizationVerified:false` 表示配置检查未验证联网授权。
 - `status`：离线快照概要、统计、偏好与卡片数量。
 - `workspace [输出.html] [--sync] [--force] [--open]`：默认从缓存生成账户独立的工作台；`--sync` 表示用户要求联网更新基础数据，近期有效缓存会复用，`--force` 立即重新同步。`--open` 使用系统默认应用打开文件，失败时仍返回已生成路径；无个人数据时提示配置或同步，`--mode demo` 可独立体验。
 - `report <输出.html> [--open]`：兼容已有报告生成命令，无联网同步。

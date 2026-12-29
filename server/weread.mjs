@@ -1,23 +1,29 @@
+import {protocolHint,protocolVersion,newerProtocol} from './versions.mjs';
 import {retainDays} from './review-period.mjs';
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
-import {getKey,readProfile,updateProfile,accountId,acquireSyncLease,retryDeadline,persistRetryDeadline,learnedSkillVersion,persistLearnedSkillVersion,recordGatewayFailure} from './storage.mjs';
+import {getKey,readProfile,updateProfile,accountId,acquireSyncLease,retryDeadline,persistRetryDeadline,learnedSkillVersion,persistLearnedSkillVersion,recordGatewayFailure,recordSyncSuccess} from './storage.mjs';
 import {normalizePeriod,normalizeShelf,finite,safeLink,safeCover,dayKey} from './domain.mjs';
 const gateway='https://i.weread.qq.com/api/agent/gateway';
-// 与经核实的微信读书官方 weread-skills 版本对应；这是打包时的基线。
-// 运行中若网关返回 upgrade_info，会自动采用其 latest_version 并重试，成功后按账户持久化（见 persistLearnedSkillVersion），
-// 因此上游要求新版本时无需等待专家包重新发布。
+// A protocol hint can change the wire version, not the request/response schema.
 export const WEREAD_SKILL_VERSION='1.0.5';
 const officialSkillUrl='https://cdn.weread.qq.com/skills/weread-skills.zip';
-let skillVersion=learnedSkillVersion()||WEREAD_SKILL_VERSION;
-export const activeSkillVersion=()=>skillVersion;
+// Share tentative upgrades only across overlapping calls for the same account.
+// After the last call finishes, only a successfully used version survives.
+const negotiations=new Map();
+export const activeSkillVersion=(identity=accountId())=>newerProtocol(WEREAD_SKILL_VERSION,learnedSkillVersion(identity));
 let active=0,queue=[],syncJob=null;
 const CACHE_AGE=15*60*1000;
 // 请求节奏（最小间隔）：把突发请求摊平，降低触发 429 的概率；测试可用 READING_GATEWAY_PACE_MS=0 关闭。
 const PACE_MS=Math.max(0,Number.isFinite(Number(process.env.READING_GATEWAY_PACE_MS))?Number(process.env.READING_GATEWAY_PACE_MS):350);
 let startGate=Promise.resolve(),nextStart=0;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-export const syncStatus={running:false,stage:'',error:null,errorStatus:null,startedAt:null,skipped:false};
+const idleStatus={running:false,stage:'',error:null,errorStatus:null,startedAt:null,skipped:false};
+export const syncStatus={...idleStatus};
+let syncOwner;
+export function currentSyncStatus(mode){
+ return {...(mode==='live'&&syncOwner===accountId()?syncStatus:idleStatus)};
+}
 export class ReaderError extends Error {constructor(message,status=400){super(message);this.status=status;}}
 async function slot(){
  if(active>=3)await new Promise(resolve=>queue.push(resolve));else active++;
@@ -40,10 +46,16 @@ async function startRequest(send){
 }
 function release(){const next=queue.shift();if(next)next();else active--;}
 function fresh(stamp,maxAge=CACHE_AGE){const age=Date.now()-Date.parse(stamp||'');return Number.isFinite(age)&&age>=0&&age<maxAge;}
-function categoryOf(status){return status===429?'rate_limited':status===401||status===403?'auth':status===409?'upgrade':status>=500?'server':'api';}
 export async function gatewayCall(apiName,params={},credential=getKey()){
  if(!credential)throw new ReaderError('请先配置微信读书授权。',401);
  const identity=createHash('sha256').update(credential).digest('hex').slice(0,20);
+ const session=negotiations.get(identity)??{version:activeSkillVersion(identity),calls:0};
+ negotiations.set(identity,session);
+ session.calls++;
+ try{return await request(apiName,params,credential,identity,session);}
+ finally{if(--session.calls===0)negotiations.delete(identity);}
+}
+async function request(apiName,params,credential,identity,session){
  const checkBackoff=()=>{const deadline=retryDeadline(identity);if(Date.now()<deadline)throw Object.assign(new ReaderError('微信读书请求较多，请在 retryAt 之后重试；本机历史数据仍可使用。',429),{retryAt:new Date(deadline).toISOString()});};
  checkBackoff();
  let adapted=false; // 本次调用链里是否自动切换过 skill_version；成功后要持久化。
@@ -53,7 +65,7 @@ export async function gatewayCall(apiName,params={},credential=getKey()){
    let sentVersion;
    const res=await startRequest(()=>{
     checkBackoff();
-    sentVersion=skillVersion; // Capture after pacing, immediately before sending.
+    sentVersion=session.version; // Capture after pacing, immediately before sending.
     return fetch(gateway,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({...params,api_name:apiName,skill_version:sentVersion}),signal:AbortSignal.timeout(15000)});
    });
    if(res.status===429){
@@ -62,6 +74,7 @@ export async function gatewayCall(apiName,params={},credential=getKey()){
     // 服务器给出短暂限流窗口（≤5s）且还有重试机会时，就地退避重试；否则保留原有跨进程退回语义。
     if(Number.isFinite(waitMs)&&waitMs<=5000&&attempt<2){await sleep(Math.max(1000,waitMs)+Math.random()*500);continue;}
     const deadline=Date.now()+Math.max(1000,Math.min(Number.isFinite(waitMs)?waitMs:60000,3600000));persistRetryDeadline(deadline,identity);
+    recordGatewayFailure('rate_limited',identity);
     throw Object.assign(new ReaderError('微信读书请求较多，请在 retryAt 之后重试；本机历史数据仍可使用。',429),{retryAt:new Date(deadline).toISOString()});
    }
    if(res.status===401||res.status===403){recordGatewayFailure('auth',identity);throw new ReaderError(process.env.READING_AUTH_MODE==='workbuddy'
@@ -75,20 +88,23 @@ export async function gatewayCall(apiName,params={},credential=getKey()){
    if(!d || typeof d!=='object' || Array.isArray(d))
     throw Object.assign(new ReaderError('微信读书响应格式不完整，历史快照已保留。',502),{invalidResponse:true});
    if(d.upgrade_info){
-    const latest=typeof d.upgrade_info.latest_version==='string'&&/^\d+\.\d+\.\d+$/.test(d.upgrade_info.latest_version)?d.upgrade_info.latest_version:null;
-    // A concurrent request may already have advanced the shared version. A late
-    // rejection of the old version is not a rejection of the new one.
-    if(latest && latest!==sentVersion && attempt<2){
-      if(skillVersion===sentVersion)skillVersion=latest;
+    const latest=protocolVersion(d.upgrade_info.latest_version);
+    const next=newerProtocol(session.version,latest);
+    // Compare with this request's actual wire version, not another caller's retry.
+    if(next!==sentVersion && attempt<2){
+      session.version=next;
       adapted=true;
       continue;
     }
     const upgradeInfo={currentVersion:WEREAD_SKILL_VERSION,latestVersion:latest,officialSkillUrl,appliedVersion:sentVersion};
-    recordGatewayFailure('upgrade',identity);
-    throw Object.assign(new ReaderError(`微信读书要求升级技能，已暂停操作（包内置 ${WEREAD_SKILL_VERSION}${latest?`，服务器要求 ${latest}`:''}）。已尝试自动适配（本次请求 ${sentVersion}）仍被拒绝；请通过专家发布方获取兼容更新后重试；暂勿更换 Key。官方技能包（供核对版本）：${officialSkillUrl}`,409),{upgradeInfo});
+    recordGatewayFailure('upgrade',identity,upgradeInfo);
+    const reason=latest?`网关提示 ${latest}`:'网关未提供有效的新版本号';
+    const retry=adapted?'已尝试自动适配，仍被拒绝':'未能自动适配';
+    throw Object.assign(new ReaderError(`微信读书网关协议不兼容，已暂停操作（内置 ${WEREAD_SKILL_VERSION}，本次请求 ${sentVersion}，${reason}）。${retry}。${protocolHint(process.env.READING_AUTH_MODE)}`,409),{upgradeInfo});
    }
    if(d.errcode){recordGatewayFailure('api',identity);throw new ReaderError(`微信读书未能完成请求（错误码 ${Number(d.errcode)||'未知'}）。`,502);}
-   if(adapted && sentVersion===skillVersion)persistLearnedSkillVersion(sentVersion,identity);
+   if(sentVersion!==WEREAD_SKILL_VERSION && sentVersion===session.version && learnedSkillVersion(identity)!==sentVersion)
+     persistLearnedSkillVersion(sentVersion,identity);
    return d;
   }catch(e){
    if(e instanceof ReaderError)throw e;
@@ -159,6 +175,7 @@ export async function refreshBook(bookId,{force=false,leaseHeld=false}={}){
 }
 export function syncAll({scope='basic',force=true}={}){
  if(syncJob){
+  if(syncOwner!==accountId())return Promise.resolve({...idleStatus,error:'连接已更改，请稍后重新同步。',errorStatus:409,stage:'同步未完成'});
   // Once detail requests started, cache checks may already have skipped a
   // book. A forced full refresh must wait for the lease and run again.
   if(syncJob.expanding && scope==='full' && force && !syncJob.force){
@@ -195,6 +212,7 @@ const syncSchemas=[periodResponse,periodResponse,shelfResponse,notebookResponse]
 async function performSync(job){
  Object.assign(syncStatus,{running:true,error:null,errorStatus:null,upgradeInfo:null,retryAt:null,skipped:false,stage:'正在同步阅读时长和书架',startedAt:new Date().toISOString()});
  const identity=accountId(),credential=getKey();let unlock;
+ syncOwner=identity;
  try{
   if(!['basic','full'].includes(job.scope))throw new ReaderError('同步范围仅支持 basic 或 full。');
   unlock=acquireSyncLease(identity);
@@ -224,6 +242,7 @@ async function performSync(job){
     totals:{notebookBooks:nb?finite(nb.totalBookCount):prior?.totals.notebookBooks??null,notes:nb?finite(nb.totalNoteCount):prior?.totals.notes??null,ebooks:shelf?(shelf.books||[]).length:prior?.totals.ebooks??null,albums:shelf?(shelf.albums||[]).length:prior?.totals.albums??null,articles:shelf?(shelf.mp&&Object.keys(shelf.mp).length?1:0):prior?.totals.articles??null},warnings:[...new Set([...warnings,...(prior?.warnings||[]).filter(w=>w.includes('历史缓存已保留'))])].slice(-30)};
    if(!books.some(b=>b.id===p.settings.primaryBookId))p.settings.primaryBookId=books.find(b=>!b.done&&b.progress>0)?.id||books.find(b=>!b.done)?.id||books[0]?.id||null;
   });
+  let complete=results.every(r=>r.status==='fulfilled');
   if(scope==='full'){
    job.expanding=true;
    syncStatus.stage='正在按完整同步范围补齐详情和最近笔记';
@@ -233,9 +252,11 @@ async function performSync(job){
    if(detailResults.some(r=>r.status==='rejected'))updateProfile('live',p=>p.snapshot.warnings=[...new Set([...p.snapshot.warnings,'部分封面或进度未更新，可以稍后重试。'])].slice(-30));
    const noteIds=(nb?.books||[]).slice(0,2).map(b=>String(b.bookId)).filter(id=>p.snapshot.books.some(b=>b.id===id));
    const noteResults=await Promise.allSettled(noteIds.map(id=>fetchBookNotes(id,{force,leaseHeld:true})));
+   complete=complete&&[...detailResults,...noteResults].every(r=>r.status==='fulfilled');
    const noteUpgrade=noteResults.find(r=>r.status==='rejected'&&r.reason.upgradeInfo);if(noteUpgrade)throw noteUpgrade.reason;
    if(noteResults.some(r=>r.status==='rejected'))updateProfile('live',p=>p.snapshot.warnings=[...new Set([...p.snapshot.warnings,'部分笔记未更新，请按书刷新。'])].slice(-30));
   }
+  if(complete)recordSyncSuccess(identity);
   syncStatus.stage='同步完成';
  }catch(e){syncStatus.error=e.message;syncStatus.errorStatus=e?.status??null;syncStatus.upgradeInfo=e.upgradeInfo||null;syncStatus.retryAt=e.retryAt||null;syncStatus.stage='同步未完成';}
  finally{syncJob=null;syncStatus.running=false;unlock?.();}
