@@ -24,6 +24,7 @@ import {practice,operations} from './practice.mjs';
 import {portrait,styles} from './portrait.mjs';
 import {revisit,weeklyPlan} from './reading-revisit.mjs';
 import {readingJourney} from './reading-journey.mjs';
+import {reviewPeriods,cardKinds} from './review-period.mjs';
 import {localReview} from './local-review.mjs';
 import {buildBookReview} from './book-review.mjs';
 import { compareReading } from './reading-comparison.mjs';
@@ -67,9 +68,9 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
                                         保存一条笔记的个人回顾
   draft --notes <id,id> [--reflection t|--reflection-file <文件>]
                                         由选定笔记生成本机读书卡片草稿
-  review --period weekly|monthly [--note-ids id,id]
+  review --period weekly|monthly|last-week|last-month|today|yesterday|custom [--start YYYY-MM-DD --end YYYY-MM-DD] [--note-ids id,id]
                                         默认仅统计和目录；指定 ID 才读取所选正文
-  save-card --title t --body b|--body-file <文件> [--kind card|weekly|monthly] [--note-ids id,id] [--id 既有卡片]
+  save-card --title t --body b|--body-file <文件> [--kind ${cardKinds.join('|')}] [--note-ids id,id] [--id 既有卡片]
                                         保存已确认的卡片或复盘（仅本机）
   bookmarks [--query 书名] [--offset n]   查看书签目录、记录条数和有记录的天数
   book-review --input <JSON文件> [--output <书评.md>]  选材料、核对论点、预览或导出书评
@@ -94,7 +95,7 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
 const LOCAL_USAGE='读书搭子本地专家。命令、参数及示例见内置 Skill。';
 const localSelection = offlineExpert ? ['bookmark-ids','card-ids','prior-ids','offset','output','open'] : [];
 function reviewOptions(args) {
-  const options = {period:args.period ?? 'weekly',offset:intArg(args.offset,'offset',0,100000)??0};
+  const options = {period:args.period ?? 'weekly',start:args.start,end:args.end,offset:intArg(args.offset,'offset',0,100000)??0};
   for (const type of ['note','bookmark','card','prior']) {
     const raw = args[type+'-ids'];
     if (raw===undefined) continue;
@@ -120,7 +121,7 @@ const SPECS={
   settings:{flags:['mode','goal','timezone','primary-book'],pos:[0,1]},
   reflect:{flags:['mode','note-id','text','text-file','input'],pos:[0,0]},
   draft:{flags:['mode','notes','reflection','reflection-file'],pos:[0,0]},
-  review:{flags:['mode','period','note-ids',...localSelection],pos:[0,0]},
+  review:{flags:['mode','period','start','end','note-ids',...localSelection],pos:[0,0]},
   'save-card':{flags:['mode','title','body','body-file','kind','note-ids','id','input','origin'],pos:[0,0]},
   bookmarks:{flags:['mode','query','offset'],pos:[0,0]},
   'bookmark-resume':{flags:['mode','offset'],pos:[1,1]},
@@ -360,8 +361,8 @@ export async function runCli(argv,io={}){
       return send({ok:true,...draft});
     }
     if(cmd==='review'){
-      const period=args.period==='monthly'?'monthly':'weekly';
-      if(args.period!==undefined&&!['weekly','monthly'].includes(args.period))return failOut(2,'--period 仅支持 weekly 或 monthly。');
+      const period=args.period??'weekly';
+      if(!reviewPeriods.includes(period))return failOut(2,'--period 仅支持 '+reviewPeriods.join('、')+'。');
       if(offlineExpert){
         const review=localReview(readProfile(mode),reviewOptions(args));
         if(!args.output){
@@ -375,7 +376,7 @@ export async function runCli(argv,io={}){
         const opened=isTrue(args.open)?await (io.openFile||openLocalReport)(target):false;
         return send({ok:true,path:target,opened,period,truncated:review.truncated});
       }
-      const review=await action('/api/review',mode,{period,noteIds:list(args['note-ids'])});
+      const review=await action('/api/review',mode,{period,start:args.start,end:args.end,noteIds:list(args['note-ids'])});
       return send({ok:true,...review});
     }
     if(cmd==='save-card'){
@@ -385,7 +386,7 @@ export async function runCli(argv,io={}){
       const body=args['body-file']!==undefined?readTextFileArg(args['body-file'],'--body-file'):(args.body!==undefined?String(args.body):input.body);
       const title=args.title!==undefined?String(args.title):input.title;
       if(!title||body===undefined||body===null||body==='')return failOut(2,'请提供 --title 与 --body（或 --body-file / --input）。');
-      if(args.kind!==undefined&&!['card','weekly','monthly'].includes(args.kind))return failOut(2,'--kind 仅支持 card、weekly 或 monthly。');
+      if(args.kind!==undefined&&!cardKinds.includes(args.kind))return failOut(2,'--kind 仅支持 '+cardKinds.join('、')+'。');
       const kind=args.kind||input.kind||'card';
       const origin=args.origin||input.origin||'local';if(!['local','workbuddy'].includes(origin))return failOut(2,'--origin 仅支持 local 或 workbuddy。');
       const card=await action('/api/cards',mode,{id:args.id?String(args.id):input.id,title:String(title),body:String(body),kind,noteIds:list(args['note-ids']).length?list(args['note-ids']):(input.noteIds||[]),origin});

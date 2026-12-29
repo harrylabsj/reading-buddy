@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { reviewPeriods, cardKinds } from './review-period.mjs';
 import { coreVersion } from './versions.mjs';
 import { action, getState } from './service.mjs';
 import { readProfile } from './storage.mjs';
@@ -167,15 +168,17 @@ server.registerTool(
   {
     title: '准备阅读复盘',
     description:
-      '默认只返回统计和笔记目录；仅提供用户已选 noteIds 时返回这些笔记的正文摘要。缺数据时保留缺口，不能补造阅读量或心得。',
+      '上周用 last-week，上月用 last-month，今天/昨天用 today/yesterday，自定范围用 custom 和 start/end（YYYY-MM-DD，含首尾）。默认只返回统计和笔记目录；仅提供用户已选 noteIds 时返回这些笔记的正文摘要。缺数据时保留缺口，不能补造阅读量或心得。',
     inputSchema: {
       mode,
-      period: z.enum(['weekly', 'monthly']).default('weekly'),
+      period: z.enum(reviewPeriods).default('weekly'),
+      start: z.iso.date().optional(),
+      end: z.iso.date().optional(),
       noteIds: z.array(z.string()).max(20).default([]),
     },
     annotations: readOnly,
   },
-  respond(async ({ mode, period, noteIds }) => api('review', mode, { period, noteIds })),
+  respond(async ({ mode, ...request }) => api('review', mode, request)),
 );
 server.registerTool(
   'reading_save_card',
@@ -188,7 +191,7 @@ server.registerTool(
       confirmed: z.literal(true),
       title: z.string().min(1).max(200),
       body: z.string().min(1).max(100000),
-      kind: z.enum(['card', 'weekly', 'monthly']).default('card'),
+      kind: z.enum(cardKinds).default('card'),
       noteIds: z.array(z.string()).max(100).default([]),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },

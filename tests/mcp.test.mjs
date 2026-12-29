@@ -14,6 +14,12 @@ test('source MCP review returns no note bodies until the user selects note IDs',
   const note=state._meta.readingData.snapshot.notes[0];
   const summary=await client.callTool({name:'reading_prepare_review',arguments:{mode:'demo'}});
   assert.equal(summary.isError,undefined);assert.equal(summary.structuredContent.scope,'statistics-only');assert.ok(!JSON.stringify(summary.content).includes(note.quote));
+  const previous=await client.callTool({name:'reading_prepare_review',arguments:{mode:'demo',period:'last-week'}});
+  assert.match(previous.structuredContent.body,/上周阅读复盘/);
+  const day=await client.callTool({name:'reading_prepare_review',arguments:{mode:'demo',period:'custom',start:note.date,end:note.date}});
+  assert.deepEqual(day.structuredContent.range,{start:note.date,end:note.date});
+  assert.equal(day.structuredContent.availableNotes,1);
+  assert.ok(!JSON.stringify(day.content).includes(note.quote));
   const chosen=await client.callTool({name:'reading_prepare_review',arguments:{mode:'demo',noteIds:[note.id]}});
   assert.equal(chosen.isError,undefined);assert.ok(chosen.structuredContent.body.includes(note.quote));assert.deepEqual(chosen.structuredContent.noteIds,[note.id]);
  }finally{await client.close();}

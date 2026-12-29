@@ -53,7 +53,7 @@ allowed-tools: Bash
 
 1. `books --query <书名>` 定位书，再 `notes <bookId> --list` 查看目录；仅用户已选或明确限定范围的笔记正文进入模型。
 2. 对选定 ID 用 `notes <bookId> --note-ids <id,id>` 或 `draft --notes <id,id>`。正文摘要每条最多 800 字符/字段，单次正文预算 12,000 字符；`truncated` 时说明未读完全文，完整文本留在本机。
-3. `review --period weekly|monthly` 默认只包含统计和笔记目录。选定后用 `review --period weekly --note-ids <id,id>`；不自动送出本期前若干条正文。
+3. `review --period <周期>` 默认只包含统计和笔记目录。上周用 `last-week`（上一个周一至周日），上月用 `last-month`，今天/昨天用 `today`/`yesterday`，本周/本月用 `weekly`/`monthly`。指定日期用 `custom --start YYYY-MM-DD --end YYYY-MM-DD`。报告实际日期和覆盖天数，缺失不计为零，不能把本周代作上周。选定后保留相同周期和日期，追加 `--note-ids <id,id>`；不自动送出正文。
 4. 卡片/复盘按“原文依据、用户理解、专家分析、下一步行动”整理。专家分析明确标记为 AI 建议；区分用户已有想法与建议，不补造原文、个人感悟、阅读量或完成记录。
 5. 展示草稿，用户确认保存后执行 `save-card`。长文本、特殊字符用 `--body-file` 或 `--input <json文件>`；专家改写结果用 `origin: workbuddy`，并移除“未使用 AI 改写”的原始模板声明。已有保存授权不重复确认。
 

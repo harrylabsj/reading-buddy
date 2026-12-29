@@ -13,7 +13,7 @@ const confirmedWrites = new Set(['readers-curate', 'reflect', 'save-card', 'book
 const allowedOptions = new Set([
   'scope', 'if-stale', 'refresh', 'query', 'status', 'offset', 'limit', 'restart', 'list',
   'note-ids', 'question', 'chapter-uid', 'range', 'session', 'view', 'notes',
-  'reflection', 'period', 'sync', 'force', 'open', 'output'
+  'reflection', 'period', 'start', 'end', 'sync', 'force', 'open', 'output'
 ]);
 
 export function registerReadingTask(server) {

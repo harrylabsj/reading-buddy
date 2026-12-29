@@ -15,9 +15,9 @@
 
 ## 整理与偏好
 
-- `review --period weekly|monthly [--note-ids id,id]`：默认统计复盘和最多30条笔记目录，无正文。所选 ID 必须在本周期且已载入；指定 ID 时只返回这些正文摘要，最多20条。`availableNotes` 表示本期已载入数量。
+- `review --period weekly|monthly|last-week|last-month|today|yesterday|custom [--note-ids id,id]`：custom 另需 `--start YYYY-MM-DD --end YYYY-MM-DD`，含首尾且不晚于账户今天。上周按上个周一到周日，上月按完整自然月。只使用本机数据，`stats.partial` 时只报 `recordedSeconds`、`recordedReadDays` 和 `coveredDays/totalDays`，不能当作整期总量。默认统计复盘和最多30条笔记目录，无正文。所选 ID 必须在本周期且已载入；指定 ID 时只返回这些正文摘要，最多20条。`availableNotes` 表示本期已载入数量。
 - `draft --notes id,id [--reflection t|--reflection-file 文件]`：所选笔记的本机草稿；提供来源、用户理解、专家分析与下一步行动的结构。不会自行调用模型或伪造感悟。
-- `save-card --title t --body b|--body-file 文件 [--kind card|weekly|monthly] [--note-ids id,id] [--id 既有卡片] [--origin local|workbuddy]`：保存用户已确认的内容；也可单用 `--input <json文件>`，字段为 `title,body,kind,noteIds,id,origin`。AI改写的成稿使用 `workbuddy` 来源，并标注 AI 整理。
+- `save-card --title t --body b|--body-file 文件 [--kind card|weekly|monthly|last-week|last-month|today|yesterday|custom] [--note-ids id,id] [--id 既有卡片] [--origin local|workbuddy]`：保存用户已确认的内容；也可单用 `--input <json文件>`，字段为 `title,body,kind,noteIds,id,origin`。AI改写的成稿使用 `workbuddy` 来源，并标注 AI 整理。
 - `reflect --note-id id --text t|--text-file 文件|--input 文件`：保存用户已确认的个人回顾，JSON字段为 `noteId,text`。
 - `settings [set --goal 5..600 --timezone Asia/Shanghai --primary-book id|null]`：偏好、主读书；修改时区后统计需重新同步。
 

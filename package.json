@@ -18,14 +18,14 @@
     "build:expert": "node scripts/build-expert.mjs",
     "package:expert": "node scripts/package-expert.mjs",
     "package:connector": "node scripts/package-connector.mjs",
-    "test:cli": "node --test tests/cli.test.mjs tests/optimization.test.mjs tests/readers.test.mjs tests/book-review.test.mjs",
+    "test:cli": "node --test tests/cli.test.mjs tests/optimization.test.mjs tests/history.test.mjs tests/readers.test.mjs tests/book-review.test.mjs",
     "test:skill": "node --test tests/skill.test.mjs tests/report-dom.test.mjs",
     "test:expert": "node --test tests/expert.test.mjs tests/practice.test.mjs tests/coach.test.mjs",
     "test:core": "node --test tests/domain.test.mjs tests/integration.test.mjs",
     "test:all": "npm run build && node scripts/test-all.mjs",
     "verify": "npm run format:check && npm run test:all",
-    "format": "prettier --write src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs tests/contracts.test.mjs",
-    "format:check": "prettier --check src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs tests/contracts.test.mjs"
+    "format": "prettier --write src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs server/review-period.mjs tests/contracts.test.mjs tests/history.test.mjs",
+    "format:check": "prettier --check src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs server/review-period.mjs tests/contracts.test.mjs tests/history.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.0",

@@ -197,6 +197,10 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
     assert.equal(doctor.configured,true);
     assert.equal(doctor.version,`${connectorVersion}-connector`);
     assert.equal((await call({command:'sync',options:{scope:'basic'}})).ok,true);
+    const range={start:'2024-02-28',end:'2024-02-29'};
+    const review=await call({command:'review',options:{period:'custom',...range}});
+    assert.deepEqual(review.range,range);
+    assert.equal(review.stats.totalSeconds,null);
     assert.equal((await call({command:'books'})).books[0].title,'模拟同步书');
     assert.equal((await call({command:'notes',positionals:['b1']})).metadataOnly,true);
     const input={title:'模拟书签',parent:null,question:'为什么？',judgment:'我的看法',
@@ -235,6 +239,11 @@ test('archive: independent workspace, scoped weekly report and demo separation w
   assert.deepEqual(empty.areas,['today','review']);
   assert.match(readFileSync(empty.path,'utf8'),/贴一句开始/);
   assert.equal(run(['review']).availableBookmarks,0);
+  assert.equal(run(['review','--period','last-week']).title,'上周阅读复盘');
+  assert.equal(run(['review','--period','last-month']).title,'上月阅读复盘');
+  const custom=run(['review','--period','custom','--start','2024-02-29','--end','2024-03-01']);
+  assert.deepEqual(custom.range,{start:'2024-02-29',end:'2024-03-01'});
+  run(['review','--period','custom','--start','2024-02-30','--end','2024-03-01'],null,2);
   run(['review','--output','missing.html'],null,2);
   assert.ok(!existsSync(join(dir,'missing.html')));
   const first=run(['bookmark-save'],{title:'门灯',parent:null,question:'谁会看到灯？',excerpt:'他换了只新灯泡。',judgment:'他还盼着她回来。',nextQuestion:'她回来了么？'});

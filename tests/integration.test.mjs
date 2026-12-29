@@ -13,6 +13,12 @@ test('HTTP journey: isolation, protection, persistence, export/import and restor
   const saved=await app.api('cards',{title:'测试卡片',body:draft.data.body,kind:'card',noteIds:['demo-note-0']});assert.equal(saved.status,200);
   const download=await fetch(app.url+'/api/card-file?mode=demo&id='+saved.data.id);assert.equal(download.status,200);assert.match(download.headers.get('content-disposition'),/attachment/);assert.equal(await download.text(),draft.data.body);
   const weekly=await app.api('review',{period:'weekly'});assert.match(weekly.data.body,/未使用AI改写/);
+  const date=original.today;
+  const single=await app.api('review',{period:'custom',start:date,end:date});
+  assert.equal(single.status,200);
+  assert.equal(single.data.stats.totalSeconds,original.snapshot.weekly.days[date]);
+  assert.equal((await app.api('review',{period:'custom',start:date})).status,400);
+  assert.equal((await app.api('review',{period:'yesterday',noteIds:['demo-note-0']})).status,400);
   const backup=(await app.api('export')).data;assert.equal(JSON.stringify(backup).includes('csrf'),false);assert.equal(JSON.stringify(backup).includes('WEREAD_API_KEY'),false);
   assert.equal((await app.api('import',{...backup,mode:'live'})).status,400);
   await app.api('import',backup);await app.api('import',backup);assert.equal((await app.api('state')).data.cards.length,1);

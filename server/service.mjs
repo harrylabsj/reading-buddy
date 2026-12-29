@@ -1,3 +1,11 @@
+import {
+  reviewPeriods,
+  reviewLabels,
+  cardKinds,
+  inRange,
+  reviewStats,
+  coverageText,
+} from './review-period.mjs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -46,6 +54,7 @@ export async function action(path, mode = 'live', input = {}) {
       if (zoneChanged && p.snapshot) {
         p.snapshot.weekly = null;
         p.snapshot.monthly = null;
+        delete p.snapshot.dailyHistory;
         p.snapshot.warnings.push('时区已更改，请重新同步阅读统计。');
       }
     });
@@ -139,33 +148,38 @@ function formatNote(note) {
 }
 
 function prepareReview(mode, input) {
-  const { period, noteIds } = z
-    .object({ period: z.enum(['weekly', 'monthly']), noteIds: z.array(z.string()).max(20).default([]) })
+  const { period, noteIds, start, end } = z
+    .object({
+      period: z.enum(reviewPeriods),
+      start: z.string().optional(),
+      end: z.string().optional(),
+      noteIds: z.array(z.string()).max(20).default([]),
+    })
     .parse(input);
   const p = readProfile(mode),
     today = dayKey(new Date(), p.settings.timeZone),
-    range = periodRange(today, period),
-    stats = p.snapshot?.[period];
-  const valid = stats && stats.start === range.start && stats.end === today;
-  const available = (p.snapshot?.notes || []).filter((n) => n.date >= range.start && n.date <= today),
-    finished = (p.snapshot?.books || []).filter(
-      (b) => b.finishDate && b.finishDate >= range.start && b.finishDate <= today,
-    );
+    range = periodRange(today, period, { start, end }),
+    stats = reviewStats(p.snapshot, period, range);
+  const title = reviewLabels[period] + '阅读复盘';
+  const coverage = coverageText(stats);
+  const { partial } = stats;
+  const available = (p.snapshot?.notes || []).filter((n) => inRange(n.date, range)),
+    finished = (p.snapshot?.books || []).filter((b) => inRange(b.finishDate, range));
   const selected = [...new Set(noteIds)].map((id) => available.find((n) => n.id === id));
   if (selected.some((n) => !n)) throw fail('所选笔记不存在或不在本次复盘周期内。');
   const notes = noteExcerpts(selected);
   const evidence = notes.length
     ? notes.map(formatNote).join('\n')
     : '尚未选择笔记正文。当前复盘只依据统计；可从笔记目录中选择后补充。';
-  const text = `# ${period === 'weekly' ? '本周' : '本月'}阅读复盘
+  const text = `# ${title}
 
-${range.start} — ${today}
+${range.start} — ${range.end}
 
 ## 阅读节奏
 
-总时长：${valid ? duration(stats.totalSeconds) : '当前周期尚未同步'}
-有效阅读天数：${valid ? (stats.readDays ?? '暂不可用') : '暂不可用'}
-数据更新：${stats?.fetchedAt || '尚未同步'}
+${partial ? '已记录时长' : '总时长'}：${duration(partial ? stats.recordedSeconds : stats.totalSeconds)}
+${partial ? '已记录的有效阅读天数' : '有效阅读天数'}：${(partial ? stats.recordedReadDays : stats.readDays) ?? '暂不可用'}
+数据更新：${stats.fetchedAt || '尚未同步'}${coverage ? '\n' + coverage : ''}
 
 ## 已核对的读完记录
 
@@ -197,7 +211,9 @@ ${evidence}
 ---
 本机数据整理，笔记和完成记录可能仅为已载入部分；未使用AI改写。`;
   return {
-    title: period === 'weekly' ? '本周阅读复盘' : '本月阅读复盘',
+    title,
+    range,
+    stats,
     body: text,
     kind: period,
     noteIds: notes.map((n) => n.id),
@@ -217,17 +233,23 @@ function saveCard(mode, input) {
       id: z.string().optional(),
       title: z.string(),
       body: z.string(),
-      kind: z.enum(['card', 'weekly', 'monthly']),
+      kind: z.enum(cardKinds),
       noteIds: z.array(z.string()).default([]),
       origin: z.enum(['local', 'workbuddy']).default('local'),
     })
     .parse(input);
   const prior = p.cards.find((c) => c.id === id);
+  // Keep schema-1 profiles readable by older clients. More specific periods are
+  // optional metadata, not new values in the legacy card kind enum.
+  const historical = !['card', 'weekly', 'monthly'].includes(kind);
+  const storedKind = historical ? (kind === 'last-month' ? 'monthly' : 'weekly') : kind;
+  const reviewPeriod = historical ? kind : prior?.kind === storedKind ? prior.reviewPeriod : undefined;
   const card = cardSchema.parse({
     id: prior?.id || randomUUID(),
     title,
     body,
-    kind,
+    kind: storedKind,
+    ...(reviewPeriod ? { reviewPeriod } : {}),
     noteIds,
     origin,
     createdAt: prior?.createdAt || now,

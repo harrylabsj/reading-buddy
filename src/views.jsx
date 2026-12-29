@@ -1,3 +1,11 @@
+import {
+  reviewLabels,
+  periodRange,
+  reviewStats,
+  coverageText,
+  inRange,
+  validDate,
+} from '../server/review-period.mjs';
 import { assetUrl, readState, openReadingLink } from './transport.js';
 import React, { useState, useEffect } from 'react';
 import {
@@ -523,12 +531,16 @@ export function Notes({ a }) {
 export function Review({ a }) {
   const { data, busy, act, request, setDraft, go } = a,
     [period, setPeriod] = useState('weekly'),
-    stats = data.snapshot?.[period],
     today = data.today,
-    valid = stats?.end === today,
-    finished = (data.snapshot?.books || []).filter(
-      (b) => b.finishDate && b.finishDate >= (stats?.start || today) && b.finishDate <= today,
-    );
+    [start, setStart] = useState(periodRange(today).start),
+    [end, setEnd] = useState(today),
+    custom = period === 'custom',
+    requestPeriod = custom ? { period, start, end } : { period },
+    invalid = custom && (!validDate(start) || !validDate(end) || start > end || end > today),
+    range = invalid ? null : periodRange(today, period, requestPeriod),
+    stats = range ? reviewStats(data.snapshot, period, range) : null,
+    partial = stats?.partial,
+    finished = range ? (data.snapshot?.books || []).filter((b) => inRange(b.finishDate, range)) : [];
   return (
     <>
       <Intro
@@ -536,88 +548,116 @@ export function Review({ a }) {
         title="每一页，都算数。"
         subtitle="看见阅读的节奏，也留住真正触动你的事。"
       />
-      <div className="toolbar">
-        <div className="tabs">
-          <button className={period === 'weekly' ? 'active' : ''} onClick={() => setPeriod('weekly')}>
-            本周回顾
-          </button>
-          <button className={period === 'monthly' ? 'active' : ''} onClick={() => setPeriod('monthly')}>
-            本月回顾
-          </button>
-        </div>
+      <div className="toolbar review-period">
+        <label>
+          复盘周期
+          <select value={period} onChange={(e) => setPeriod(e.target.value)}>
+            {Object.entries(reviewLabels).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {custom && (
+          <>
+            <label>
+              从<input type="date" value={start} max={today} onChange={(e) => setStart(e.target.value)} />
+            </label>
+            <label>
+              至
+              <input
+                type="date"
+                value={end}
+                min={start}
+                max={today}
+                onChange={(e) => setEnd(e.target.value)}
+              />
+            </label>
+          </>
+        )}
         <button
           className="primary"
-          disabled={!!busy || !data.snapshot}
-          onClick={() => act('review', async () => setDraft(await request('review', { period })))}
+          disabled={!!busy || !data.snapshot || invalid}
+          onClick={() => act('review', async () => setDraft(await request('review', requestPeriod)))}
         >
           <PencilLine size={19} />
           生成阅读复盘
         </button>
       </div>
-      <section className="review-overview">
-        <div className="review-stats">
-          <div>
-            <span>累计阅读与收听</span>
-            <strong>{valid ? fmt(stats.totalSeconds) : '待同步'}</strong>
-          </div>
-          <div>
-            <span>有效阅读天数</span>
-            <strong>
-              {valid ? (stats.readDays ?? '—') : '—'}
-              <small> 天</small>
-            </strong>
-          </div>
-          <div>
-            <span>本机已保存回顾</span>
-            <strong>
-              {data.reflections.length}
-              <small> 次</small>
-            </strong>
-          </div>
-        </div>
-        <Rhythm period={stats} today={today} goal={data.settings.goal} expanded={period === 'monthly'} />
-        <p className="count-caption">
-          统计更新时间：{stamp(stats?.fetchedAt)} · 每日达到 1 分钟计为有效阅读日
-        </p>
-      </section>
-      <div className="review-bottom">
-        <section>
-          <h2>
-            <CheckCircle size={22} />
-            读完，值得记一笔
-          </h2>
-          <p className="muted small">仅展示有明确完成日期的本期记录。</p>
-          {finished.length ? (
-            finished.map((b) => (
-              <div className="finished-row" key={b.id}>
-                <BookOpen size={20} />
-                <span>{short(b.title)}</span>
-                <small>{b.finishDate}</small>
+      {invalid ? (
+        <p role="alert">请选择有效日期，开始不能晚于结束，结束不能晚于今天。</p>
+      ) : (
+        <>
+          <section className="review-overview">
+            <div className="review-stats">
+              <div>
+                <span>{partial ? '已记录阅读与收听' : '累计阅读与收听'}</span>
+                <strong>{fmt(partial ? stats.recordedSeconds : stats.totalSeconds)}</strong>
               </div>
-            ))
-          ) : (
-            <p className="empty-inline">
-              暂无已核对的本期完成日期，不代表没有读完。
-              <br />
-              书架中的“已读完”仍可查看。
+              <div>
+                <span>{partial ? '已记录的有效阅读天数' : '有效阅读天数'}</span>
+                <strong>
+                  {(partial ? stats.recordedReadDays : stats.readDays) ?? '—'}
+                  <small> 天</small>
+                </strong>
+              </div>
+              <div>
+                <span>本机已保存回顾</span>
+                <strong>
+                  {data.reflections.length}
+                  <small> 次</small>
+                </strong>
+              </div>
+            </div>
+            {stats.totalDays <= 31 && (
+              <Rhythm period={stats} today={today} goal={data.settings.goal} expanded={period !== 'weekly'} />
+            )}
+            <p className="count-caption">
+              {range.start} — {range.end} · {coverageText(stats)}{' '}
+              {stats.fetchedAt && `最新记录：${stamp(stats.fetchedAt)} · `}每日达到 1 分钟计为有效阅读日
             </p>
-          )}
-        </section>
-        <section>
-          <h2>
-            <Leaf size={22} />
-            留给下一次阅读
-          </h2>
-          <p className="quiet-quote">
-            不必急着读完所有的书。
-            <br />
-            记住一句话，也是一种抵达。
-          </p>
-          <button className="text-button" onClick={() => go('shelf')}>
-            挑选下一本主读 <ArrowRight size={17} />
-          </button>
-        </section>
-      </div>
+          </section>
+          <div className="review-bottom">
+            <section>
+              <h2>
+                <CheckCircle size={22} />
+                读完，值得记一笔
+              </h2>
+              <p className="muted small">仅展示有明确完成日期的本期记录。</p>
+              {finished.length ? (
+                finished.map((b) => (
+                  <div className="finished-row" key={b.id}>
+                    <BookOpen size={20} />
+                    <span>{short(b.title)}</span>
+                    <small>{b.finishDate}</small>
+                  </div>
+                ))
+              ) : (
+                <p className="empty-inline">
+                  暂无已核对的本期完成日期，不代表没有读完。
+                  <br />
+                  书架中的“已读完”仍可查看。
+                </p>
+              )}
+            </section>
+            <section>
+              <h2>
+                <Leaf size={22} />
+                留给下一次阅读
+              </h2>
+              <p className="quiet-quote">
+                不必急着读完所有的书。
+                <br />
+                记住一句话，也是一种抵达。
+              </p>
+              <button className="text-button" onClick={() => go('shelf')}>
+                挑选下一本主读 <ArrowRight size={17} />
+              </button>
+            </section>
+          </div>
+        </>
+      )}
       <SavedCards cards={data.cards.filter((c) => c.kind !== 'card')} onOpen={setDraft} />
     </>
   );

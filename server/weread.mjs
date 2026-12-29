@@ -1,3 +1,4 @@
+import {retainDays} from './review-period.mjs';
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import {getKey,readProfile,updateProfile,accountId,acquireSyncLease,retryDeadline,persistRetryDeadline,learnedSkillVersion,persistLearnedSkillVersion,recordGatewayFailure} from './storage.mjs';
@@ -49,9 +50,11 @@ export async function gatewayCall(apiName,params={},credential=getKey()){
  for(let attempt=0;attempt<3;attempt++){
   await slot();
   try{
+   let sentVersion;
    const res=await startRequest(()=>{
     checkBackoff();
-    return fetch(gateway,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({...params,api_name:apiName,skill_version:skillVersion}),signal:AbortSignal.timeout(15000)});
+    sentVersion=skillVersion; // Capture after pacing, immediately before sending.
+    return fetch(gateway,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({...params,api_name:apiName,skill_version:sentVersion}),signal:AbortSignal.timeout(15000)});
    });
    if(res.status===429){
     const raw=res.headers?.get?.('retry-after');const seconds=raw?Number(raw):NaN;const parsed=raw?Date.parse(raw):NaN;
@@ -73,13 +76,19 @@ export async function gatewayCall(apiName,params={},credential=getKey()){
     throw Object.assign(new ReaderError('微信读书响应格式不完整，历史快照已保留。',502),{invalidResponse:true});
    if(d.upgrade_info){
     const latest=typeof d.upgrade_info.latest_version==='string'&&/^\d+\.\d+\.\d+$/.test(d.upgrade_info.latest_version)?d.upgrade_info.latest_version:null;
-    if(latest&&latest!==skillVersion&&attempt<2){skillVersion=latest;adapted=true;continue;} // 立即用新版本重试。
-    const upgradeInfo={currentVersion:WEREAD_SKILL_VERSION,latestVersion:latest,officialSkillUrl,appliedVersion:skillVersion};
+    // A concurrent request may already have advanced the shared version. A late
+    // rejection of the old version is not a rejection of the new one.
+    if(latest && latest!==sentVersion && attempt<2){
+      if(skillVersion===sentVersion)skillVersion=latest;
+      adapted=true;
+      continue;
+    }
+    const upgradeInfo={currentVersion:WEREAD_SKILL_VERSION,latestVersion:latest,officialSkillUrl,appliedVersion:sentVersion};
     recordGatewayFailure('upgrade',identity);
-    throw Object.assign(new ReaderError(`微信读书要求升级技能，已暂停操作（包内置 ${WEREAD_SKILL_VERSION}${latest?`，服务器要求 ${latest}`:''}）。已尝试自动适配（当前生效 ${skillVersion}）仍被拒绝；请通过专家发布方获取兼容更新后重试；暂勿更换 Key。官方技能包（供核对版本）：${officialSkillUrl}`,409),{upgradeInfo});
+    throw Object.assign(new ReaderError(`微信读书要求升级技能，已暂停操作（包内置 ${WEREAD_SKILL_VERSION}${latest?`，服务器要求 ${latest}`:''}）。已尝试自动适配（本次请求 ${sentVersion}）仍被拒绝；请通过专家发布方获取兼容更新后重试；暂勿更换 Key。官方技能包（供核对版本）：${officialSkillUrl}`,409),{upgradeInfo});
    }
    if(d.errcode){recordGatewayFailure('api',identity);throw new ReaderError(`微信读书未能完成请求（错误码 ${Number(d.errcode)||'未知'}）。`,502);}
-   if(adapted)persistLearnedSkillVersion(skillVersion,identity);
+   if(adapted && sentVersion===skillVersion)persistLearnedSkillVersion(sentVersion,identity);
    return d;
   }catch(e){
    if(e instanceof ReaderError)throw e;
@@ -207,10 +216,11 @@ async function performSync(job){
   const warnings=results.flatMap((r,i)=>r.status==='rejected'?[`${labels[i]}同步失败，保留旧记录。`]:[]);
   if(nb?.hasMore)warnings.push('笔记概览为最近100本，其余书籍可在书架中按需同步。');
   updateProfile('live',p=>{
+   if(p.settings.timeZone!==zone)throw new ReaderError('时区已更改，请重新同步。',409);
    const prior=p.snapshot,books=shelf?normalizeShelf(shelf,nb?.books||[],prior?.books||[]):prior?.books||[];
    if(weekly)for(const entry of weekly.readLongest||[]){const b=books.find(b=>b.id===String(entry.book?.bookId));if(b)b.weeklySeconds=finite(entry.readTime);}
    else if(prior?.weekly?.end===today){const old=new Map(prior.books.map(b=>[b.id,b.weeklySeconds]));for(const b of books)b.weeklySeconds=old.get(b.id)??null;}
-   p.snapshot={syncedAt:new Date().toISOString(),syncScope:scope,books,notes:prior?.notes||[],weekly:weekly?normalizePeriod(weekly,'weekly',zone):prior?.weekly||null,monthly:monthly?normalizePeriod(monthly,'monthly',zone):prior?.monthly||null,
+   p.snapshot={syncedAt:new Date().toISOString(),syncScope:scope,books,notes:prior?.notes||[],dailyHistory:retainDays(prior),weekly:weekly?normalizePeriod(weekly,'weekly',zone):prior?.weekly||null,monthly:monthly?normalizePeriod(monthly,'monthly',zone):prior?.monthly||null,
     totals:{notebookBooks:nb?finite(nb.totalBookCount):prior?.totals.notebookBooks??null,notes:nb?finite(nb.totalNoteCount):prior?.totals.notes??null,ebooks:shelf?(shelf.books||[]).length:prior?.totals.ebooks??null,albums:shelf?(shelf.albums||[]).length:prior?.totals.albums??null,articles:shelf?(shelf.mp&&Object.keys(shelf.mp).length?1:0):prior?.totals.articles??null},warnings:[...new Set([...warnings,...(prior?.warnings||[]).filter(w=>w.includes('历史缓存已保留'))])].slice(-30)};
    if(!books.some(b=>b.id===p.settings.primaryBookId))p.settings.primaryBookId=books.find(b=>!b.done&&b.progress>0)?.id||books.find(b=>!b.done)?.id||books[0]?.id||null;
   });
