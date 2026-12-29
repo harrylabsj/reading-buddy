@@ -37,16 +37,21 @@ export function App() {
     [draft, setDraft] = useState(null),
     [prompt, setPrompt] = useState(null),
     [query, setQuery] = useState(''),
-    [noteBook, setNoteBook] = useState('all');
+    [noteBook, setNoteBook] = useState('all'),
+    [focusNoteId, setFocusNoteId] = useState(null);
   const currentMode = useRef(mode);
+  const loadSeqRef = useRef(0);
+  const busyRef = useRef(false);
   currentMode.current = mode;
   const load = useCallback(async () => {
     const m = mode;
+    const seq = ++loadSeqRef.current;
     try {
       const d = await readState(m);
-      if (m !== currentMode.current) return;
+      if (m !== currentMode.current || seq !== loadSeqRef.current) return;
       setData(d);
     } catch (e) {
+      if (m !== currentMode.current || seq !== loadSeqRef.current) return;
       setError(e.message || '页面数据加载失败，请重试。');
     }
   }, [mode]);
@@ -56,8 +61,17 @@ export function App() {
   }, [load]);
   useEffect(() => {
     if (!data?.sync.running || mode === 'demo') return;
-    const t = setInterval(load, 1500);
-    return () => clearInterval(t);
+    let cancelled = false;
+    let timer;
+    const tick = async () => {
+      await load();
+      if (!cancelled) timer = setTimeout(tick, 1500);
+    };
+    timer = setTimeout(tick, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [data?.sync.running, mode, load]);
   useEffect(() => {
     const fn = () =>
@@ -72,6 +86,8 @@ export function App() {
   }, [toast]);
   const request = (path, body = {}) => perform(path, mode, body);
   const act = async (name, fn) => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setBusy(name);
     setError('');
     try {
@@ -82,6 +98,7 @@ export function App() {
       setError(e.message || '操作未完成，请重试。');
       return false;
     } finally {
+      busyRef.current = false;
       setBusy('');
     }
   };
@@ -92,14 +109,17 @@ export function App() {
     window.scrollTo(0, 0);
   };
   const changeMode = (m) => {
+    if (m === currentMode.current) return;
     storeMode(m);
     currentMode.current = m;
     setMode(m);
     setNoteBook('all');
+    setFocusNoteId(null);
     setQuery('');
     setError('');
     setSettings(false);
     setDraft(null);
+    setPrompt(null);
   };
   useEffect(() => {
     if (!embedded) return;
@@ -113,10 +133,13 @@ export function App() {
     mode,
     busy,
     error,
+    toast,
     query,
     setQuery,
     noteBook,
     setNoteBook,
+    focusNoteId,
+    setFocusNoteId,
     go,
     act,
     request,
@@ -126,7 +149,12 @@ export function App() {
     openSettings: () => setSettings(true),
     changeMode,
   };
-  const today = data?.today || new Date().toISOString().slice(0, 10);
+  const localToday = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const today = data?.today || localToday;
   const stateLabel =
     mode === 'demo'
       ? '示例书架 · 可自由体验'
@@ -140,7 +168,14 @@ export function App() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a href="#today" className="brand" onClick={() => go('today')}>
+        <a
+          href="#today"
+          className="brand"
+          onClick={(e) => {
+            e.preventDefault();
+            go('today');
+          }}
+        >
           <BookOpen size={38} weight="duotone" />
           <span>
             <strong>读书搭子</strong>
@@ -211,12 +246,27 @@ export function App() {
           <div className="notice" role="alert">
             <WarningCircle size={20} />
             <span>{error || data.sync.error}</span>
-            <button
-              onClick={() => act('retry', () => request('sync'))}
-              disabled={!!busy || data?.sync.running}
-            >
-              重试
-            </button>
+            {error ? (
+              <>
+                <button
+                  onClick={() => {
+                    setError('');
+                    load();
+                  }}
+                  disabled={!!busy}
+                >
+                  刷新状态
+                </button>
+                <button onClick={() => setError('')}>关闭</button>
+              </>
+            ) : (
+              <button
+                onClick={() => act('retry', () => request('sync'))}
+                disabled={!!busy || data?.sync.running}
+              >
+                重试同步
+              </button>
+            )}
           </div>
         )}
         {!data ? (
@@ -260,7 +310,12 @@ export function App() {
       </main>
       <nav className="mobile-nav" aria-label="移动导航">
         {nav.map(([id, label, Icon]) => (
-          <button key={id} className={page === id ? 'active' : ''} onClick={() => go(id)}>
+          <button
+            key={id}
+            className={page === id ? 'active' : ''}
+            aria-current={page === id ? 'page' : undefined}
+            onClick={() => go(id)}
+          >
             <Icon size={23} weight={page === id ? 'fill' : 'regular'} />
             <span>{label}</span>
           </button>
@@ -270,7 +325,7 @@ export function App() {
           <span>设置</span>
         </button>
       </nav>
-      {toast && (
+      {toast && !settings && !draft && !prompt && (
         <div className="toast" role="status">
           <CheckCircle size={21} weight="fill" />
           {toast}

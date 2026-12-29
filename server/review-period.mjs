@@ -85,7 +85,7 @@ export function retainDays(...snapshots) {
 }
 
 export function reviewStats(snapshot, period, range) {
-  const totalDays = 1 + (Date.parse(range.end) - Date.parse(range.start)) / dayMs;
+  const totalDays = Math.round(1 + (Date.parse(range.end) - Date.parse(range.start)) / dayMs);
   const current = period === 'weekly' || period === 'monthly';
   const exact = current && snapshot?.[period];
   const valid = exact && exact.start === range.start && exact.end === range.end;

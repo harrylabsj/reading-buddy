@@ -2,9 +2,10 @@
 import argparse
 import os
 import json
+import sys
 from tempfile import NamedTemporaryFile
 from pathlib import Path
-from src.insights import apply_insights
+from src.insights import apply_insights, validate_extensions
 from src.weread_client import Gateway, load
 from src.sources import load_obsidian, load_daily_reports, load_snapshot
 from src.demo_data import demo
@@ -35,26 +36,32 @@ def generate(books, year, out, source='本地记录 · 离线分析，书城未�
              insights=None, daily=None, template='auto', theme='watercolor', *, demo_only=False):
     root = Path(out).resolve()
     demo_root = DEMO_OUTPUT.resolve()
-    if not demo_only and (root.is_relative_to(demo_root) or (root / 'assets').resolve().is_relative_to(demo_root)):
-        raise ValueError('output 仅存放演示数据，请为私人年报选择其他目录。')
-    if insights:
+    repo_root = Path(__file__).resolve().parent
+    if not demo_only and (
+        root.is_relative_to(demo_root)
+        or (root / 'assets').resolve().is_relative_to(demo_root)
+        or root == repo_root
+        or root.is_relative_to(repo_root / 'src')
+    ):
+        raise ValueError('output 及源码目录仅存放演示或源码文件，请为私人年报选择其他目录。')
+    table, line, custom_fog, custom_scan = [], '', None, None
+    if insights is not None:
         table, line = apply_insights(books, year, insights)
+        custom_fog, custom_scan = validate_extensions(insights)
         source += ' · 含 WorkBuddy 语义精读（AI 分析，非个人原话）'
     else:
         source += ' · 本地规则分析'
 
     r = analyze(books, year, source, lookup, daily=daily, template=template, theme=theme)
-    if insights:
+    if insights is not None:
         if table:
             r['table'] = table
-        elif insights.get('book_debates'):
-            r['table'] = insights['book_debates']
         if line:
             r['signals'][3] = r['cards'][1][1] = line
-        if insights.get('custom_fog'):
-            r['fog'] = insights['custom_fog']
-        if insights.get('custom_scan'):
-            r['scan'] = insights['custom_scan']
+        if custom_fog is not None:
+            r['fog'] = custom_fog
+        if custom_scan is not None:
+            r['scan'] = custom_scan
     a = assets(r)
     files = {
         f'{year}_annual_cognitive_report.html': render(r, a),
@@ -108,6 +115,8 @@ def main():
         elif args.input:
             generate(load(args.input), args.year, args.out, insights=extra, daily=daily, template=args.template, theme=args.theme)
         else:
+            if args.api_key:
+                print('安全提示：请优先通过 WEREAD_API_KEY 环境变量传递密钥，避免命令历史或进程表暴露。', file=sys.stderr)
             key = args.api_key or os.getenv('WEREAD_API_KEY')
             if not key:
                 parser.error('请选择 --demo、--obsidian、--snapshot、--input 或设置 WEREAD_API_KEY')

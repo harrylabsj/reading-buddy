@@ -64,7 +64,7 @@ function shelf({year,count,bookTitles,map,entries,highlights,trials,changes,insi
       ${section('问题与书目',map,t=>aside(`${t.count} 条　/　${books(t.titles)}`,t.question))}
       ${section('其他前后对照',other,c=>`<article><small>${book(c.title)} · ${esc(c.question)}</small><p>${day(c.beforeDate)}　${esc(c.before)}</p><p>${day(c.date)}　${esc(c.after)}</p></article>`)}
       ${section('我选的摘录',highlights,h=>aside(`${book(h.title)} · ${esc(h.source)} · ${day(h.date)}${h.truncated?' · 节选':''}`,h.excerpt))}
-      ${section('从书里带到生活里',trials,t=>`<article><small>做了 ${t.done} 天 · 明确没做 ${t.missed} 天</small><p>${esc(t.task)}</p>${t.outcome?`<p>我的自评 · ${esc(effects[t.outcome.effect])}：${esc(t.outcome.reflection)}</p>`:''}</article>`)}
+      ${section('从书里带到生活里',trials,t=>`<article><small>做了 ${t.done} 天 · 明确没做 ${t.missed} 天</small><p>${esc(t.task)}</p>${t.outcome?`<p>我的自评 · ${esc(effects[t.outcome.effect]||'未标注')}：${esc(t.outcome.reflection)}</p>`:''}</article>`)}
     </div>
     <div class="next">
       <small class="rubric">写给 ${year+1}　/　留一页空白</small>

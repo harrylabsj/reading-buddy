@@ -22,8 +22,9 @@
     "test:cli": "node --test tests/cli.test.mjs tests/optimization.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs tests/readers.test.mjs tests/book-review.test.mjs",
     "test:skill": "node --test tests/skill.test.mjs tests/report-dom.test.mjs",
     "test:expert": "node --test tests/expert.test.mjs tests/practice.test.mjs tests/coach.test.mjs",
-    "test:core": "node --test tests/domain.test.mjs tests/integration.test.mjs",
+    "test:core": "node --test tests/domain.test.mjs tests/contracts.test.mjs tests/integration.test.mjs",
     "test:all": "npm run build && node scripts/test-all.mjs",
+    "prepack": "npm run build",
     "verify": "npm run format:check && npm run test:all",
     "format": "prettier --write src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs scripts/build-auth-probe.mjs scripts/auth-probe-server.mjs server/review-period.mjs tests/contracts.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs",
     "format:check": "prettier --check src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs scripts/build-auth-probe.mjs scripts/auth-probe-server.mjs server/review-period.mjs tests/contracts.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs"
@@ -45,11 +46,12 @@
   },
   "description": "Local-first WeRead reading companion: shelf/stats/notes sync, private reading cards and reviews via MCP.",
   "bin": {
-    "reading-buddy-mcp": "server/mcp.mjs"
+    "reading-buddy-mcp": "server/mcp-launcher.mjs"
   },
   "files": [
     "server/",
     "skills/",
+    "public/assets/",
     "dist/mcp/",
     "README.md",
     "LICENSE"

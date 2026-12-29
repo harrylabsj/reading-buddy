@@ -15,7 +15,10 @@ test('coach honors local dates, rest days, time budget and program end',()=>{
   }
   const adjusted=coach(p,'reflect',{revision,review:{week:1,takeaway:'轻一点',pace:'lighter'}},new Date('2026-12-30'));
   assert.equal(adjusted.weeks[1].minutes,5);
-  assert.throws(()=>coach(p,'reflect',{revision:adjusted.revision,review:{week:1,takeaway:'重改',pace:'more'}},new Date('2027-01-11')));
+  const updatedTakeaway=coach(p,'reflect',{revision:adjusted.revision,review:{week:1,takeaway:'补记更清楚的心得',pace:'lighter'}},new Date('2027-01-11'));
+  assert.equal(updatedTakeaway.weeks[0].review.takeaway,'补记更清楚的心得');
+  assert.equal(updatedTakeaway.weeks[0].review.pace,'lighter');
+  assert.throws(()=>coach(p,'reflect',{revision:updatedTakeaway.revision,review:{week:1,takeaway:'重改',pace:'more'}},new Date('2027-01-11')));
   assert.equal(coach(p,'today',{},new Date('2027-01-18')).state,'ended');
 });
 test('coach uses only opted-in context, no duplicate days or omitted titles',()=>{

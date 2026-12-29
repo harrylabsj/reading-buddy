@@ -1,5 +1,6 @@
 ---
 name: reading-buddy-connector
+version: 0.3.0
 description: 在用户确认的范围内查看个人微信读书书架、阅读统计和指定书籍笔记，并生成或保存读书卡片和阅读复盘。
 ---
 

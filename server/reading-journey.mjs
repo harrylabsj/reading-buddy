@@ -1,5 +1,5 @@
 import {bookmarkHistory} from './bookmarks.mjs';
-import {dayKey} from './domain.mjs';
+import {dayKey,normalizeText} from './domain.mjs';
 
 function invalid(message){ throw Object.assign(new Error(message),{status:400}); }
 
@@ -9,6 +9,7 @@ export const literal = text => text.replace(/\s+/gu,' ').trim()
   .replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
 export function readingJourney(profile,key,ids=[],offset=0){
+  if(!Number.isInteger(offset)||offset<0) invalid('翻页偏移量必须是非负整数。');
   const rows=bookmarkHistory(profile.bookmarkEntries,key).reverse();
   const date=row=>dayKey(new Date(row.savedAt),profile.settings.timeZone);
   const title=rows.at(-1).title;
@@ -21,7 +22,7 @@ export function readingJourney(profile,key,ids=[],offset=0){
   if(ids.length>10 || wanted.size!==ids.length || selected.length!==ids.length)
     invalid('请选择同一本书的 1 至 10 条不同记录。');
   const first=selected[0], last=selected.at(-1);
-  const same=first.judgment.trim()===last.judgment.trim();
+  const same=normalizeText(first.judgment)===normalizeText(last.judgment);
   const heading=selected.length===1?'共读起点':'观点变化卡';
   const lines=['# '+heading+' · 《'+literal(title)+'》'];
   if(selected.length>1) lines.push(same?'首尾判断文字相同，可对照依据。':'首尾表述不同，你的看法变了吗？');

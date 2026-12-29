@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { readerQuerySchema } from './readers-schema.mjs';
+const safeSlice = (v, n) => String(v ?? '').slice(0, Math.max(0, n)).replace(/[\uD800-\uDBFF]$/, '');
 
 const short = max => z.string().trim().min(1).max(max);
 const { bookId, chapterUid, range } = readerQuerySchema.shape;
@@ -34,8 +35,14 @@ export function comparisonLink(record) {
 }
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+function parseRange(value) {
+  if (typeof value !== 'string' || !/^\d+-\d+$/.test(value)) return null;
+  const [a, b] = value.split('-').map(Number);
+  return Number.isSafeInteger(a) && Number.isSafeInteger(b) && b > a ? [a, b] : null;
+}
 
 export function compareReading(profile, raw, offset = 0) {
+  if (!Number.isInteger(offset) || offset < 0) throw fail('翻页偏移量必须是非负整数。');
   const input = comparisonInput.parse(raw);
   const session = profile.readerDiscoveries.find(s => s.id === input.sessionId);
   if (!session) throw fail('当前空间没有这次段落发现记录。', 404);
@@ -45,11 +52,11 @@ export function compareReading(profile, raw, offset = 0) {
     throw fail('请选择同一本书、同一章节及原文范围的段落发现记录。');
   if (session.demo !== (profile.mode === 'demo')) throw fail('发现记录与当前模式不一致。');
 
-  const [start,end] = input.range.split('-').map(Number);
+  const [start,end] = parseRange(input.range) || [];
   const candidates = session.candidates.filter(c => {
-    const [a,b] = c.range.split('-').map(Number);
+    const bounds = parseRange(c.range);
     return c.source === 'thought' && c.chapterUid === input.chapterUid && c.quote.trim() &&
-      Number.isSafeInteger(a) && Number.isSafeInteger(b) && Math.min(b,end) > Math.max(a,start) &&
+      bounds && Math.min(bounds[1],end) > Math.max(bounds[0],start) &&
       reviewId.safeParse(c.reviewId).success;
   });
   if (input.pick === null || (!candidates.length && input.pick === undefined))
@@ -65,7 +72,7 @@ export function compareReading(profile, raw, offset = 0) {
         reviewId: c.reviewId,
         name: c.name,
         quote: c.quote,
-        content: c.content.slice(0, 500),
+        content: safeSlice(c.content, 500),
         truncated: c.truncated || c.content.length > 500
       }))
     };

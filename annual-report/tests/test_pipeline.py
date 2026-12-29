@@ -356,3 +356,33 @@ class ReportIntegrity(TestCase):
         self.assertEqual(result['total_hours'], round(21/60, 1))
         self.assertEqual(result['peak_month'], 2)
         self.assertEqual(result['monthly_days'][:2], [10, 11])
+
+    def test_models_reject_iso_week_dates_booleans_and_negative_note_counts(self):
+        for bad in [
+            dict(title='书', year=2026, days=[dict(date='2026-W01-5')]),
+            dict(title='书', year=True),
+            dict(title='书', year=2026, progress=True),
+            dict(title='书', year=2026, note_count=-1),
+            dict(title='书', year=2026, days=[dict(date='2026-01-01', minutes=True)]),
+        ]:
+            with self.assertRaises(ValueError):
+                Book.parse(bad)
+
+    def test_obsidian_keeps_plain_highlights_clears_quote_and_dedupes_across_years(self):
+        from src.sources import load_obsidian
+        (self.root / 'book.md').write_text(
+            '---\ntitle: 测试书\nlastReadDate: 2026-02-01\nnoteCount: 2\n---\n\n'
+            '# 读书笔记\n'
+            '> 第一段划线原文\n'
+            '⏱ 2025-12-20\n'
+            '一条独立的后续思考想法\n'
+            '⏱ 2026-01-15\n',
+            encoding='utf-8',
+        )
+        books = load_obsidian(self.root, 2026)
+        by_year = {b.year: b for b in books}
+        self.assertIn(2025, by_year)
+        self.assertIn(2026, by_year)
+        self.assertEqual(by_year[2025].notes[0].quote, '第一段划线原文')
+        self.assertEqual(by_year[2026].notes[0].quote, '')
+        self.assertIn('独立', by_year[2026].notes[0].thought)

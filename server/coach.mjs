@@ -43,14 +43,15 @@ export function coachView(profile,today){
   const current=weeks.find(w=>w.from<=today&&today<=w.to);
   const todayLog=plan.logs.find(l=>l.date===today);
   const active=!!current&&!plan.paused;
-  const state=today>weeks.at(-1).to?'ended':plan.paused?'paused':todayLog?'recorded':
+  const state=today>weeks.at(-1).to?'ended':plan.paused?'paused':today<plan.start?'upcoming':todayLog?'recorded':
     current?.dates.includes(today)?'ready':'rest';
   const next=weeks.flatMap(w=>w.dates).find(d=>d>today)??null;
   const pref=plan.usePortrait?profile.portrait?.selection:null;
   const due=plan.usePractice?practiceSummary(profile,today).due:0;
-  const actions=plan.useActions?(profile.actions??[]).filter(a=>a.status==='active'&&a.end<=today).length:0;
+  const actions=plan.useActions?(profile.actions??[]).filter(a=>a.status!=='closed'&&a.end<=today).length:0;
   const done=plan.logs.filter(l=>l.minutes>0).length;
   const elapsed=weeks.flatMap(w=>w.dates).filter(d=>d<=today).length;
+  const loggedUntilToday=plan.logs.filter(l=>l.date<=today).length;
   const guidance=[];
   if(state==='ready'){
     guidance.push('围绕“'+plan.goal+'”，读《'+current.book+'》 '+current.minutes+' 分钟。');
@@ -61,6 +62,7 @@ export function coachView(profile,today){
     if(pref?.style==='question')guidance.push('只追问一个你最在意的问题。');
     if(pref?.topics.length)guidance.push('可从你选过的话题“'+pref.topics[0]+'”切入。');
   }
+  if(state==='upcoming')guidance.push('计划将于 '+plan.start+' 开始，届时按日历提醒。');
   if(state==='rest')guidance.push('今天没有安排阅读，不用补做。');
   if(state==='paused')guidance.push('计划已暂停，恢复后沿用原来的日历。');
   if(state==='recorded')guidance.push(todayLog.minutes?'今天已记录阅读，不重复安排。':'今天已记为跳过。');
@@ -68,11 +70,12 @@ export function coachView(profile,today){
   if(active&&actions)guidance.push('另有 '+actions+' 项阅读实践到了复盘时间。');
   return {state,revision:rev,today,goal:plan.goal,style:pref?styles[pref.style]:undefined,
     week:current?.week,next:plan.paused?null:next,done,skipped:plan.logs.length-done,
-    unrecorded:Math.max(0,elapsed-plan.logs.length),totalMinutes:plan.logs.reduce((n,l)=>n+l.minutes,0),
+    unrecorded:Math.max(0,elapsed-loggedUntilToday),totalMinutes:plan.logs.reduce((n,l)=>n+l.minutes,0),
     guidance,weeks};
 }
 
 export function coach(profile,op,input,now=new Date()){
+  if(!['today','show','preview','create','clear','pause','resume','check','reflect'].includes(op))invalid('未知教练操作。');
   const today=dayKey(now,profile.settings.timeZone);
   const current=profile.coach?.plan;
   const view=()=>coachView(profile,today);
@@ -104,10 +107,10 @@ export function coach(profile,op,input,now=new Date()){
   }else if(op==='reflect'){
     const week=schedule(current)[req.review.week-1];
     if(!week||week.from>today)invalid('只能复盘已经开始的周。');
-    if(week.to<today&&req.review.pace!=='same')invalid('过去的周只能补记心得，不能回改历史节奏。');
     const old=current.reviews.find(r=>r.week===week.week);
-    if(week.to<today&&old)req.review.pace=old.pace;
-    current.reviews=current.reviews.filter(r=>r.week!==week.week).concat(req.review);
+    if(week.to<today&&req.review.pace!==(old?.pace??'same')&&req.review.pace!=='same')invalid('过去的周只能补记心得，不能回改历史节奏。');
+    const saved=week.to<today&&old?{...req.review,pace:old.pace}:{...req.review};
+    current.reviews=current.reviews.filter(r=>r.week!==week.week).concat(saved);
   }else invalid('未知教练操作。');
   profile.coach.revision=randomUUID();
   return view();

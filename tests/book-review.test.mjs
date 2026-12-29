@@ -66,3 +66,21 @@ test('large selections keep every note and both voices inside the model budget',
   assert.equal(r.sources.length,54);assert.ok(r.sources.every(n=>n.quote && n.thought && n.truncated));
   assert.ok(r.sources.reduce((a,n)=>a+n.quote.length+n.thought.length,0)<=12000);
 });
+
+test('review preserves material gap, blocks trivial or duplicated counter evidence, and respects user timezone',()=>{
+  const plan=run({options});
+  const {markdown}=run({options,planId:plan.planId,choice:1,draft});
+  assert.match(markdown,/材料缺口.*还缺更早的一段对照/);
+  assert.throws(()=>run({options:[{...options[0],counter:support[0]}]}),/反例引文不能与支持证据完全相同/);
+  assert.throws(()=>run({options:[{...options[0],support:[{source:'S1',field:'quote',exact:'她'}]}]}),/引文过短/);
+  const p=newProfile();
+  p.settings.timeZone='Asia/Shanghai';
+  const id='c'.repeat(64);
+  p.bookmarkEntries.push(
+    {id,parent:null,key:'manual-tz',title:'晨读',savedAt:'2026-12-28T16:30:00.000Z',question:'问',judgment:'我的想法在这里',nextQuestion:'下',source:{kind:'manual',excerpt:'天亮之前的故事'}},
+    {id,parent:null,key:'manual-tz',title:'晨读',savedAt:'2026-12-28T16:00:00.000Z',question:'问',judgment:'旧副本',nextQuestion:'下',source:{kind:'manual',excerpt:'旧摘录'}}
+  );
+  const res=buildBookReview(p,{selection:{bookmarkKey:'manual-tz',bookmarkIds:[id]}});
+  assert.equal(res.sources[0].date,'2026-12-29');
+  assert.equal(res.sources[0].thought,'我的想法在这里');
+});

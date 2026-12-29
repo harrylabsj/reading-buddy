@@ -6,7 +6,7 @@ import {
   inRange,
   validDate,
 } from '../server/review-period.mjs';
-import { assetUrl, readState, openReadingLink } from './transport.js';
+import { assetUrl, openReadingLink } from './transport.js';
 import React, { useState, useEffect } from 'react';
 import {
   BookOpen,
@@ -47,9 +47,11 @@ export function Today({ a }) {
         notify('这是示例书籍。连接微信读书后，即可继续读自己的书。');
         return;
       }
-      await request('book', { id: book.id });
-      const d = await readState('live'),
-        link = d.snapshot?.books.find((b) => b.id === book.id)?.deepLink;
+      let link = book.deepLink;
+      if (data.connection.connected) {
+        const res = await request('book', { id: book.id });
+        link = res?.deepLink || link;
+      }
       if (link) await openReadingLink(link);
       else setPrompt({ title: '继续阅读', book: true, text: book.title });
     });
@@ -102,7 +104,7 @@ export function Today({ a }) {
                 </strong>
               </div>
               <div className="progress-track">
-                <span style={{ width: (book.progress ?? 0) + '%' }} />
+                <span style={{ width: (book.done ? 100 : (book.progress ?? 0)) + '%' }} />
               </div>
               <p className="muted small">
                 {mins === null ? '今日时长待同步' : `今日已读 ${mins} 分钟`}
@@ -208,6 +210,7 @@ export function Today({ a }) {
                 className="outline"
                 onClick={() => {
                   a.setNoteBook(note.bookId);
+                  a.setFocusNoteId(note.id);
                   go('notes');
                 }}
               >
@@ -233,6 +236,9 @@ export function Shelf({ a }) {
     [filter, setFilter] = useState('reading'),
     [limit, setLimit] = useState(12),
     books = data.snapshot?.books || [];
+  const hasUnknown = books.some(
+    (b) => !b.done && b.progress === null && b.id !== data.settings.primaryBookId,
+  );
   const filtered = books
     .filter(
       (b) =>
@@ -241,7 +247,9 @@ export function Shelf({ a }) {
           ? b.done
           : filter === 'unread'
             ? !b.done && b.progress === 0
-            : !b.done && (b.progress > 0 || b.id === data.settings.primaryBookId)),
+            : filter === 'unknown'
+              ? !b.done && b.progress === null
+              : !b.done && (b.progress > 0 || b.id === data.settings.primaryBookId)),
     )
     .filter((b) => (b.title + b.author).toLowerCase().includes(query.toLowerCase()));
   return (
@@ -256,6 +264,7 @@ export function Shelf({ a }) {
           {[
             ['reading', '继续阅读'],
             ['unread', '未开始'],
+            ...(hasUnknown ? [['unknown', '进度待同步']] : []),
             ['finished', '已读完'],
             ['all', '全部电子书'],
           ].map(([id, label]) => (
@@ -314,7 +323,7 @@ export function Shelf({ a }) {
               <p>{b.author || '作者待同步'}</p>
               <div className="book-progress">
                 <div className="progress-track">
-                  <span style={{ width: (b.progress ?? 0) + '%' }} />
+                  <span style={{ width: (b.done ? 100 : (b.progress ?? 0)) + '%' }} />
                 </div>
                 <span>{b.done ? '读完' : b.progress === null ? '—' : b.progress + '%'}</span>
               </div>
@@ -364,22 +373,46 @@ export function Shelf({ a }) {
   );
 }
 export function Notes({ a }) {
-  const { data, mode, noteBook, setNoteBook, busy, act, request, notify, setDraft } = a,
-    [selected, setSelected] = useState(null),
+  const {
+      data,
+      mode,
+      noteBook,
+      setNoteBook,
+      focusNoteId,
+      setFocusNoteId,
+      busy,
+      act,
+      request,
+      notify,
+      setDraft,
+    } = a,
+    [selected, setSelected] = useState(focusNoteId),
     [reflection, setReflection] = useState(''),
     [noteLimit, setNoteLimit] = useState(80);
   const books = data.snapshot?.books || [],
+    notedIds = new Set((data.snapshot?.notes || []).map((n) => n.bookId)),
     choices = [
       ...new Map(
-        [books.find((b) => b.id === noteBook), ...books.slice(0, 100)].filter(Boolean).map((b) => [b.id, b]),
+        [
+          books.find((b) => b.id === noteBook),
+          ...books.filter((b) => notedIds.has(b.id)),
+          ...books.slice(0, 100),
+        ]
+          .filter(Boolean)
+          .map((b) => [b.id, b]),
       ).values(),
     ],
     notes = (data.snapshot?.notes || []).filter((n) => noteBook === 'all' || n.bookId === noteBook),
     note = notes.find((n) => n.id === selected) || notes[0];
-  useEffect(
-    () => setReflection(data.reflections.find((r) => r.noteId === note?.id)?.text || ''),
-    [note?.id, mode],
-  );
+  useEffect(() => {
+    if (focusNoteId) {
+      setSelected(focusNoteId);
+      setFocusNoteId(null);
+    }
+  }, [focusNoteId, setFocusNoteId]);
+  useEffect(() => {
+    setReflection(data.reflections.find((r) => r.noteId === note?.id)?.text || '');
+  }, [note?.id, mode, data.reflections]);
   const pick = (n) => {
     setSelected(n.id);
     setReflection(data.reflections.find((r) => r.noteId === n.id)?.text || '');
@@ -400,6 +433,7 @@ export function Notes({ a }) {
             onChange={(e) => {
               setNoteBook(e.target.value);
               setSelected(null);
+              setNoteLimit(80);
             }}
           >
             <option value="all">所有已载入笔记</option>
@@ -533,8 +567,12 @@ export function Review({ a }) {
     [period, setPeriod] = useState('weekly'),
     today = data.today,
     [start, setStart] = useState(periodRange(today).start),
-    [end, setEnd] = useState(today),
-    custom = period === 'custom',
+    [end, setEnd] = useState(today);
+  useEffect(() => {
+    setEnd((prev) => (prev > today ? today : prev));
+    setStart((prev) => (prev > today ? today : prev));
+  }, [today]);
+  const custom = period === 'custom',
     requestPeriod = custom ? { period, start, end } : { period },
     invalid = custom && (!validDate(start) || !validDate(end) || start > end || end > today),
     range = invalid ? null : periodRange(today, period, requestPeriod),
@@ -586,7 +624,9 @@ export function Review({ a }) {
         </button>
       </div>
       {invalid ? (
-        <p role="alert">请选择有效日期，开始不能晚于结束，结束不能晚于今天。</p>
+        <p className="inline-error" role="alert">
+          请选择有效日期，开始不能晚于结束，结束不能晚于今天。
+        </p>
       ) : (
         <>
           <section className="review-overview">

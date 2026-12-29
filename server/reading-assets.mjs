@@ -1,5 +1,6 @@
 import {z} from 'zod';
-import {dayKey} from './domain.mjs';
+import {dayKey,normalizeText} from './domain.mjs';
+import {dedupeBookmarkEntries} from './bookmarks.mjs';
 import {uniqueIds,selectRows,excerpt,invalid} from './cross-read.mjs';
 export {annualHtml} from './annual-report.mjs';
 
@@ -7,12 +8,13 @@ const year=z.number().int().min(1000).max(9999);
 const catalog=z.object({year,offset:z.number().int().min(0).default(0)}).strict();
 const selection=z.object({year,ids:uniqueIds(500),actionIds:z.array(z.string().uuid()).max(100).default([]),
   quoteIds:uniqueIds(100,0).default([])}).strict();
-const norm=s=>s.trim().replace(/\s+/gu,' ');
+const norm=normalizeText;
 const date=(p,row)=>dayKey(new Date(row.savedAt),p.settings.timeZone);
 const quoteFor=(p,r)=>({id:r.id,title:r.title,date:date(p,r),excerpt:excerpt(r),
   source:r.source.kind==='manual'?'手工摘录':r.source.chapter||'划线',truncated:!!r.source.truncated});
 
 export function quotes(p,op,input){
+  if(!['list','show','add','remove'].includes(op))invalid('请选择 list、show、add 或 remove。');
   if(op==='list'){
     const {offset}=z.object({offset:z.number().int().min(0).default(0)}).strict().parse(input);
     const all=p.favorites??[];
@@ -37,9 +39,11 @@ export function quotes(p,op,input){
 }
 
 export function annual(p,op,input){
+  if(!['catalog','report'].includes(op))invalid('请选择 catalog 或 report。');
   const req=(op==='catalog'?catalog:selection).parse(input);
   const within=s=>s?.startsWith(req.year+'-');
-  const records=p.bookmarkEntries.filter(r=>within(date(p,r))).sort((a,b)=>a.savedAt.localeCompare(b.savedAt));
+  const records=dedupeBookmarkEntries(p.bookmarkEntries).filter(r=>within(date(p,r)))
+    .sort((a,b)=>(Date.parse(a.savedAt)-Date.parse(b.savedAt))||(a.id<b.id?-1:a.id>b.id?1:0));
   const actions=(p.actions??[]).filter(a=>within(a.start)||within(a.outcome?.date)||a.logs.some(l=>within(l.date)));
   if(op==='catalog'){
     const page=a=>a.slice(req.offset,req.offset+30);
@@ -47,7 +51,6 @@ export function annual(p,op,input){
       actions:page(actions).map(a=>({id:a.id,sourceId:a.sourceId,start:a.start,end:a.end})),
       nextOffset:req.offset+30<Math.max(records.length,actions.length)?req.offset+30:null};
   }
-  if(op!=='report')invalid('请选择 catalog 或 report。');
   const ids=new Set(req.ids);
   const rows=records.filter(r=>ids.has(r.id));
   const chosen=actions.filter(a=>req.actionIds.includes(a.id));
@@ -78,7 +81,7 @@ export function annual(p,op,input){
     point.links.set(row.key,row.title);
     point.count++;
     const parent=byId.get(row.parent);
-    if(parent&&parent.key===row.key&&norm(parent.question)===q&&norm(parent.judgment)!==norm(row.judgment))
+    if(parent&&parent.key===row.key&&Date.parse(parent.savedAt)<=Date.parse(row.savedAt)&&norm(parent.question)===q&&norm(parent.judgment)!==norm(row.judgment))
       changes.push({title:row.title,question:q,before:parent.judgment,after:row.judgment,beforeDate:date(p,parent),date:d});
   }
 

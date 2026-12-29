@@ -1,6 +1,7 @@
 import {reviewPeriods,reviewLabels,inRange,reviewStats,coverageText} from './review-period.mjs';
 import {z} from 'zod';
-import {dayKey, duration, periodRange} from './domain.mjs';
+import {dayKey, duration, periodRange, safeSlice, normalizeText} from './domain.mjs';
+import {dedupeBookmarkEntries} from './bookmarks.mjs';
 import {noteCatalog} from './selection.mjs';
 
 const ids = z.array(z.string().min(1)).max(20).default([]);
@@ -21,8 +22,9 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
   });
   const date = stamp => formatter.format(new Date(stamp));
   const inside = day => inRange(day,range);
-  const entries = profile.bookmarkEntries || [];
-  const bookmarks = entries.filter(b => inside(date(b.savedAt))).sort((a,b) => a.savedAt.localeCompare(b.savedAt));
+  const byTime = (a,b) => (Date.parse(a.savedAt) - Date.parse(b.savedAt)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const entries = dedupeBookmarkEntries(profile.bookmarkEntries || []).sort(byTime);
+  const bookmarks = entries.filter(b => inside(date(b.savedAt)));
   const cards = profile.cards.filter(c => c.kind === 'card' && inside(date(c.updatedAt)));
   const notes = (profile.snapshot?.notes || []).filter(n => inside(n.date));
   const page = rows => rows.slice(offset,offset+30);
@@ -30,14 +32,14 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
   const byId = new Map(entries.map(b => [b.id,b]));
   const bookmarkCatalog = page(bookmarks).map(({id,title,savedAt,parent,key}) => {
     const prior = byId.get(parent);
-    return {id,title:title.slice(0,200),date:date(savedAt),
+    return {id,title:safeSlice(title,200),date:date(savedAt),
       ...(prior && prior.key === key && date(prior.savedAt) < range.start ? {priorId:prior.id} : {})};
   });
   const cardCatalog = page(cards).map(c => ({id:c.id,title:c.title,date:date(c.updatedAt)}));
   const pick = (rows, requested) => {
     const wanted = new Set(requested);
     const found = rows.filter(row => wanted.has(row.id));
-    if (found.length !== wanted.size) invalid('所选材料不存在、重复或不在本次复盘周期内。');
+    if (found.length !== wanted.size) invalid('所选材料不存在或不在本次复盘周期内。');
     return found;
   };
   const chosen = pick(bookmarks,bookmarkIds);
@@ -60,12 +62,13 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
     if (stats.readDays != null) parts.push('有效阅读天数　'+stats.readDays+' 天');
     else if (stats.source==='daily') parts.push('已记录的有效阅读天数　'+stats.recordedReadDays+' 天');
   }
-  if (!count && finished.length) parts.push('已核对的读完记录　'+finished.slice(0,30).map(b=>'《'+b.title.slice(0,200)+'》').join('、'));
+  if (!count && finished.length) parts.push('已核对的读完记录　'+finished.slice(0,30).map(b=>'《'+safeSlice(b.title,200)+'》').join('、'));
   const summary = '共读书签 '+bookmarks.length+' 条 · 读书卡片 '+cards.length+' 张 · 笔记 '+notes.length+' 条';
   const hint = total ? '请选出想回顾的书签、读书卡片或笔记。' : label+'还没有可选材料。贴一句你读过的话，就可以开始回顾。';
   let remaining = 12000, truncated = false;
   const take = (text, limit=800) => {
-    const excerpt = text.slice(0,Math.min(limit,remaining)).replace(/[\uD800-\uDBFF]$/, '');
+    if (!text) return '';
+    const excerpt = safeSlice(text, Math.min(limit, remaining));
     remaining -= excerpt.length;
     if (excerpt.length < text.length) truncated = true;
     return excerpt || '（已达节选上限）';
@@ -77,10 +80,10 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
     groups.get(entry.key).push(entry);
   }
   const seen = new Set();
-  const normalize = s => s.trim().replace(/\s+/gu,' ');
+  const normalize = normalizeText;
   for (const rows of groups.values()) {
     const last = rows.at(-1);
-    const lines = ['## 《'+last.title.slice(0,200)+'》', '共读问题　'+take(last.question,500)];
+    const lines = ['## 《'+safeSlice(last.title,200)+'》', '共读问题　'+take(last.question,500)];
     for (const [i,entry] of rows.entries()) {
       const {source,judgment} = entry;
       const when = prior.includes(entry) ? '此前' : rows.length === 1 ? '我的判断' : i === 0 ? '起初' : '后来';
@@ -89,13 +92,13 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
       const quote = source.kind === 'manual' ? source.excerpt : source.quote;
       if (quote) {
         seen.add(normalize(quote));
-        const sourceLabel=source.kind==='manual'?'手工摘录':'划线'+(source.chapter?' · '+source.chapter.slice(0,120):'');
+        const sourceLabel=source.kind==='manual'?'手工摘录':'划线'+(source.chapter?' · '+safeSlice(source.chapter,120):'');
         lines.push(sourceLabel+'　'+take(quote));
       }
       if (source.thought) lines.push('原有批注　'+take(source.thought));
       if (source.truncated) truncated=true;
     }
-    if((period==='weekly'||period==='last-week') && rows.length>1 && !truncated){
+    if((period==='weekly'||period==='last-week') && rows.length>1 && !truncated && normalize(rows[0].question)===normalize(last.question)){
       lines.push(normalize(rows[0].judgment)===normalize(last.judgment)
         ? '首尾判断文字相同，哪条依据让你更确定？'
         : '首尾表述不同，哪些想法改变了，哪些仍然保留？');
@@ -104,9 +107,9 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
     parts.push(lines.join('\n\n'));
   }
   for (const n of selectedNotes) {
-    const lines = ['## 《'+n.title.slice(0,200)+'》 '+n.chapter.slice(0,120)];
+    const lines = ['## 《'+safeSlice(n.title,200)+'》 '+safeSlice(n.chapter,120)];
     if (chosen.some(b=>b.source.kind==='note' && b.source.noteId===n.id &&
-        b.source.quote===n.quote && b.source.thought===n.thought)) continue;
+        b.source.quote===safeSlice(n.quote,800) && b.source.thought===safeSlice(n.thought,800))) continue;
     if (n.quote) seen.add(normalize(n.quote));
     if (n.thought) seen.add(normalize(n.thought));
     if (n.quote) lines.push('原文摘录　'+take(n.quote));

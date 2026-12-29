@@ -73,7 +73,11 @@ test('expert candidate archive is complete and does not contain a credential fix
   const listed=spawnSync('unzip',['-Z1',zip],{encoding:'utf8'});
   assert.equal(listed.status,0,listed.stderr);
   for(const name of ['reading-buddy-expert/.codebuddy-plugin/plugin.json','reading-buddy-expert/agents/reading-buddy-expert.md','reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs'])assert.match(listed.stdout,new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
-  assert.doesNotMatch(listed.stdout,/node_modules|workbuddy\//);
+  assert.doesNotMatch(listed.stdout,/node_modules|workbuddy\/|SUBMISSION\.md/);
+  const shaFile=`reading-buddy-expert-${expertVersion}.zip.sha256`;
+  assert.match(readFileSync(join(root,'dist','expert',shaFile),'utf8'),/^[a-f0-9]{64}  reading-buddy-expert-[\d.]+\.zip\n$/);
+  const checked=spawnSync('shasum',['-a','256','-c',shaFile],{cwd:join(root,'dist','expert'),encoding:'utf8'});
+  assert.equal(checked.status,0,checked.stderr);
 });
 
 test('packaged book review exports the approved Markdown offline and preserves existing files',()=>{
@@ -677,10 +681,11 @@ test('packaged expert emits complete JSON for a large saved card',t=>{
   assert.equal(result.card.body,body);
 });
 
-test('isolated auth probe only checks a synthetic marker and cannot run reading tools',async()=>{
+test('isolated auth probe only checks a synthetic marker and cannot run reading tools',async(t)=>{
   const built=spawnSync(process.execPath,['scripts/build-auth-probe.mjs'],{cwd:root,encoding:'utf8'});
   assert.equal(built.status,0,built.stderr);
   const dir=resolve(root,built.stdout.trim());
+  t.after(()=>rmSync(resolve(dir,'..'),{recursive:true,force:true}));
   const plugin=JSON.parse(readFileSync(join(dir,'.codebuddy-plugin/plugin.json'),'utf8'));
   assert.notEqual(plugin.name,'reading-buddy-expert');
   const server=JSON.parse(readFileSync(join(dir,plugin.dependencies.mcpServers),'utf8')).mcpServers[plugin.name];

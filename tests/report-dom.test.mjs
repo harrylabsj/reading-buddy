@@ -175,7 +175,15 @@ test('report UI: notes keep thought-only content and the book filter can switch 
 });
 
 test('report UI: malicious note payload is present only as inert text; links and covers are sanitized',()=>{
-  const {document,opened}=renderReport(syntheticProfile());
+  const p=syntheticProfile();
+  p.snapshot.books.unshift(
+    {id:'short-cover-6',title:'六字域封面',author:'甲',cover:'https://foo.io/x.png',progress:5,done:false,lastRead:7,deepLink:'https://attacker.com/phish',rating:null,weeklySeconds:null,reviewCount:null,highlightCount:null,bookmarkCount:null,finishDate:null,notesFetchedAt:null},
+    {id:'short-cover-7',title:'七字域封面',author:'乙',cover:'https://evil.cc/x.png',progress:5,done:false,lastRead:8,deepLink:'https://i.weread.qq.com/web/reader/ok',rating:null,weeklySeconds:null,reviewCount:null,highlightCount:null,bookmarkCount:null,finishDate:null,notesFetchedAt:null},
+    {id:'short-cover-8',title:'八字域封面',author:'丙',cover:'https://evil.com/x.png',progress:5,done:false,lastRead:9,deepLink:null,rating:null,weeklySeconds:null,reviewCount:null,highlightCount:null,bookmarkCount:null,finishDate:null,notesFetchedAt:null},
+    {id:'demo-jpeg',title:'示例封面书',author:'丁',cover:'/assets/demo-book.jpg',progress:5,done:false,lastRead:10,deepLink:null,rating:null,weeklySeconds:null,reviewCount:null,highlightCount:null,bookmarkCount:null,finishDate:null,notesFetchedAt:null},
+  );
+  const {document,opened,html}=renderReport(p);
+  assert.match(html,/Content-Security-Policy/);
   const list=document.getElementById('notes-list');
   assert.ok(list.textContent.includes('</script><script>alert(1)</script>'),'负载必须完整呈现为纯文本');
   assert.ok(list.textContent.includes('<img src=x onerror=alert(1)>'));
@@ -183,18 +191,30 @@ test('report UI: malicious note payload is present only as inert text; links and
   assert.deepEqual(liveTags,[],'笔记区域不得生成 script/iframe/img 元素');
   // 封面白名单：不允许的 https 主机与 javascript: 协议都用占位符
   assert.ok(!list.textContent.includes('https://evil.example.com/x'),'恶意 deepLink 不得以链接形式出现');
-  // 书架中的坏封面/坏链接
+  // 书架中的坏封面/坏链接（包括 6/7/8 字符和 12 字符短域名绕过回归）
   const grid=document.getElementById('shelf-grid');
   const cards=grid.children.filter(c=>c.tagName==='ARTICLE');
   const badCover=cards.find(c=>c.textContent.includes('协议外封面之书'));
   assert.ok(badCover.textContent.includes('封面暂不可用'),'javascript: 封面必须降级为占位符');
+  for(const title of ['六字域封面','七字域封面','八字域封面']){
+    const card=cards.find(c=>c.textContent.includes(title));
+    assert.ok(card.textContent.includes('封面暂不可用'),title+' 必须被封面白名单拦截');
+  }
+  const jpegCard=cards.find(c=>c.textContent.includes('示例封面书'));
+  assert.ok(!jpegCard.textContent.includes('封面暂不可用'),'内嵌 JPEG 演示封面必须正常渲染');
+  const phishCard=cards.find(c=>c.textContent.includes('六字域封面'));
+  assert.equal(phishCard.children.find(c=>c.tagName==='BUTTON').disabled,true,'12 字符攻击域名必须被链接白名单拦截');
+  const subDomainCard=cards.find(c=>c.textContent.includes('七字域封面'));
+  const subBtn=subDomainCard.children.find(c=>c.tagName==='BUTTON');
+  assert.equal(subBtn.disabled,false,'合法 weread.qq.com 子域名应允许打开');
+  fire(subBtn,'click');
   const badLink=cards.find(c=>c.textContent.includes('坏链接之书'));
   const btn=badLink.children.find(c=>c.tagName==='BUTTON');
   assert.equal(btn.disabled,true,'非微信读书域名 deepLink 不得可点击');
   const goodLink=cards.find(c=>c.textContent.includes('进度之书'));
   const goodBtn=goodLink.children.find(c=>c.tagName==='BUTTON');
   fire(goodBtn,'click');
-  assert.deepEqual(opened,['https://weread.qq.com/web/reader/a'],'只允许打开微信读书域名链接');
+  assert.deepEqual(opened,['https://i.weread.qq.com/web/reader/ok','https://weread.qq.com/web/reader/a'],'只允许打开微信读书域名及其合法子域名链接');
 });
 
 test('reader UI ranks by content, switches evidence views, and keeps demo readers unlinked',()=>{

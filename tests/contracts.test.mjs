@@ -25,6 +25,7 @@ test('local version lines match their manifests and README, independently of sub
   assert.equal(json(`${expert}/.codebuddy-plugin/plugin.json`).version, expertVersion);
   assert.equal(skillManifest(`${expert}/skills/reading-buddy/SKILL.md`), expertVersion);
   assert.equal(skillManifest('skills/reading-buddy/SKILL.md'), skillVersion);
+  assert.equal(skillManifest('workbuddy/skills/reading-buddy/SKILL.md'), connectorVersion);
   assert.equal(json('workbuddy/connector-meta.json').version, legacyConnectorVersion);
 
   const readme = read('README.md');

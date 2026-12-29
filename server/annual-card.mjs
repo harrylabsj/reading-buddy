@@ -51,22 +51,26 @@ export function seascape(){
 
 // Leave space for wide glyphs and move closing punctuation with its word.
 export function cardLines(question){
-  const chars=Array.from(question);
-  if(chars.length>36 || /[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069\ufffe\uffff]/u.test(question))return null;
+  const text=String(question??'').trim();
+  const chars=Array.from(text);
+  if(!chars.length || chars.length>36 || /[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069\ufffe\uffff]/u.test(text))return null;
   const lines=[];
   while(chars.length){
     let n=Math.ceil(chars.length/Math.ceil(chars.length/9));
     const comma=chars.slice(Math.ceil(n*.6)-1,n).findIndex(c=>'，。；、：？！'.includes(c));
     if(comma>=0&&chars.length>n)n=Math.ceil(n*.6)+comma;
     while(n>1&&(/[，。；、：？！）》」”.,!?]/u.test(chars[n]??'')||/[（《「“]/u.test(chars[n-1])))n--;
-    lines.push(chars.splice(0,n).join('').trim());
+    const line=chars.splice(0,n).join('').trim();
+    if(line)lines.push(line);
   }
-  return lines.length<=4?lines:null;
+  return lines.length>0&&lines.length<=4?lines:null;
 }
 
 export function cardImage(year,{caption,lines,kicker},render){
-  const size=Math.min(lines.length>3?48:60,Math.floor(488/Math.max(...lines.map(l=>Array.from(l).length))));
-  const title=lines.map((line,i)=>`<text x="46" y="${Math.round(219+(i-(lines.length-1)/2)*size*1.2)}">${escapeText(line)}</text>`).join('');
+  const safeLines=(lines||[]).filter(l=>Array.from(l).length>0);
+  const longest=Math.max(1,...safeLines.map(l=>Array.from(l).length));
+  const size=Math.min(safeLines.length>3?48:60,Math.floor(488/longest));
+  const title=safeLines.map((line,i)=>`<text x="46" y="${Math.round(219+(i-(safeLines.length-1)/2)*size*1.2)}">${escapeText(line)}</text>`).join('');
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440" viewBox="0 0 600 800">
     <rect width="600" height="800" fill="${ink}"/>
     <g fill="${paper}" font-family="PingFang SC, Microsoft YaHei, sans-serif">

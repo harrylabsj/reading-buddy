@@ -1,12 +1,18 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { ArrowSquareOut, Copy, DownloadSimple, FloppyDisk, Sparkle } from '@phosphor-icons/react';
 import { Modal } from './components.jsx';
 import { downloadText, openReadingLink, sendToWorkBuddy } from './transport.js';
 
 export function DraftDialog({ a, draft }) {
-  const { act, busy, error, notify, request, setDraft, setPrompt } = a;
+  const { act, busy, error, toast, notify, request, setDraft, setPrompt } = a;
+  const safeName = (draft.title || '').trim().replace(/[/\\:*?"<>|\x00-\x1f]/g, '-') || 'reading-card';
   return (
-    <Modal title={draft.id ? '编辑已保存内容' : '让这次阅读，留在纸上'} onClose={() => setDraft(null)} wide>
+    <Modal
+      title={draft.id ? '编辑已保存内容' : '让这次阅读，留在纸上'}
+      onClose={() => setDraft(null)}
+      notice={toast}
+      wide
+    >
       {error && (
         <p className="inline-error" role="alert">
           {error}
@@ -20,6 +26,7 @@ export function DraftDialog({ a, draft }) {
         标题
         <input
           value={draft.title}
+          disabled={busy === 'save'}
           onChange={(e) => setDraft({ ...draft, title: e.target.value })}
           maxLength={200}
         />
@@ -29,6 +36,7 @@ export function DraftDialog({ a, draft }) {
         <textarea
           className="draft-textarea"
           value={draft.body}
+          disabled={busy === 'save'}
           onChange={(e) => setDraft({ ...draft, body: e.target.value })}
           maxLength={100000}
         />
@@ -43,7 +51,7 @@ export function DraftDialog({ a, draft }) {
                 id: draft.id,
                 title: draft.title,
                 body: draft.body,
-                kind: draft.kind,
+                kind: draft.reviewPeriod || draft.kind,
                 noteIds: draft.noteIds || [],
                 origin: draft.origin || 'local',
               });
@@ -57,10 +65,8 @@ export function DraftDialog({ a, draft }) {
         </button>
         <button
           className="outline"
-          disabled={!!busy}
-          onClick={() =>
-            act('export', () => downloadText(draft.title.replace(/[/\\:*?"<>|]/g, '-') + '.md', draft.body))
-          }
+          disabled={!!busy || !draft.body.trim()}
+          onClick={() => act('export', () => downloadText(safeName + '.md', draft.body))}
         >
           <DownloadSimple size={18} />
           导出 Markdown
@@ -68,7 +74,7 @@ export function DraftDialog({ a, draft }) {
         {draft.kind === 'card' && (
           <button
             className="text-button"
-            disabled={!!busy}
+            disabled={!!busy || !draft.noteIds?.length}
             onClick={() =>
               act('workbuddy', async () => {
                 const prepared = await request('prepare-workbuddy', {
@@ -89,9 +95,34 @@ export function DraftDialog({ a, draft }) {
 }
 
 export function HandoffDialog({ a, prompt }) {
-  const { act, embedded, notify, setPrompt } = a;
+  const { act, busy, error, toast, embedded, notify, setPrompt } = a;
+  const fieldRef = useRef();
+  const copyPrompt = async () => {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(prompt.text);
+        notify('已复制。');
+        return;
+      } catch {}
+    }
+    const el = fieldRef.current;
+    if (el) {
+      el.focus();
+      el.select();
+      if (document.execCommand?.('copy')) {
+        notify('已复制。');
+        return;
+      }
+    }
+    throw Error('当前环境禁止自动复制，请直接复制上方选中的文字。');
+  };
   return (
-    <Modal title={prompt.title} onClose={() => setPrompt(null)}>
+    <Modal title={prompt.title} onClose={() => setPrompt(null)} notice={toast}>
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
       <p className="muted">
         {prompt.book
           ? '当前接口没有返回阅读链接，复制书名后前往微信读书。'
@@ -99,11 +130,18 @@ export function HandoffDialog({ a, prompt }) {
             ? '确认发送后，WorkBuddy 会读取这些选定笔记用于模型处理；不会读取整个笔记库。'
             : '复制任务到已连接读书搭子的 WorkBuddy。只有所选笔记会用于生成，不会发送整个书架。'}
       </p>
-      <textarea className="handoff-prompt" aria-label="接续任务" readOnly value={prompt.text} />
+      <textarea
+        ref={fieldRef}
+        className="handoff-prompt"
+        aria-label="接续任务"
+        readOnly
+        value={prompt.text}
+      />
       <div className="modal-actions">
         {embedded && !prompt.book && (
           <button
             className="primary"
+            disabled={!!busy}
             onClick={() =>
               act('send', async () => {
                 await sendToWorkBuddy(prompt.text);
@@ -117,13 +155,9 @@ export function HandoffDialog({ a, prompt }) {
           </button>
         )}
         <button
-          className="primary"
-          onClick={() =>
-            act('copy', async () => {
-              await navigator.clipboard.writeText(prompt.text);
-              notify('已复制。');
-            })
-          }
+          className={embedded && !prompt.book ? 'outline' : 'primary'}
+          disabled={!!busy}
+          onClick={() => act('copy', copyPrompt)}
         >
           <Copy size={18} />
           复制{prompt.book ? '书名' : '任务'}
@@ -131,6 +165,7 @@ export function HandoffDialog({ a, prompt }) {
         {prompt.book && (
           <button
             className="outline"
+            disabled={!!busy}
             onClick={() => act('link', () => openReadingLink('https://weread.qq.com/'))}
           >
             打开微信读书 <ArrowSquareOut size={18} />

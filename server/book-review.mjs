@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { safeLink } from './domain.mjs';
+import { dayKey, safeLink, safeSlice } from './domain.mjs';
+import { dedupeBookmarkEntries } from './bookmarks.mjs';
 
 const text = max => z.string().trim().min(1).max(max);
 const fail = message => Object.assign(new Error(message), { status: 400 });
@@ -48,12 +49,13 @@ function gather(profile, selection) {
       if (!n) throw fail('所选笔记不在当前账户的指定书籍中。');
       return {...n,origin:'微信读书笔记'};
     });
+    const latestBookmarks = new Map(dedupeBookmarkEntries(profile.bookmarkEntries).map(b => [b.id, b]));
     const bookmarks = bookmarkIds.map(id => {
-      const b = profile.bookmarkEntries.find(b => b.id === id && b.key === key);
-      if (!b) throw fail('所选共读书签不在当前账户的指定书籍中。');
+      const b = latestBookmarks.get(id);
+      if (!b || b.key !== key) throw fail('所选共读书签不在当前账户的指定书籍中。');
       return {id:b.id, title:b.title, origin:'共读书签', chapter:b.source.chapter ?? '',
         quote:b.source.kind === 'manual' ? b.source.excerpt : b.source.quote,
-        thought:b.judgment, date:b.savedAt.slice(0,10), sourceTruncated:b.source.truncated};
+        thought:b.judgment, date:dayKey(new Date(b.savedAt), profile.settings.timeZone), sourceTruncated:b.source.truncated};
     });
     rows = [...notes,...bookmarks];
     title = profile.snapshot?.books.find(b => b.id === bookId)?.title ?? rows[0].title;
@@ -62,11 +64,11 @@ function gather(profile, selection) {
   const perNote = Math.floor(12000 / rows.length);
   const sources = rows.map((n,i) => {
     const thoughtLength = Math.min(800, n.thought.length, Math.max(perNote - n.quote.length, Math.ceil(perNote/2)));
-    const quote = n.quote.slice(0, Math.min(800, perNote - thoughtLength));
-    const thought = n.thought.slice(0, Math.min(800, perNote - quote.length));
+    const quote = safeSlice(n.quote, Math.min(800, perNote - thoughtLength));
+    const thought = safeSlice(n.thought, Math.min(800, perNote - quote.length));
     const link = safeLink(n.deepLink);
     return {
-      ref:'S'+(i+1), id:n.id, origin:n.origin, chapter:(n.chapter ?? '').slice(0,120), date:n.date ?? '',
+      ref:'S'+(i+1), id:n.id, origin:n.origin, chapter:safeSlice(n.chapter ?? '', 120), date:n.date ?? '',
       link:link && !/[<>\\\s]/u.test(link) ? link : null, quote, thought,
       truncated:quote.length < n.quote.length || thought.length < n.thought.length || Boolean(n.sourceTruncated)
     };
@@ -74,7 +76,7 @@ function gather(profile, selection) {
   return { title, sources };
 }
 
-const inline = s => s.replace(/[\r\n]+/g,' ').replace(/[\\`*_{}\[\]()<>#!|~$^=]/g,c=>'\\'+c);
+const inline = s => s.replace(/[\r\n]+/g,' ').replace(/[\\`*_{}\[\]()<>#!|~$^=+-]/g,c=>'\\'+c).replace(/^(\d+)\./,'$1\\.');
 
 function render(title, sources, chosen, article, demo) {
   const refs = chosen.counter ? [...chosen.support,chosen.counter] : chosen.support;
@@ -95,7 +97,7 @@ function render(title, sources, chosen, article, demo) {
     return '[^'+index+']: '+location+' · '+label+'：“'+inline(ref.exact)+'”' +
       (n.link ? ' · [打开原笔记](<'+n.link+'>)' : '');
   });
-  return ['# '+inline(article.title),...paragraphs,'---',...footnotes,
+  return ['# '+inline(article.title),...paragraphs,'**材料缺口**：'+inline(chosen.gap),'---',...footnotes,
     (demo ? '虚构示例 · ' : '')+'根据读者选定的笔记，由 AI 协助整理。',''].join('\n\n');
 }
 
@@ -109,9 +111,13 @@ export function buildBookReview(profile, raw) {
   const options = input.options;
   if (new Set(options.map(o=>o.claim)).size !== options.length) throw fail('请合并重复的论点。');
   for (const o of options) {
+    if (o.counter && o.support.some(s => s.source === o.counter.source && s.field === o.counter.field && s.exact === o.counter.exact))
+      throw fail('反例引文不能与支持证据完全相同。');
     for (const e of [...o.support,...(o.counter ? [o.counter] : [])]) {
       const n = sources.find(s => s.ref === e.source);
       if (!n || !n[e.field].includes(e.exact)) throw fail('引文与所选材料或引文类别不符，请核对逐字出处。');
+      if (Array.from(e.exact).length < 4 && e.exact !== n[e.field].trim())
+        throw fail('引文过短，请提供至少 4 个字符的连续逐字出处。');
     }
   }
   const planId = createHash('sha256').update(JSON.stringify([profile.mode,title,sources,options])).digest('hex');

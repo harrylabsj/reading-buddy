@@ -1,5 +1,5 @@
 import {protocolVersion,newerProtocol} from './versions.mjs';
-import {mkdirSync,readFileSync,writeFileSync,renameSync,existsSync,chmodSync,openSync,closeSync,unlinkSync,statSync,readdirSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync,renameSync,existsSync,chmodSync,openSync,closeSync,unlinkSync,statSync,readdirSync,rmSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {homedir} from 'node:os';
 import {createHash,randomBytes} from 'node:crypto';
@@ -13,7 +13,7 @@ function platformBase(kind){if(process.platform==='win32')return kind==='data'?(
 const dataDirDefault=skillMode||offlineSkill?join(platformBase('data'),'ReadingBuddy'):'./data';
 export const dataDir=resolve(process.env.READING_DATA_DIR||dataDirDefault);
 mkdirSync(dataDir,{recursive:true,mode:0o700});
-export function writePrivate(file,text){const tmp=file+'.'+randomBytes(5).toString('hex')+'.tmp';writeFileSync(tmp,text,{mode:0o600});renameSync(tmp,file);chmodSync(file,0o600);return file;}
+export function writePrivate(file,text){const tmp=file+'.'+randomBytes(5).toString('hex')+'.tmp';try{writeFileSync(tmp,text,{mode:0o600});renameSync(tmp,file);chmodSync(file,0o600);return file;}catch(err){rmSync(tmp,{force:true});throw err;}}
 export function writeJson(file,value){writePrivate(file,JSON.stringify(value));}
 const keyPattern=/^wrk-[A-Za-z0-9_-]{8,}$/;
 export const configDir=resolve(process.env.READING_CONFIG_DIR||join(platformBase('config'),'ReadingBuddy'));
@@ -36,12 +36,32 @@ export function credentialInfo(){const key=getKey();const fromEnv=!!process.env.
 export const accountId=()=>{const key=getKey();return key?fingerprint(key):'unconnected';};
 function filename(mode){return join(dataDir,mode==='demo'?'demo.json':`profile-${accountId()}.json`);}
 export const profileFile=mode=>filename(mode);
+function clearStaleLock(lock,staleMs=10000){
+ let info;try{info=statSync(lock);}catch{return false;}
+ let stale=false;
+ try{
+  const raw=readFileSync(lock,'utf8');
+  if(!raw.trim()){stale=Date.now()-info.mtimeMs>staleMs;}
+  else{
+   const owner=JSON.parse(raw);
+   if(Number.isInteger(owner.pid)&&owner.pid>0){try{process.kill(owner.pid,0);}catch(err){if(err.code==='ESRCH')stale=true;}}
+   else stale=Date.now()-info.mtimeMs>staleMs;
+  }
+ }catch{stale=Date.now()-info.mtimeMs>staleMs;}
+ if(!stale)return false;
+ try{const latest=statSync(lock);if(latest.ino!==info.ino||latest.mtimeMs!==info.mtimeMs)return false;unlinkSync(lock);return true;}
+ catch(err){return err.code==='ENOENT';}
+}
+function releaseLock(fd,lock){
+ try{closeSync(fd);}catch{}
+ try{unlinkSync(lock);}catch(err){if(err.code!=='ENOENT')throw err;}
+}
 function locked(path,fn){const lock=path+'.lock',deadline=Date.now()+2500;let fd;
  while(fd===undefined){try{fd=openSync(lock,'wx',0o600);writeFileSync(fd,JSON.stringify({pid:process.pid}));}catch(e){if(e.code!=='EEXIST')throw e;
-  try{const owner=JSON.parse(readFileSync(lock,'utf8'));try{process.kill(owner.pid,0);}catch(e){if(e.code==='ESRCH'){unlinkSync(lock);continue;}}}catch{}
+  if(clearStaleLock(lock))continue;
   if(Date.now()>deadline)throw Error('阅读数据正在保存，请稍后重试。');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
  }}
- try{return fn();}finally{closeSync(fd);unlinkSync(lock);}
+ try{return fn();}finally{releaseLock(fd,lock);}
 }
 function load(path,mode){let p;if(existsSync(path))p=profileSchema.parse(JSON.parse(readFileSync(path,'utf8')));else{p=mode==='demo'?demoProfile():newProfile();writeJson(path,p);}
  if(mode==='demo'&&p.snapshot?.weekly?.end!==dayKey(new Date(),p.settings.timeZone)){p.snapshot=demoProfile(p.settings.timeZone).snapshot;writeJson(path,p);}return p;
@@ -56,13 +76,12 @@ export function acquireSyncLease(identity=accountId()) {
  for(let attempt=0;attempt<2;attempt++){
   try{fd=openSync(path,'wx',0o600);writeFileSync(fd,JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));break;}
   catch(e){if(e.code!=='EEXIST')throw e;
-   try{const owner=JSON.parse(readFileSync(path,'utf8'));if(Number.isInteger(owner.pid)&&owner.pid>0){try{process.kill(owner.pid,0);}catch(err){if(err.code==='ESRCH'){unlinkSync(path);continue;}}}}
-   catch{}
+   if(clearStaleLock(path))continue;
    throw Object.assign(Error('本账户已有同步任务，请等待完成后重试。'),{status:409});
   }
  }
  if(fd===undefined)throw Object.assign(Error('同步任务暂时无法启动，请稍后重试。'),{status:409});
- let released=false;return ()=>{if(released)return;released=true;closeSync(fd);unlinkSync(path);};
+ let released=false;return ()=>{if(released)return;released=true;releaseLock(fd,path);};
 }
 const requestStatePath=identity=>join(dataDir,`request-state-${identity}.json`);
 export function retryDeadline(identity=accountId()){try{const value=JSON.parse(readFileSync(requestStatePath(identity),'utf8')).retryAfter;return Number.isFinite(value)?value:0;}catch{return 0;}}
