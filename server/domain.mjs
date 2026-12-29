@@ -8,7 +8,16 @@ import { z } from 'zod';
 import { bookmarkEntrySchema } from './bookmarks.mjs';
 import {readerSessionSchema} from './readers-schema.mjs';
 
-export const dayKey = (date = new Date(), zone = 'Asia/Shanghai') => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+// Catalog scans usually format thousands of dates in one zone. Keep only
+// the last formatter so switching profiles cannot grow a global zone cache.
+let lastDayFormat;
+export function dayKey(date = new Date(), zone = 'Asia/Shanghai') {
+  if (!lastDayFormat || lastDayFormat.zone !== zone) {
+    const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    lastDayFormat = { zone, formatter };
+  }
+  return lastDayFormat.formatter.format(date);
+}
 export const finite = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 export const safeSlice = (value, max) => String(value ?? '').slice(0, Math.max(0, max)).replace(/[\uD800-\uDBFF]$/, '');
 export const normalizeText = value => String(value ?? '').normalize('NFC').replace(/\s+/gu, ' ').trim();
