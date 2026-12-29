@@ -107,7 +107,7 @@ npm run format:check  # 检查 src、MCP/服务模块和新增的版本、验证
 npm run format        # 写回上述文件的格式
 ```
 
-全量流程先构建前端、Sites 和 MCP，再串行运行 `tests/*.test.mjs`（部分套件会重建同一打包目录），最后检查年鉴脚本语法并运行 Python 单元测试。构建和打包会刷新 `dist/` 下的对应产物。也可分别执行 `test:mcp`、`test:cli`、`test:skill`、`test:expert`；`test:sites` 需先构建。历史界面验收记录见 [design-qa.md](design-qa.md)。
+全量流程先构建前端和 Sites，再打包一次连接器（含 MCP），串行运行 `tests/*.test.mjs`。专家套件只打包一次，独立运行套件时仍会重新打包。测试完成后检查年鉴脚本语法并运行 Python 单元测试。构建和打包会刷新 `dist/` 下的对应产物。也可分别执行 `test:mcp`、`test:cli`、`test:skill`、`test:expert`；`test:sites` 需先构建。历史界面验收记录见 [design-qa.md](design-qa.md)。
 
 ## 素材
 
