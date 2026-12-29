@@ -1,3 +1,4 @@
+import {skillVersion} from '../server/versions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -52,6 +53,8 @@ test('built Skill launches from a path with spaces and an arbitrary cwd without 
   const bin=join(spaced,'scripts','reading-buddy.mjs');
   const status=spawnSync(process.execPath,[bin,'status','--mode','demo'],{cwd:other,encoding:'utf8',env});
   assert.equal(status.status,0,status.stderr);
+  const doctor=spawnSync(process.execPath,[bin,'doctor','--mode','demo'],{cwd:other,encoding:'utf8',env});
+  assert.equal(JSON.parse(doctor.stdout).version,`${skillVersion}-skill`);
   const json=JSON.parse(status.stdout);
   assert.equal(json.ok,true);assert.equal(json.mode,'demo');
   // Skill 模式的凭证管理可用且使用隔离配置目录

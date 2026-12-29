@@ -58,7 +58,7 @@ def classify(b):
             b.domain = scores.most_common(1)[0][0] if sum(scores.values()) else '未分类'
     total_notes = max(len(b.notes), b.note_count)
     density = total_notes/max(1,len(b.days))
-    minutes = sum(d.minutes for d in b.days)
+    minutes = sum(d.minutes for d in b.days if d.minutes is not None)
     night = sum(d.hour is not None and (d.hour>=22 or d.hour<5) for d in b.days)
     if b.progress is not None and b.progress<5 and total_notes<3:
         return 2
@@ -156,7 +156,7 @@ def trace(b,n):
 def focus(b):
     times = Counter()
     for d in b.days:
-        if d.chapter:
+        if d.chapter and d.minutes is not None:
             times[d.chapter] += d.minutes
     loc = times.most_common(1)[0] if times else None
     return '《'+b.title+'》 · '+b.domain+' · '+(f'{loc[0]}，累计 {loc[1]:.0f} 分钟' if loc else b.chapter or '未记录章节')
@@ -193,7 +193,7 @@ def roundtable(notes,active):
         if len(rows)==3:
             break
     if not rows:
-        rows = [['基于书单与阅读停留章节的隐性画像']+[focus(b) for b in sorted(active,key=lambda b:-sum(d.minutes for d in b.days))[:3]]+['哪些章节值得再读一次？']]
+        rows = [['基于书单与阅读停留章节的隐性画像']+[focus(b) for b in sorted(active,key=lambda b:-sum(d.minutes for d in b.days if d.minutes is not None))[:3]]+['哪些章节值得再读一次？']]
     return rows
 
 
@@ -204,7 +204,11 @@ def signals(notes,active):
     rebel = max(((b,n) for b,n in thoughts if re.search(DISSENT,n.thought)),
                 key=lambda p:(len(re.findall(DISSENT,p[1].thought)),len(p[1].thought)),default=None)
     if not thoughts:
-        return ['停留最久 · '+focus(max(active,key=lambda b:sum(d.minutes for d in b.days))) if active else '第一章随时可以开始',
+        timed = [b for b in active if any(d.minutes for d in b.days)]
+        highlight = '阅读足迹 · '+focus(active[0]) if active else '第一章随时可以开始'
+        if timed:
+            highlight = '已记录时长最长 · '+focus(max(timed, key=lambda b:sum(d.minutes or 0 for d in b.days)))
+        return [highlight,
                 '留给下次的问题 · 有哪一页让你想多停一会儿？','年度精神影集片名',
                 '《在'+('与'.join(dict.fromkeys(b.domain for b in active[:2])) or '春天')+'之间》']
     words = Counter(w for _,n in thoughts for w in set(re.findall(r'(?=([\u4e00-\u9fff]{2}))',n.thought)))
@@ -278,18 +282,25 @@ def detect_template(active, notes, layers, forced='auto'):
 def build_rhythm(active, year, daily=None):
     if daily and daily.get('monthly_hours'):
         return daily
-    monthly_hours = [0.0] * 12
+    monthly_minutes = [0.0] * 12
     monthly_days = [0] * 12
+    seen_days = set()
+    measured = missing = False
     for b in active:
-        seen_days = set()
         for d in b.days:
-            if d.date.startswith(f'{year}-'):
-                m = int(d.date[5:7]) - 1
-                monthly_hours[m] = round(monthly_hours[m] + max(0.2, d.minutes / 60), 1)
-                if d.date not in seen_days:
-                    monthly_days[m] += 1
-                    seen_days.add(d.date)
-    peak_m = max(range(12), key=lambda i: monthly_hours[i])
+            if not d.date.startswith(f'{year}-'):
+                continue
+            m = int(d.date[5:7]) - 1
+            if d.minutes is None:
+                missing = True
+            else:
+                measured = True
+                monthly_minutes[m] += d.minutes
+            if d.date not in seen_days:
+                monthly_days[m] += 1
+                seen_days.add(d.date)
+    peak_m = max(range(12), key=lambda i: monthly_minutes[i])
+    monthly_hours = [round(minutes / 60, 1) for minutes in monthly_minutes]
     return dict(
         source='book_days',
         days_tracked=sum(monthly_days),
@@ -297,9 +308,10 @@ def build_rhythm(active, year, daily=None):
         monthly_hours=monthly_hours,
         monthly_days=monthly_days,
         monthly_goals=[0] * 12,
-        total_hours=round(sum(monthly_hours), 1),
-        peak_month=peak_m + 1 if monthly_hours[peak_m] > 0 else None,
-        peak_hours=monthly_hours[peak_m],
+        total_hours=round(sum(monthly_minutes) / 60, 1) if measured else None,
+        partial_hours=measured and missing,
+        peak_month=peak_m + 1 if monthly_minutes[peak_m] > 0 else None,
+        peak_hours=monthly_hours[peak_m] if measured else None,
         full_months=[i + 1 for i, d in enumerate(monthly_days) if d >= 25],
         cum_hours=0,
         cum_finished=0,
@@ -360,7 +372,7 @@ def analyze(books,year=2026,source='本地记录',lookup=None,daily=None,templat
     if light:
         titles[1] = '书签停靠处'
     note_totals = [(b, max(len(b.notes), b.note_count)) for b in active]
-    top_books = [[b.title, cnt, b.progress or 0] for b, cnt in sorted(note_totals, key=lambda p: (p[1], p[0].progress or 0), reverse=True) if cnt > 0][:5]
+    top_books = [[b.title, cnt, b.progress] for b, cnt in sorted(note_totals, key=lambda p: (p[1], p[0].progress or 0), reverse=True) if cnt > 0][:5]
     dom_counts = Counter(b.domain for b in active if b.domain and b.domain != '未分类')
     dom_total = sum(dom_counts.values()) or 1
     domain_rank = [[k, v, round(v * 100 / dom_total)] for k, v in dom_counts.most_common(6)]
@@ -368,6 +380,7 @@ def analyze(books,year=2026,source='本地记录',lookup=None,daily=None,templat
     stats = dict(
         total_books=len(current),
         deep_books=len(layers[0]),
+        # Legacy field: 100% progress snapshots, not confirmed completion dates.
         finished_books=sum(1 for b in current if b.progress == 100),
         total_notes=sum(cnt for _, cnt in note_totals),
         domain_count=len(dom_counts),

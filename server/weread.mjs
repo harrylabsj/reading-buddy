@@ -1,3 +1,4 @@
+import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import {getKey,readProfile,updateProfile,accountId,acquireSyncLease,retryDeadline,persistRetryDeadline,learnedSkillVersion,persistLearnedSkillVersion,recordGatewayFailure} from './storage.mjs';
 import {normalizePeriod,normalizeShelf,finite,safeLink,safeCover,dayKey} from './domain.mjs';
@@ -9,18 +10,32 @@ export const WEREAD_SKILL_VERSION='1.0.5';
 const officialSkillUrl='https://cdn.weread.qq.com/skills/weread-skills.zip';
 let skillVersion=learnedSkillVersion()||WEREAD_SKILL_VERSION;
 export const activeSkillVersion=()=>skillVersion;
-let active=0,queue=[],syncPromise=null;
+let active=0,queue=[],syncJob=null;
 const CACHE_AGE=15*60*1000;
 // 请求节奏（最小间隔）：把突发请求摊平，降低触发 429 的概率；测试可用 READING_GATEWAY_PACE_MS=0 关闭。
 const PACE_MS=Math.max(0,Number.isFinite(Number(process.env.READING_GATEWAY_PACE_MS))?Number(process.env.READING_GATEWAY_PACE_MS):350);
-let lastStart=0;
+let startGate=Promise.resolve(),nextStart=0;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export const syncStatus={running:false,stage:'',error:null,errorStatus:null,startedAt:null,skipped:false};
 export class ReaderError extends Error {constructor(message,status=400){super(message);this.status=status;}}
 async function slot(){
  if(active>=3)await new Promise(resolve=>queue.push(resolve));else active++;
- if(PACE_MS>0){const wait=lastStart+PACE_MS-Date.now();if(wait>0)await sleep(wait);}
- lastStart=Date.now();
+}
+// Serialize only request starts, not response waits. Re-check the monotonic
+// deadline after each timer, including when several queued requests wake up.
+async function startRequest(send){
+ if(!PACE_MS)return send();
+ const previous=startGate;
+ let unlock;
+ startGate=new Promise(resolve=>{unlock=resolve;});
+ await previous;
+ try{
+  let wait;
+  while((wait=nextStart-performance.now())>0)await sleep(Math.ceil(wait));
+  const response=send();
+  nextStart=performance.now()+PACE_MS;
+  return response;
+ }finally{unlock();}
 }
 function release(){const next=queue.shift();if(next)next();else active--;}
 function fresh(stamp,maxAge=CACHE_AGE){const age=Date.now()-Date.parse(stamp||'');return Number.isFinite(age)&&age>=0&&age<maxAge;}
@@ -34,8 +49,10 @@ export async function gatewayCall(apiName,params={},credential=getKey()){
  for(let attempt=0;attempt<3;attempt++){
   await slot();
   try{
-   checkBackoff();
-   const res=await fetch(gateway,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({...params,api_name:apiName,skill_version:skillVersion}),signal:AbortSignal.timeout(15000)});
+   const res=await startRequest(()=>{
+    checkBackoff();
+    return fetch(gateway,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({...params,api_name:apiName,skill_version:skillVersion}),signal:AbortSignal.timeout(15000)});
+   });
    if(res.status===429){
     const raw=res.headers?.get?.('retry-after');const seconds=raw?Number(raw):NaN;const parsed=raw?Date.parse(raw):NaN;
     const waitMs=Number.isFinite(seconds)&&seconds>=0?seconds*1000:Number.isFinite(parsed)?parsed-Date.now():NaN;
@@ -52,6 +69,8 @@ export async function gatewayCall(apiName,params={},credential=getKey()){
     recordGatewayFailure('server',identity);throw new ReaderError(`微信读书服务暂不可用（${res.status}），已保留历史记录。`,502);
    }
    const d=await res.json();
+   if(!d || typeof d!=='object' || Array.isArray(d))
+    throw Object.assign(new ReaderError('微信读书响应格式不完整，历史快照已保留。',502),{invalidResponse:true});
    if(d.upgrade_info){
     const latest=typeof d.upgrade_info.latest_version==='string'&&/^\d+\.\d+\.\d+$/.test(d.upgrade_info.latest_version)?d.upgrade_info.latest_version:null;
     if(latest&&latest!==skillVersion&&attempt<2){skillVersion=latest;adapted=true;continue;} // 立即用新版本重试。
@@ -129,25 +148,63 @@ export async function refreshBook(bookId,{force=false,leaseHeld=false}={}){
   });return {cached:false};
  });
 }
-export async function syncAll({scope='basic',force=true}={}){
- if(syncPromise)return syncPromise;
- syncPromise=performSync(scope,force);
- try{return await syncPromise;}finally{syncPromise=null;}
+export function syncAll({scope='basic',force=true}={}){
+ if(syncJob){
+  // Once detail requests started, cache checks may already have skipped a
+  // book. A forced full refresh must wait for the lease and run again.
+  if(syncJob.expanding && scope==='full' && force && !syncJob.force){
+   const identity=accountId();
+   return syncJob.promise.then(result=>identity===accountId() ? syncAll({scope,force}) :
+    {...result,error:'连接已更改，请重新同步。',errorStatus:409,stage:'同步未完成'});
+  }
+  // All scopes share the first four requests. Upgrade before committing them.
+  if(scope==='full'){
+   syncJob.force=force || (syncJob.scope==='full' && syncJob.force);
+   syncJob.scope='full';
+  }
+  return syncJob.promise;
+ }
+ const job={scope,force};
+ syncJob=job;
+ job.promise=performSync(job);
+ return job.promise;
 }
-async function performSync(scope,force){
+// A 200 response is not evidence of an empty shelf or a zero reading period.
+const count=z.number().nonnegative();
+const bookId=z.union([z.string().trim().min(1).max(120),count.int()]);
+const periodResponse=z.object({
+ totalReadTime:count,readDays:count.optional(),readTimes:z.record(z.string(),count).optional(),
+ readLongest:z.array(z.object({book:z.object({bookId}),readTime:count})).optional()
+});
+const shelfResponse=z.object({books:z.array(z.object({bookId})),albums:z.array(z.unknown()).optional()});
+const notebookResponse=z.object({
+ books:z.array(z.object({bookId,readingProgress:count.max(100).nullish()})),
+ totalBookCount:count.int(),totalNoteCount:count.int()
+});
+const syncSchemas=[periodResponse,periodResponse,shelfResponse,notebookResponse];
+
+async function performSync(job){
  Object.assign(syncStatus,{running:true,error:null,errorStatus:null,upgradeInfo:null,retryAt:null,skipped:false,stage:'正在同步阅读时长和书架',startedAt:new Date().toISOString()});
  const identity=accountId(),credential=getKey();let unlock;
  try{
-  if(!['basic','full'].includes(scope))throw new ReaderError('同步范围仅支持 basic 或 full。');
+  if(!['basic','full'].includes(job.scope))throw new ReaderError('同步范围仅支持 basic 或 full。');
   unlock=acquireSyncLease(identity);
   const initial=readProfile(),zone=initial.settings.timeZone,today=dayKey(new Date(),zone);
-  if(!force&&fresh(initial.snapshot?.syncedAt)&&initial.snapshot?.weekly?.end===today&&initial.snapshot?.monthly?.end===today&&(scope==='basic'||initial.snapshot.syncScope==='full')&&!initial.snapshot.warnings.length){syncStatus.skipped=true;syncStatus.stage='本机数据仍在有效期内，使用已有快照';return;}
+  if(!job.force&&fresh(initial.snapshot?.syncedAt)&&initial.snapshot?.weekly?.end===today&&initial.snapshot?.monthly?.end===today&&(job.scope==='basic'||initial.snapshot.syncScope==='full')&&!initial.snapshot.warnings.length){syncStatus.skipped=true;syncStatus.stage='本机数据仍在有效期内，使用已有快照';return {...syncStatus,running:false};}
   const results=await Promise.allSettled([gatewayCall('/readdata/detail',{mode:'weekly'},credential),gatewayCall('/readdata/detail',{mode:'monthly'},credential),gatewayCall('/shelf/sync',{},credential),gatewayCall('/user/notebooks',{count:100},credential)]);
   if(identity!==accountId())throw new ReaderError('连接已更改，请重新同步。',409);
-  const upgrade=results.find(r=>r.status==='rejected'&&r.reason.upgradeInfo);if(upgrade)throw upgrade.reason;
+  const {scope,force}=job;
+  const fatal=results.find(r=>r.status==='rejected'&&(r.reason.upgradeInfo||r.reason.invalidResponse));
+  if(fatal)throw fatal.reason;
   if(results.every(r=>r.status==='rejected'))throw results[0].reason;
-  const [weekly,monthly,shelf,nb]=results.map(r=>r.status==='fulfilled'?r.value:null);
-  const labels=['本周统计','本月统计','书架','笔记概览'];const warnings=results.flatMap((r,i)=>r.status==='rejected'?[`${labels[i]}同步失败，保留旧记录。`]:[]);
+  const labels=['本周统计','本月统计','书架','笔记概览'];
+  const [weekly,monthly,shelf,nb]=results.map((r,i)=>{
+   if(r.status==='rejected')return null;
+   if(!syncSchemas[i].safeParse(r.value).success)
+    throw new ReaderError(`${labels[i]}接口返回格式不完整，历史快照已保留。`,502);
+   return r.value;
+  });
+  const warnings=results.flatMap((r,i)=>r.status==='rejected'?[`${labels[i]}同步失败，保留旧记录。`]:[]);
   if(nb?.hasMore)warnings.push('笔记概览为最近100本，其余书籍可在书架中按需同步。');
   updateProfile('live',p=>{
    const prior=p.snapshot,books=shelf?normalizeShelf(shelf,nb?.books||[],prior?.books||[]):prior?.books||[];
@@ -158,6 +215,7 @@ async function performSync(scope,force){
    if(!books.some(b=>b.id===p.settings.primaryBookId))p.settings.primaryBookId=books.find(b=>!b.done&&b.progress>0)?.id||books.find(b=>!b.done)?.id||books[0]?.id||null;
   });
   if(scope==='full'){
+   job.expanding=true;
    syncStatus.stage='正在按完整同步范围补齐详情和最近笔记';
    const p=readProfile(),ids=[...new Set([p.settings.primaryBookId,...p.snapshot.books.slice(0,11).map(b=>b.id)])].filter(Boolean);
    const detailResults=await Promise.allSettled(ids.map(id=>refreshBook(id,{force,leaseHeld:true})));
@@ -170,5 +228,6 @@ async function performSync(scope,force){
   }
   syncStatus.stage='同步完成';
  }catch(e){syncStatus.error=e.message;syncStatus.errorStatus=e?.status??null;syncStatus.upgradeInfo=e.upgradeInfo||null;syncStatus.retryAt=e.retryAt||null;syncStatus.stage='同步未完成';}
- finally{unlock?.();syncStatus.running=false;}
+ finally{syncJob=null;syncStatus.running=false;unlock?.();}
+ return {...syncStatus};
 }

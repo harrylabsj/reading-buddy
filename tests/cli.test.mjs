@@ -642,3 +642,13 @@ test('gateway failures are classified locally for doctor diagnostics',async()=>{
   assert.ok(stats.categories.auth,'授权失败应计入 auth 分类');
   assert.ok(stats.recent.at(-1).ts,'最近失败应带时间戳');
 });
+
+test('CLI flushes large UTF-8 JSON responses before exiting through a pipe',()=>{
+  const file=join(dirs().data,'long.txt');
+  const body='读'.repeat(90000);
+  writeFileSync(file,body);
+  const result=run(['save-card','--mode','demo','--title','长卡片','--body-file',file]);
+  assert.equal(result.code,0,result.stderr);
+  assert.ok(result.json,`invalid JSON: ${Buffer.byteLength(result.stdout)} bytes`);
+  assert.equal(result.json.card.body,body);
+});

@@ -1,7 +1,11 @@
 """仅用标准库。接口测试不触碰用户账户。"""
 import json
+import os
+import subprocess
+import sys
 import re
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -39,6 +43,8 @@ class Pipeline(TestCase):
 
     def test_demo(self):
         r = self.run_report(demo())
+        self.assertIn('进度 100%', self.html)
+        self.assertNotIn('完整读完', self.html)
         self.assertEqual(TITLES,r['titles'])
         self.assertEqual(len(r['coords']),4)
         self.assertGreaterEqual(len(set(b.title for b in demo())),30)
@@ -148,6 +154,7 @@ class Insights(TestCase):
                             {'topic':'命题乙','refs':[2,3],'insight':'解读乙'}]}
         with TemporaryDirectory() as folder:
             r=generate(books,2026,folder,insights=extra)
+            self.assertIn('AI 分析', r['source'])
             self.assertEqual(r['signals'][3],'思考1')
             self.assertIn('心灵史',r['land'])
             self.assertIn('解读甲',r['table'][0][-1])
@@ -193,3 +200,159 @@ class UniversalTemplates(TestCase):
             r_light = generate(steady_books[:2], 2026, out / 'light')
             self.assertEqual(r_light['template'], 'light')
 
+
+
+class ReportIntegrity(TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_default_personal_output_is_outside_working_tree_and_private(self):
+        work = self.root / 'work'
+        work.mkdir()
+        home = self.root / 'home'
+        home.mkdir()
+        source = self.root / 'books.json'
+        source.write_text('[{"title":"Test","year":2026,"progress":30}]')
+        script = Path(__file__).resolve().parents[1] / 'generate_report.py'
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), WEREAD_API_KEY='')
+        subprocess.run([sys.executable, '-B', str(script), '--input', str(source)],
+                       cwd=work, env=env, check=True, capture_output=True)
+        self.assertEqual(list(work.iterdir()), [])
+        report = home / '.reading-buddy' / 'annual-reports' / '2026'
+        files = [p for p in report.rglob('*') if p.is_file()]
+        self.assertEqual(len(files), 5)
+        if os.name == 'posix':
+            for directory in (report.parent, report, report / 'assets'):
+                self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+            for file in files:
+                self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+            files[0].chmod(0o644)
+            generate([], 2026, report)
+            self.assertEqual(files[0].stat().st_mode & 0o777, 0o600)
+
+    def test_private_reports_cannot_replace_tracked_demo_files(self):
+        demo_dir = self.root / 'output'
+        demo_dir.mkdir()
+        example = demo_dir / '2026_annual_cognitive_report.md'
+        example.write_text('demo')
+        with patch('generate_report.DEMO_OUTPUT', demo_dir):
+            with self.assertRaises(ValueError):
+                generate([], 2026, demo_dir)
+        self.assertEqual(example.read_text(), 'demo')
+
+    def test_annual_contract_local_year_and_private_evidence(self):
+        from src.sources import load_snapshot
+        case = json.loads(Path(__file__).with_name('annual-contract.json').read_text('utf-8'))
+        text = case['private']
+        ts = datetime.fromisoformat(case['instant'].replace('Z', '+00:00')).timestamp()
+        book = dict(id='a', title=text['title'], lastRead=ts, progress=100)
+        note = dict(bookId='a', date='2025-12-31', quote=text['quote'], thought=text['thought'])
+        path = self.root / 'profile.json'
+        for zone, day in case['dates'].items():
+            with self.subTest(zone=zone):
+                profile = dict(settings=dict(timeZone=zone), snapshot=dict(books=[book], notes=[note]))
+                path.write_text(json.dumps(profile), encoding='utf-8')
+                books = load_snapshot(path, 2026)
+                self.assertEqual([d.date for b in books for d in b.days], [day])
+                self.assertEqual([n.date for b in books for n in b.notes], [note['date']])
+                r = analyze(books, 2025)
+                self.assertEqual(r['stats']['finished_books'], int(day.startswith('2025-')))
+                self.assertIsNone(r['rhythm']['total_hours'])
+                self.assertIn('划线：'+text['quote'], r['evidence'][0])
+                self.assertIn('我的想法：'+text['thought'], r['evidence'][0])
+                self.assertIn(text['thought'], r['cards'][1])
+                for private in text.values():
+                    self.assertNotIn(private, ''.join(r['cards'][0]))
+
+    def test_snapshot_rejects_unrecognized_explicit_time_zone(self):
+        from src.sources import load_snapshot
+        path = self.root / 'profile.json'
+        path.write_text(json.dumps(dict(settings=dict(timeZone='Not/AZone'), snapshot={})))
+        with self.assertRaisesRegex(ValueError, '时区'):
+            load_snapshot(path)
+
+    def test_unknown_progress_and_duration_are_not_inferred_from_note_counts(self):
+        from src.sources import load_obsidian, load_snapshot
+        (self.root / 'book.md').write_text('title: Test\nlastReadDate: 2026-01-05\nnoteCount: 5\n')
+        source = self.root / 'profile.json'
+        row = dict(id='a', title='Test', lastRead=1767657600, highlightCount=5, progress=None)
+        source.write_text(json.dumps({'snapshot': {'books': [row]}}))
+        for books in (load_obsidian(self.root), load_snapshot(source)):
+            self.assertIsNone(books[0].progress)
+            r = generate(books, 2026, self.root / 'report')
+            self.assertEqual(r['stats']['finished_books'], 0)
+            self.assertIsNone(r['rhythm']['total_hours'])
+            self.assertIsNone(r['rhythm']['peak_month'])
+            self.assertNotIn('停留最久', r['signals'][0])
+            html = (self.root / 'report' / '2026_annual_cognitive_report.html').read_text()
+            self.assertIn('时长未记录', html)
+            self.assertNotIn('Noneh', html)
+        row.update(progress=100, weeklySeconds=3600)
+        source.write_text(json.dumps({'snapshot': {'books': [row]}}))
+        for books in (load_obsidian(self.root, snapshot_path=source), load_snapshot(source)):
+            self.assertEqual(books[0].progress, 100)
+            self.assertIsNone(analyze(books)['rhythm']['total_hours'])
+
+    def test_same_day_across_books_counts_once_and_short_reads_are_summed_before_rounding(self):
+        books = [Book(str(i), 2026, days=[Day('2026-02-01', 1)]) for i in range(25)]
+        rhythm = analyze(books)['rhythm']
+        self.assertEqual(rhythm['days_tracked'], 1)
+        self.assertEqual(rhythm['monthly_days'][1], 1)
+        self.assertEqual(rhythm['full_months'], [])
+        self.assertEqual(rhythm['total_hours'], round(25 / 60, 1))
+        self.assertEqual(rhythm['peak_month'], 2)
+
+    def test_mixed_duration_uses_only_measured_minutes_and_distinguishes_zero(self):
+        books = [Book('Test', 2026, days=[Day('2026-02-05', 0), Day('2026-02-06')])]
+        rhythm = analyze(books)['rhythm']
+        self.assertEqual(rhythm['total_hours'], 0)
+        self.assertIsNone(rhythm['peak_month'])
+        self.assertTrue(rhythm['partial_hours'])
+        books[0].days.append(Day('2026-03-05', 30))
+        rhythm = analyze(books)['rhythm']
+        self.assertEqual(rhythm['total_hours'], 0.5)
+        self.assertEqual(rhythm['peak_month'], 3)
+        self.assertEqual(rhythm['days_tracked'], 3)
+
+    def test_snapshot_splits_notes_by_book_and_year_not_last_read(self):
+        from src.sources import load_snapshot
+        source = self.root / 'profile.json'
+        book = dict(id='a', title='Test', lastRead=1767657600, progress=100, highlightCount=20)
+        notes = [dict(bookId='a', date=d, quote=q) for d, q in [
+            ('2025-12-31', '旧年'), ('2026-01-02', '新年'), ('2026-02-30', '无效日期'),
+            ('', '未知日期'), ('2020-01-01', '窗口外')]]
+        source.write_text(json.dumps({'snapshot': {'books': [book], 'notes': notes}}))
+        old, = load_snapshot(source, 2025)
+        self.assertEqual([n.quote for n in old.notes], ['旧年'])
+        self.assertIsNone(old.progress)
+        self.assertEqual(old.days, [])
+        self.assertEqual(analyze([old], 2025)['stats']['total_notes'], 1)
+        rows = load_snapshot(source, 2026)
+        self.assertEqual(sorted(b.year for b in rows), [2025, 2026])
+        current = next(b for b in rows if b.year == 2026)
+        self.assertEqual([n.quote for n in current.notes], ['新年'])
+        self.assertEqual(current.progress, 100)
+        self.assertEqual(analyze(rows, 2026)['stats']['total_notes'], 1)
+
+    def test_dated_snapshot_notes_survive_missing_last_read_and_removed_shelf_items(self):
+        from src.sources import load_snapshot
+        source = self.root / 'profile.json'
+        notes = [dict(bookId=key, title='同名书', date='2026-02-02', quote=key) for key in ('a', 'b')]
+        source.write_text(json.dumps({'snapshot': {'books': [{'id': 'a', 'title': '同名书'}], 'notes': notes}}))
+        rows = load_snapshot(source, 2026)
+        self.assertEqual(sorted(b.notes[0].quote for b in rows), ['a', 'b'])
+        self.assertTrue(all(not b.days and b.progress is None for b in rows))
+
+    def test_daily_reports_keep_minutes_until_month_year_and_peak_are_computed(self):
+        from src.sources import load_daily_reports
+        for month, count in [(1, 10), (2, 11)]:
+            for day in range(1, count+1):
+                stamp = f'2026-{month:02d}-{day:02d}'
+                (self.root / f'{stamp}.md').write_text(f'date: {stamp}\n累计阅读时长：2小时20分钟\n阅读时长：1分钟\n')
+        result = load_daily_reports(self.root)
+        self.assertEqual(result['monthly_hours'][:2], [round(10/60, 1), round(11/60, 1)])
+        self.assertEqual(result['total_hours'], round(21/60, 1))
+        self.assertEqual(result['peak_month'], 2)
+        self.assertEqual(result['monthly_days'][:2], [10, 11])

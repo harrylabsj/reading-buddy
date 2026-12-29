@@ -1,3 +1,4 @@
+import {expertVersion,connectorVersion} from '../server/versions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
@@ -26,7 +27,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   const manifest=JSON.parse(readFileSync(join(out,'.codebuddy-plugin','plugin.json'),'utf8'));
   assert.equal(manifest.name,'reading-buddy-expert');
   assert.equal(manifest.expertType,'agent');
-  assert.equal(manifest.version,'2.0.0');
+  assert.equal(manifest.version,expertVersion);
   assert.equal(manifest.agentName,'reading-buddy-expert');
   assert.deepEqual(manifest.skills,['./skills/reading-buddy']);
   assert.equal(manifest.categoryId,'15-Education');
@@ -66,7 +67,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
 test('expert candidate archive is complete and does not contain a credential fixture',()=>{
   const packed=spawnSync(process.execPath,['scripts/package-expert.mjs'],{cwd:root,encoding:'utf8'});
   assert.equal(packed.status,0,packed.stderr);
-  const zip=join(root,'dist','expert','reading-buddy-expert-2.0.0.zip');
+  const zip=join(root,'dist','expert',`reading-buddy-expert-${expertVersion}.zip`);
   assert.ok(existsSync(zip));
   const listed=spawnSync('unzip',['-Z1',zip],{encoding:'utf8'});
   assert.equal(listed.status,0,listed.stderr);
@@ -76,7 +77,7 @@ test('expert candidate archive is complete and does not contain a credential fix
 
 test('packaged book review exports the approved Markdown offline and preserves existing files',()=>{
   const dir=mkdtempSync(join(tmpdir(),'reading-review-'));
-  const zip=join(root,'dist/expert/reading-buddy-expert-2.0.0.zip');
+  const zip=join(root,`dist/expert/reading-buddy-expert-${expertVersion}.zip`);
   const unpack=spawnSync('unzip',['-q',zip,'-d',dir],{encoding:'utf8'});
   assert.equal(unpack.status,0,unpack.stderr);
   const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
@@ -155,6 +156,7 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
   const meta=JSON.parse(readFileSync(join(packageDir,'connector-meta.json'),'utf8'));
   const manifest=JSON.parse(readFileSync(join(packageDir,'mcp.json'),'utf8')).mcpServers[meta.source];
   const field=JSON.parse(readFileSync(join(packageDir,'token-schema.json'),'utf8')).fields[0];
+  assert.equal(meta.version,connectorVersion);
   assert.equal(meta.auth_mode,'token');
   assert.equal(field.type,'password');
   assert.equal(manifest.env[field.key],'${'+field.key+'}');
@@ -190,7 +192,10 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
       assert.equal(JSON.stringify(response).includes(secret),false);
       return response.structuredContent;
     };
-    assert.equal((await call({command:'doctor'})).configured,true);
+    assert.equal((await client.listTools()).tools.length,9);
+    const doctor=await call({command:'doctor'});
+    assert.equal(doctor.configured,true);
+    assert.equal(doctor.version,`${connectorVersion}-connector`);
     assert.equal((await call({command:'sync',options:{scope:'basic'}})).ok,true);
     assert.equal((await call({command:'books'})).books[0].title,'模拟同步书');
     assert.equal((await call({command:'notes',positionals:['b1']})).metadataOnly,true);
@@ -209,7 +214,7 @@ test('packaged WorkBuddy connector uses the declared credential for scoped sync 
 
 test('archive: independent workspace, scoped weekly report and demo separation without network',()=>{
   const dir=mkdtempSync(join(tmpdir(),'reading-p0-'));
-  const zip=join(root,'dist/expert/reading-buddy-expert-2.0.0.zip');
+  const zip=join(root,`dist/expert/reading-buddy-expert-${expertVersion}.zip`);
   assert.equal(spawnSync('unzip',['-q',zip,'-d',dir]).status,0);
   const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
   const env={...process.env,READING_DATA_DIR:join(dir,'data'),READING_CONFIG_DIR:join(dir,'config'),
@@ -224,7 +229,7 @@ test('archive: independent workspace, scoped weekly report and demo separation w
   const doctor=run(['doctor']);
   assert.equal(doctor.state,'empty');
   assert.doesNotMatch(doctor.hint,/授权|同步|登录|联网/);
-  assert.equal(doctor.version,'2.0.0-skill');
+  assert.equal(doctor.version,`${expertVersion}-skill`);
   assert.deepEqual(run(['bookmark-continue']),{ok:true,state:'empty'});
   const empty=run(['workspace']);
   assert.deepEqual(empty.areas,['today','review']);
@@ -620,4 +625,11 @@ test('annual: private story follows linked revisions in local time; detachable c
   const cross=report([b,a]);
   assert.match(cross,/带进了 2 本书/);
   assert.doesNotMatch(cross,/两条相连的书签/);
+});
+
+test('packaged expert emits complete JSON for a large saved card',t=>{
+  const {run}=isolatedExpert(t);
+  const body='读'.repeat(90000);
+  const result=run(['save-card'],{title:'长卡片',body});
+  assert.equal(result.card.body,body);
 });

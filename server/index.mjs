@@ -1,3 +1,4 @@
+import { coreVersion } from './versions.mjs';
 import {action,getState} from './service.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
@@ -15,7 +16,18 @@ const devPort=process.env.READING_DEV_PORT;if(devPort){origins.add('http://local
 const mime = { '.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.ico':'image/x-icon' };
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 function tokenValid(value) { const a=Buffer.from(String(value||'')),b=Buffer.from(token);return a.length===b.length&&timingSafeEqual(a,b); }
-async function body(req) { let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>25*1024*1024)throw fail('文件过大，请使用小于25MB的备份。',413);}try{return JSON.parse(text||'{}');}catch{throw fail('内容不是有效 JSON。');} }
+async function body(req) {
+  const chunks=[];
+  let size=0;
+  for await(const chunk of req){
+    size+=chunk.length;
+    if(size>25*1024*1024)throw fail('文件过大，请使用小于25MB的备份。',413);
+    chunks.push(chunk);
+  }
+  // Decode once: UTF-8 code points may span multiple network chunks.
+  try{return JSON.parse(size ? Buffer.concat(chunks,size).toString('utf8') : '{}');}
+  catch{throw fail('内容不是有效 JSON。');}
+}
 function state(mode) {return {...getState(mode),csrf:token};}
 const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');
@@ -25,7 +37,7 @@ const server=createServer(async(req,res)=>{
     if(req.headers.origin&&!origins.has(req.headers.origin))throw fail('不允许的页面来源。',403);
     const url=new URL(req.url,'http://localhost:'+port), path=url.pathname,mode=url.searchParams.get('mode')==='demo'?'demo':'live';
     if(path==='/api/state'&&req.method==='GET')return send(state(mode));
-    if(path==='/api/health')return send({ok:true,name:'读书搭子',version:'0.2.0'});
+    if(path==='/api/health')return send({ok:true,name:'读书搭子',version:coreVersion});
     if(path==='/api/card-file'&&req.method==='GET'){
       const card=readProfile(mode).cards.find(c=>c.id===url.searchParams.get('id'));
       if(!card)throw fail('卡片不存在。',404);

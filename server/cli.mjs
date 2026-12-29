@@ -8,6 +8,7 @@ const connector = typeof __READING_CONNECTOR__ !== 'undefined' && __READING_CONN
 const offlineExpert = typeof __READING_OFFLINE_EXPERT__ !== 'undefined' && __READING_OFFLINE_EXPERT__;
 if (!connector) process.env.READING_AUTH_MODE = offlineExpert ? 'offline-skill' : 'skill';
 
+import { connectorVersion, expertVersion, skillVersion } from './versions.mjs';
 import {fileURLToPath} from 'node:url';
 import {realpathSync,existsSync} from 'node:fs';
 import {basename,dirname,join,resolve} from 'node:path';
@@ -36,10 +37,10 @@ const reportMod=await import('./report.mjs');
 const readersMod=await import('./readers.mjs');
 const {readProfile,getKey,accountId,credentialPath,importCredential,revokeCredential,credentialInfo,credentialProblem,writePrivate,profileFile,dataDir,profileHistory,historicalProfile,hasProfileHistory,managedDataPaths,retryDeadline}=storage;
 const {getState,action}=service;
-const {syncAll,syncStatus,fetchBookNotes,refreshBook}=weread;
+const {syncAll,fetchBookNotes,refreshBook}=weread;
 const {buildReport}=reportMod;
 
-const VERSION=offlineExpert?'2.0.0-skill':'0.9.2-skill';
+const VERSION = connector ? `${connectorVersion}-connector` : `${offlineExpert ? expertVersion : skillVersion}-skill`;
 const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JSON 写入 stderr）
 用法: reading-buddy <命令> [选项] [--mode live|demo]
 
@@ -253,7 +254,7 @@ export async function runCli(argv,io={}){
     if(cmd==='sync'){
       if(mode==='demo')return send({ok:true,demo:true,note:'示例模式使用独立虚构数据，无需同步。'});
       if(!getKey())return authRequired();
-      await syncAll({scope:args.scope||'basic',force:!isTrue(args['if-stale'])});
+      const syncStatus=await syncAll({scope:args.scope||'basic',force:!isTrue(args['if-stale'])});
       if(syncStatus.error){
         const st=syncStatus.errorStatus;
         const code=st===401||st===403?3:st===429?5:1;
@@ -543,16 +544,19 @@ export async function runCli(argv,io={}){
       const file=rest[0]||(cmd==='workspace'?join(dataDir,'reports',`${mode==='demo'?'demo':accountId()}-reading.html`):null);
       if(!file)return failOut(2,'请提供输出路径：report <输出.html>。');
       const output=ensureSafeOutput(file);
+      let syncError=null;
       if(cmd==='workspace'&&mode==='live'&&isTrue(args.sync)){
-        if(!getKey())return authRequired();await syncAll({scope:'basic',force:isTrue(args.force)});
+        if(!getKey())return authRequired();
+        const syncStatus=await syncAll({scope:'basic',force:isTrue(args.force)});
+        syncError=syncStatus.error;
         if(syncStatus.error&&!readProfile(mode).snapshot)return failOut(exitFor({status:syncStatus.errorStatus}),syncStatus.error,{retryAt:syncStatus.retryAt});
       }
       const p=readProfile(mode);
       if(!offlineExpert&&cmd==='workspace'&&mode==='live'&&!p.snapshot&&!p.cards.length&&!p.readerDiscoveries.length&&!p.bookmarkEntries.length)return failOut(getKey()?1:3,'本机尚无个人阅读数据。',{hint:'可先贴一段摘录建立共读书签，或用 --mode demo 体验。'});
-      const html=buildReport(p,{mode,offlineExpert,syncError:cmd==='workspace'&&isTrue(args.sync)?syncStatus.error:null});
+      const html=buildReport(p,{mode,offlineExpert,syncError});
       const target=writePrivate(prepareOutput(output),html);
       const opened=isTrue(args.open)?await (io.openFile||openLocalReport)(target):false;
-      return send({ok:true,path:target,mode,opened,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,generatedAt:new Date().toISOString(),warnings:p.snapshot?.warnings||[],syncError:cmd==='workspace'&&isTrue(args.sync)?syncStatus.error:null,areas:reportMod.reportAreas(p,{offlineExpert,mode}),note:'工作台为本机只读快照；更新时再次运行 workspace。未能自动打开时可用返回路径打开。'});
+      return send({ok:true,path:target,mode,opened,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,generatedAt:new Date().toISOString(),warnings:p.snapshot?.warnings||[],syncError,areas:reportMod.reportAreas(p,{offlineExpert,mode}),note:'工作台为本机只读快照；更新时再次运行 workspace。未能自动打开时可用返回路径打开。'});
     }
     if(offlineExpert&&cmd==='history'){
       return send({ok:true,profiles:profileHistory(),note:'先由读者确认具体历史空间和归属，再恢复。'});
@@ -595,5 +599,9 @@ export async function runCli(argv,io={}){
 let isMain=false;
 try{isMain=!!process.argv[1]&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(import.meta.url));}catch{}
 if(!connector&&isMain){
-  runCli(process.argv.slice(2)).then(code=>process.exit(code),e=>{console.error(JSON.stringify({ok:false,error:{code:1,message:e?.message||'操作未完成。'}}));process.exit(1);});
+  // A pipe may still have buffered JSON after runCli resolves.
+  runCli(process.argv.slice(2)).then(code=>{process.exitCode=code;},e=>{
+    console.error(JSON.stringify({ok:false,error:{code:1,message:e?.message||'操作未完成。'}}));
+    process.exitCode=1;
+  });
 }

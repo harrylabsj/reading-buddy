@@ -6,20 +6,31 @@ Python 3.9 及以上，仅使用标准库。网页双击即可打开，字体来
 
 ## 快速开始
 
-在本目录运行以下任一命令。默认年份为 2026，默认写入 output。重复生成会覆盖目标目录中的同名文件。
+在本目录运行以下任一命令。默认年份为 2026。仅纯演示数据写入仓库中的 `output/`；个人年报默认写入 `~/.reading-buddy/annual-reports/<年份>/`，可用 `--out` 指定仓库外的私有目录。新建目录和文件在 POSIX 系统上分别使用 `0700`、`0600` 权限。重复生成会覆盖目标目录中的同名文件。
 
 ```sh
 python3 generate_report.py --demo --out output
-python3 generate_report.py --input example.json --year 2026 --out local-output
+python3 generate_report.py --input example.json --year 2026 --out "$HOME/.reading-buddy/annual-reports/example"
 # 已在本机安全配置 WEREAD_API_KEY 时
-python3 generate_report.py --year 2026 --out private-output
+python3 generate_report.py --year 2026
 # 也兼容显式传参，命令行参数可能出现在进程列表
-python3 generate_report.py --api-key "$WEREAD_API_KEY" --out private-output
+python3 generate_report.py --api-key "$WEREAD_API_KEY"
 ```
 
 Demo 与本地导入不会读取密钥或联网。在线模式按微信读书 Agent Gateway 1.0.7 协议读取书架和笔记本并集，逐书拉取进度、明细、划线、想法和章节，按需查询热门划线及拓荒书目。大书架会产生较多请求。书城匹配首批同名版本，阅读入口不保证有全文权限。接口缺少日期的内容不参与河流图，最新进度不能还原任意历史年末的百分比，专辑仅能使用最近收听日。当前年度未读的书架条目可进入收藏层，不能据此推断加入时间。历史年份无法追溯已移出书架且无笔记的书。
 
-## 五份产物
+`--snapshot` 按书籍 ID 和笔记日期归档，包含目标年及之前四年的记录。年度笔记数只统计本地已载入、日期有效的笔记，不把书籍累计数量算进某一年。最后阅读日期和对应进度只归入该日期所在年。`--daily-dir` 按原始分钟数统计月份、全年和最高峰，展示时再换算为小时。
+
+## 两套年报的共同口径
+
+- **归年**：专家按所选书签的保存时间、年鉴按来源记录日期归年。快照中的 `lastRead` 为 Unix 秒，按账户 `settings.timeZone`（IANA 时区，默认 `Asia/Shanghai`）转换。系统没有时区库时，北京时间可用 UTC+8，UTC 可直接使用；其他无法识别的时区会报错。独立在线来源按北京时间换算。已保存的 `YYYY-MM-DD` 笔记、日报和输入日期不再换时区。
+- **计数**：专家的书签数、涉及书目数和年鉴的书目数都不是读完数。年鉴 `stats.finished_books` 为兼容保留，表示进度达到 100% 的书目数，不能推断哪年读完。确认某期读完需要该期明确的完成日期；日报累计里程碑另列。
+- **证据**：时长只合计实测值，未知不当零，部分覆盖要标明；不从笔记、书签或进度估算。原文、个人想法与规则推断分开；深读分层和趋势属于分析，不是实测值。WorkBuddy 语义标注标为 AI 分析，不能充当个人原话。
+- **分享**：整份报告、证据和衍生 Markdown 都是私有材料。专家默认卡只提通用问题，年鉴默认卡只展示汇总和规则趋势，不带书名、私人问题、划线或想法。切换卡片后可能含个人文字或书名，逐张审阅，只分享单独导出的卡面。
+
+两端用同一份合成样例 `tests/annual-contract.json` 检查跨年与默认分享边界，不要求不同来源产生相同统计数字。
+
+## 五份产物（以下路径以演示版为例）
 
 | 路径 | 用途 |
 |---|---|
@@ -44,7 +55,7 @@ Demo 与本地导入不会读取密钥或联网。在线模式按微信读书 Ag
 ```
 
 - progress 为 0–100，未知可省略。published 为出版年，country 为作者国别。fiction 表示虚构，aesthetic 越接近 1 越偏审美。intro 为简介，link 可填微信读书阅读器 HTTPS 地址。
-- days 是每日记录，hour 为 0–23，chapter 为实际停留章节。notes 按原文 quote 与想法 thought 分开，readers 仅在有热度证据时填写，可加 chapter、topic、stance。日期统一用同年 YYYY-MM-DD。
+- days 是每日记录，minutes 未知时可省略。按书导入的活跃日跨书去重，时长只汇总实测分钟数，不从进度或笔记数推算。hour 为 0–23，chapter 为实际停留章节。notes 按原文 quote 与想法 thought 分开，readers 仅在有热度证据时填写，可加 chapter、topic、stance。日期统一用同年 YYYY-MM-DD。
 - 纯离线分析使用可解释的词簇、题材与证据排序，无需模型。深读按笔记密度、时长、推进速度和夜读或听书加权，低于 5% 优先归入收藏。脱水率是深读书目占比。停读只是进度快照。河宽为各书当月阅读天数加三倍日均笔记数，坐标为投入加权均值。跨年最多五年；无历史时改看半年。无想法时用书单生成片名，少于三本活跃书时轻盈重启。
 - 确认偏误指数只描述领域集中度。国别缺口按有限样本扫描，四脑区是题材代理指标。规则无法证明心理状态、作者真实立场或读者意图。未命中热门划线不等于无人划线。
 
@@ -63,7 +74,7 @@ Demo 与本地导入不会读取密钥或联网。在线模式按微信读书 Ag
 }
 ```
 
-各字段可省略。debates 包含 2–3 个命题，每项需要两本不同书的证据。band 必须对应个人想法。保持数据快照相同，执行 `python3 generate_report.py --input example.json --insights insights.json --out annotated`。引文始终从输入记录提取。命令行本身不调用外部大模型。
+各字段可省略。debates 包含 2–3 个命题，每项需要两本不同书的证据。band 必须对应个人想法。保持数据快照相同，执行 `python3 generate_report.py --input example.json --insights "$HOME/.reading-buddy/annual-reports/example/insights.json" --out "$HOME/.reading-buddy/annual-reports/example"`。引文始终从输入记录提取。命令行本身不调用外部大模型。
 
 ## 验证
 

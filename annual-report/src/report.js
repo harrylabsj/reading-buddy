@@ -197,7 +197,7 @@ $('#close').onclick = () => ($('aside').hidden = true);
   // 左右对称统计注脚
   const leftStats = [
     ['深读厚藏', (st.deep_books ?? r.layers[0].length) + ' 本', '#2B6B5F'],
-    ['完整读完', (st.finished_books ?? 0) + ' 本', '#5B8DB8']
+    ['进度 100%', st.finished_books == null ? '未记录' : st.finished_books + ' 本', '#5B8DB8']
   ];
   const rightStats = [
     ['划线思考', (st.total_notes ?? 0) + ' 条', '#B88244'],

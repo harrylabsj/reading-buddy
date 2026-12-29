@@ -93,7 +93,11 @@ def render(r, a):
     s1 = slide('s1', 't-1', '第一幕 · 收获与厚度', f'<h2><i>01</i>{titles[0]}</h2>', s1_content)
 
     # 新增独立页：月度阅读心律（第一幕下篇）
-    peak_txt = f'{rh["peak_month"]} 月 ({rh["peak_hours"]}h)' if rh.get('peak_month') else '平稳节奏'
+    hours = rh.get('total_hours')
+    hours_txt = f'{hours}h' if hours is not None else '时长未记录'
+    hours_label = '部分记录有时长' if rh.get('partial_hours') else '记录期投入'
+    peak_txt = f'{rh["peak_month"]} 月 ({rh["peak_hours"]}h)' if rh.get('peak_month') else '暂无记录'
+    chart = '<div class="canvas-stage anim"><div id="rhythm-svg"></div></div>' if hours is not None else ''
     full_txt = '、'.join(f'{m}月' for m in rh.get('full_months', [])) or '保持日常陪伴'
     milestone_note = (
         f'累计阅读已达 {rh["cum_hours"]} 小时、累计读完 {rh["cum_finished"]} 本（记录期净增 +{rh["finished_gain"]} 本）、累计笔记 {rh["cum_notes"]} 条。'
@@ -102,10 +106,10 @@ def render(r, a):
     )
     s1b_content = (
         f'<p class="poetic anim">阅读不是匀速直线，而是有峰谷、有冲刺、也有主动松弛的生命心律。</p>'
-        f'<div class="canvas-stage anim"><div id="rhythm-svg"></div></div>'
+        f'{chart}'
         f'<div class="rhythm-kpis anim">'
-        f'<div class="rhythm-kpi"><strong>{rh.get("total_hours", 0)}h</strong><span>记录期投入</span></div>'
-        f'<div class="rhythm-kpi"><strong>{escape(peak_txt)}</strong><span>全年最高峰</span></div>'
+        f'<div class="rhythm-kpi"><strong>{hours_txt}</strong><span>{hours_label}</span></div>'
+        f'<div class="rhythm-kpi"><strong>{escape(peak_txt)}</strong><span>已记录最高峰</span></div>'
         f'<div class="rhythm-kpi"><strong>{escape(full_txt)}</strong><span>高勤月份</span></div>'
         f'</div>'
         f'<div class="notes-strip anim"><div>{escape(milestone_note)}</div></div>'

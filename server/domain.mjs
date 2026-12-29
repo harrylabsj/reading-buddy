@@ -93,6 +93,52 @@ export function validateBackup(raw, expectedMode) {
   for(const session of parsed.readerDiscoveries)for(const c of session.candidates)c.url=safeLink(c.url);
   return parsed;
 }
+// Basic sync, book detail and per-book note refreshes advance independently.
+function mergeSnapshots(current, incoming) {
+  if (!current || !incoming) return current ?? incoming;
+  const time = stamp => Date.parse(stamp) || 0;
+  const [shelf, other] = time(incoming.syncedAt) > time(current.syncedAt)
+    ? [incoming, current] : [current, incoming];
+  const otherBooks = new Map(other.books.map(b => [b.id, b]));
+  const noteSources = new Map();
+  const books = shelf.books.map(row => {
+    const book = {...row}, alt = otherBooks.get(row.id);
+    if (time(alt?.detailFetchedAt) > time(row.detailFetchedAt)) {
+      // The shelf sync also updates progress, cover and reading status.
+      const keys = ['detailFetchedAt','rating','finishDate'];
+      if (time(alt.detailFetchedAt) > time(shelf.syncedAt)) keys.push('progress','done','cover','deepLink');
+      for (const key of keys) {
+        book[key] = alt[key] ?? row[key];
+      }
+    }
+    const useOther = time(alt?.notesFetchedAt) > time(row.notesFetchedAt);
+    if (useOther) {
+      book.notesFetchedAt = alt.notesFetchedAt;
+      book.notesSync = alt.notesSync ?? null;
+    }
+    noteSources.set(book.id, {
+      preferred: useOther ? other : shelf,
+      // Only a completed pass with a strictly newer timestamp proves a deletion.
+      replace: book.notesSync?.complete && time(book.notesFetchedAt) > time(useOther ? row.notesFetchedAt : alt?.notesFetchedAt)
+    });
+    return book;
+  });
+  // Keep orphaned notes too: a basic shelf refresh can drop a book, not its history.
+  const byBook = new Map();
+  for (const source of [shelf, other]) {
+    for (const note of source.notes) {
+      const rule = noteSources.get(note.bookId);
+      if (rule?.replace && rule.preferred !== source) continue;
+      if (!byBook.has(note.bookId)) byBook.set(note.bookId, new Map());
+      const rows = byBook.get(note.bookId);
+      if (!rows.has(note.id) || rule?.preferred === source) rows.set(note.id, note);
+    }
+  }
+  const notes = [...byBook.values()].flatMap(rows => [...rows.values()])
+    .sort((a,b) => b.date.localeCompare(a.date));
+  return {...shelf, books, notes};
+}
+
 export function mergeBackup(current, incoming) {
   const merge = (a, b, key, stamp = 'updatedAt') => {
     const map = new Map(a.map(x => [x[key], x]));
@@ -105,7 +151,8 @@ export function mergeBackup(current, incoming) {
     ...(current.coach || !incoming.coach ? {} : {coach:incoming.coach}),
     ...(current.actions || !incoming.actions ? {} : {actions:incoming.actions}),
     ...(current.practice || !incoming.practice ? {} : {practice:incoming.practice}),
-    ...(current.portrait || !incoming.portrait ? {} : {portrait:incoming.portrait}), snapshot: !current.snapshot || (incoming.snapshot && incoming.snapshot.syncedAt > current.snapshot.syncedAt) ? incoming.snapshot : current.snapshot,
+    ...(current.portrait || !incoming.portrait ? {} : {portrait:incoming.portrait}),
+    snapshot: mergeSnapshots(current.snapshot, incoming.snapshot),
     bookmarkEntries:merge(current.bookmarkEntries||[],incoming.bookmarkEntries||[],'id','savedAt'),
     readerDiscoveries:merge(current.readerDiscoveries||[],incoming.readerDiscoveries||[],'id','fetchedAt').sort((a,b)=>b.fetchedAt.localeCompare(a.fetchedAt)).slice(0,10),
     cards: merge(current.cards, incoming.cards, 'id'), reflections: merge(current.reflections, incoming.reflections, 'noteId') };

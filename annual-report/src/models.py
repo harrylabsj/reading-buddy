@@ -1,4 +1,4 @@
-"""以单书单年为单位，日期均按北京时间。"""
+"""以单书单年为单位，保留来源日历日期；快照时间戳按账户时区转换。"""
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional
@@ -7,7 +7,7 @@ from typing import Optional
 @dataclass
 class Day:
     date: str
-    minutes: float = 0
+    minutes: Optional[float] = None
     hour: Optional[int] = None
     chapter: str = ""
 
@@ -60,6 +60,6 @@ class Book:
             if date.fromisoformat(item.date).year != b.year or len(item.date) != 10:
                 raise ValueError('日期须使用同年 YYYY-MM-DD')
         for d in b.days:
-            if not 0 <= d.minutes <= 1440 or d.hour is not None and not 0 <= d.hour < 24:
+            if (d.minutes is not None and not 0 <= d.minutes <= 1440) or (d.hour is not None and not 0 <= d.hour < 24):
                 raise ValueError('阅读时长或时段超出范围')
         return b

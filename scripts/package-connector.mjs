@@ -1,3 +1,4 @@
+import { connectorVersion } from '../server/versions.mjs';
 import {cpSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
@@ -15,7 +16,7 @@ for (const file of ['reading-light.jpg', 'demo-book.jpg']) copyFileSync(join('pu
 cpSync('workbuddy/skills/reading-buddy', join(out, 'skills/reading-buddy-connector'), {recursive:true});
 
 const meta = JSON.parse(readFileSync('workbuddy/connector-meta.json', 'utf8'));
-meta.version = '0.3.0';
+meta.version = connectorVersion;
 const token = JSON.parse(readFileSync('workbuddy/token-schema.json', 'utf8'));
 token.docUrl = 'https://weread.qq.com/r/weread-skills';
 token.docLabel = '微信读书官方授权说明';
