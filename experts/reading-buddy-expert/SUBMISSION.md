@@ -2,10 +2,10 @@
 
 当前候选物由项目根目录的 `npm run package:expert` 生成：
 
-- `dist/expert/reading-buddy-expert-2.0.0.zip`
-- `dist/expert/reading-buddy-expert-2.0.0.zip.sha256`
+- `dist/expert/reading-buddy-expert-2.0.1.zip`
+- `dist/expert/reading-buddy-expert-2.0.1.zip.sha256`
 
-## v2.0.0 本地候选验收
+## v2.0.1 本地候选验收
 
 本候选只提供离线能力。验收时 `doctor` 应返回 `channel:expert`、`onlineSupported:false`；不声明外部依赖或根目录 MCP 配置。下方旧版联网记录不是本版承诺。
 
@@ -40,7 +40,7 @@
 
 提交审核、公开发布、上传灵感案例属于外部变更，需单独执行；本清单不构成发布完成声明。
 
-以下旧版记录只供追溯，当前独立包以 v2.0.0 的验收项为准。
+以下旧版记录只供追溯，当前独立包以 v2.0.1 的验收项为准。
 
 ## v0.9.2 留存与网关韧性
 

@@ -7,7 +7,7 @@
 | 形态 | 本地版本 | 能力与入口 |
 | --- | --- | --- |
 | Node 核心 | 1.1.0 | `package.json`；本地 HTTP 开发预览、MCP 服务和内嵌应用 |
-| 离线专家（含内置 Skill） | 2.0.0 | `experts/reading-buddy-expert/`；摘录共读、私人教练、实践、书评和书签年报，不提供在线授权或同步 |
+| 离线专家（含内置 Skill） | 2.0.1 | `experts/reading-buddy-expert/`；摘录共读、私人教练、实践、书评和书签年报，不提供在线授权或同步 |
 | 独立 Skill | 0.9.2 | `skills/reading-buddy/`；本地 CLI、按需同步、阅读工作台与公开想法对读 |
 | 新构建连接器 | 0.3.0 | `npm run package:connector` → `dist/connector/`；stdio、凭证表单、交互看板和任务工具 |
 | 历史连接器 | 0.2.0 | `workbuddy/`；仓库保留的预构建包，不随源码自动更新 |
@@ -15,9 +15,9 @@
 
 各形态独立标版。运行时与构建脚本共用 [版本清单](server/versions.mjs)，测试对照包元数据和上表。微信读书网关的 `skill_version` 是协议版本，不是本地包版本。
 
-**本地版本不代表平台状态。** [发布记录](workbuddy/PUBLISHING.md)记载专家 v0.9.2 于 2026-11-29 提交审核；历史回执不能证明当前上架版本，也不能证明本地 2.0.0 已提审。打包命令只生成本地文件，不安装或发布。
+**本地版本不代表平台状态。** [发布记录](workbuddy/PUBLISHING.md)仅反映记录时的平台状态，当前上架及审核版本以开放平台为准。打包命令只生成本地文件，不安装或发布。
 
-**旧版提示“请更新连接器”或不清楚云电脑上跑的是哪个包？** 见[版本自检和旧版恢复](docs/workbuddy-recovery.md)。先在发生问题的任务里核对 `doctor` 的 `channel`、`versions`、`onlineSupported` 和 `syncedAt`。不要先卸载或更换凭证。旧专家 0.3.0 没有此命令；离线专家 2.0.0 不是它的联网修复包。
+**旧版提示“请更新连接器”或不清楚云电脑上跑的是哪个包？** 见[版本自检和旧版恢复](docs/workbuddy-recovery.md)。先在发生问题的任务里核对 `doctor` 的 `channel`、`versions`、`onlineSupported` 和 `syncedAt`。不要先卸载或更换凭证。旧专家 0.3.0 没有此命令；离线专家 2.0.1 不是它的联网修复包。
 
 ## 本机开发
 

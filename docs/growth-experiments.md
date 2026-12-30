@@ -42,7 +42,7 @@ P1 改造（提交 `d54e64a`）引入了两个留存面：工作台「下次见�
 ## 发版检查单（每版必过）
 
 - [ ] `npm run test:cli && npm run test:expert && npm run test:skill` 全绿
-- [ ] `npm run build:expert && npm run package:expert` 产物大小 < 1.5MB（v0.9.2 起图片已瘦身）
+- [ ] `npm run build:expert && npm run package:expert` 项目内部体积目标 < 1.5MB；WorkBuddy 开放平台专家更新页的 ZIP 上传上限为 20MB（2026-12-29 核实）
 - [ ] 包内无 `localhost:3788`、绝对路径、凭证（`test:expert` 已覆盖）
 - [ ] 微信读书 `skill_version` 基线与官方最新版核对（自动适配已兜底，但基线应尽量新）
 - [ ] 发版时段避开周末增长高峰；发版后 48 小时盯错误率与安装量（见 PUBLISHING.md 复盘）

@@ -4,7 +4,7 @@ display_name: 读书搭子
 description: 支持私人阅读教练。支持年度阅读报告、问题地图和金句库。支持阅读实践。支持跨书思考。按选定书签建立阅读画像和智能复习计划，从摘录或已选笔记建立共读书签，接着聊上次那本书，生成观点变化卡和每周一问，用可核对的资料比较不同读法，从读者选定的材料写出带出处的书评，并生成本地阅读工作台。
 description_zh: 私人阅读教练，支持长期计划、跨书思考、行动复盘、智能复习、金句收藏和年度阅读报告。
 description_en: Discuss passages, resume local bookmarks, compare sources and export book reviews from selected notes or existing reading backups.
-version: 2.0.0
+version: 2.0.1
 author: 北京海纳福星文化传媒有限公司
 allowed-tools: Bash
 ---
