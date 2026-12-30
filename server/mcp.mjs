@@ -125,7 +125,7 @@ server.registerTool(
   {
     title: '回顾一本书的笔记',
     description:
-      '只读取指定书籍的个人划线和想法。refresh=true 从微信读书更新该书内容。返回最多30条，使用offset继续读取，勿将部分内容声称为全库。',
+      '只读取指定书籍的个人划线和想法。仅用户要求更新且 offset=0 时可用 refresh=true。后续用 offset 读取本机分页，不重复刷新。返回最多30条，勿将部分内容声称为全库。',
     inputSchema: {
       mode,
       bookId: z.string().max(120),
@@ -136,7 +136,7 @@ server.registerTool(
     annotations: { ...readOnly, openWorldHint: true },
   },
   respond(async ({ mode, bookId, refresh, offset, limit }) => {
-    if (refresh) await api('notes', mode, { bookId });
+    if (refresh && offset === 0) await api('notes', mode, { bookId });
     const d = await api('state', mode),
       rows = (d.snapshot?.notes || []).filter((n) => n.bookId === bookId);
     const notes = noteExcerpts(rows.slice(offset, offset + limit));

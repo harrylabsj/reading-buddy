@@ -1,4 +1,5 @@
 """多数据源统一加载与噪声清洗（Obsidian 微信读书库 / 逐日日报 / ReadingBuddy 快照 / JSON）。"""
+from calendar import isleap
 import json
 import re
 from collections import defaultdict
@@ -6,6 +7,12 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .models import Book, Day, Note
+
+
+def load(path):
+    with open(path, encoding='utf-8-sig') as f:
+        data = json.load(f)
+    return [Book.parse(r) for r in (data['books'] if isinstance(data, dict) else data)]
 
 
 def snapshot_zone(profile):
@@ -116,6 +123,8 @@ def load_obsidian(raw_dir, year=2026, snapshot_path=None):
 
     merged = {}
     for f in sorted(Path(raw_dir).glob('*.md')):
+        if f.is_symlink() or not f.is_file():
+            continue
         txt = f.read_text('utf-8', 'ignore')
         head = _frontmatter(txt)
 
@@ -155,7 +164,6 @@ def load_obsidian(raw_dir, year=2026, snapshot_path=None):
             if existing:
                 if prog is not None:
                     existing.progress = max(existing.progress or 0, prog)
-                existing.note_count = max(existing.note_count, (nc + rc) if is_latest else len(yr_notes))
                 if is_latest and not any(d.date == lrd.isoformat() for d in existing.days):
                     existing.days.append(Day(lrd.isoformat()))
                 existing.notes.extend(yr_notes)
@@ -164,9 +172,12 @@ def load_obsidian(raw_dir, year=2026, snapshot_path=None):
             else:
                 merged[key] = Book(
                     title=title, year=yr, progress=prog, author=author,
-                    domain=domain, published=pub, note_count=(nc + rc) if is_latest else len(yr_notes),
+                    domain=domain, published=pub,
                     days=[Day(lrd.isoformat())] if is_latest else [], notes=list(yr_notes), link=link,
                 )
+    # Frontmatter counts cover the whole book, not the selected year.
+    for book in merged.values():
+        book.note_count = len(book.notes)
     return list(merged.values())
 
 
@@ -174,14 +185,20 @@ def load_daily_reports(daily_dir, year=2026):
     """解析逐日微信读书日报目录，返回 1–12 月真实心律与累计里程碑。"""
     by_date = {}
     for f in sorted(Path(daily_dir).glob('*.md')):
+        if f.is_symlink() or not f.is_file():
+            continue
         txt = f.read_text('utf-8', 'ignore')
         m_date = re.search(r'date:\s*"?(\d{4}-\d{2}-\d{2})"?', txt)
         parsed = _valid_iso_day(m_date.group(1)) if m_date else None
         if not parsed or parsed.year != year:
             continue
         d = parsed.isoformat()
-        m_dur = re.search(r'(?<!累计)阅读时长：(?:(\d+)小时)?(?:(\d+)分钟)?', txt)
-        mins = (int(m_dur.group(1) or 0) * 60 + int(m_dur.group(2) or 0)) if m_dur else 0
+        m_dur = re.search(r'(?<!累计)阅读时长：[ \t]*(?:(\d+)小时)?[ \t]*(?:(\d+)分钟)?', txt)
+        if not m_dur or not any(m_dur.groups()):
+            continue
+        mins = (int(m_dur.group(1) or 0) * 60 + int(m_dur.group(2) or 0))
+        if mins > 1440:
+            continue
         m_goal = re.search(r'是否达到 1 小时目标：(是|否)', txt)
         m_cum_h = re.search(r'累计阅读时长：(?:(\d+)小时)?(?:(\d+)分钟)?', txt)
         cum_mins = (int(m_cum_h.group(1) or 0) * 60 + int(m_cum_h.group(2) or 0)) if (m_cum_h and (m_cum_h.group(1) or m_cum_h.group(2))) else 0
@@ -191,34 +208,40 @@ def load_daily_reports(daily_dir, year=2026):
             date=d, mins=mins,
             goal=(m_goal.group(1) == '是') if m_goal else False,
             cum_hours=round(cum_mins / 60, 1),
-            cum_fin=int(m_cum_fin.group(1)) if m_cum_fin else 0,
-            cum_notes=int(m_cum_note.group(1)) if m_cum_note else 0,
+            cum_fin=int(m_cum_fin.group(1)) if m_cum_fin else None,
+            cum_notes=int(m_cum_note.group(1)) if m_cum_note else None,
         )
         prev = by_date.get(d)
         if not prev or row['mins'] >= prev['mins']:
             by_date[d] = row
+    return daily_summary(by_date)
+
+
+def daily_summary(by_date):
     if not by_date:
         return None
     rows = [by_date[k] for k in sorted(by_date)]
-    # 剔除首日累计基线异常值（单日 > 1440 分钟即 24 小时视为首日基线）
+    measured_months = {int(row['date'][5:7]) for row in rows}
     monthly_minutes = [0] * 12
     monthly_days = [0] * 12
     monthly_goals = [0] * 12
     for row in rows:
         m = int(row['date'][5:7]) - 1
-        if 0 < row['mins'] <= 1440:
+        if row['mins'] > 0:
             monthly_minutes[m] += row['mins']
-            monthly_days[m] += 1
+            monthly_days[m] += int(row['mins'] >= 1)
             if row['goal']:
                 monthly_goals[m] += 1
     first, last = rows[0], rows[-1]
     # Derive the peak and annual total from unrounded minutes, not display values.
     peak_m = max(range(12), key=lambda i: monthly_minutes[i])
-    monthly_hours = [round(minutes / 60, 1) for minutes in monthly_minutes]
+    monthly_hours = [round(minutes / 60, 1) if i in measured_months else None
+                     for i, minutes in enumerate(monthly_minutes, 1)]
     full_months = [i + 1 for i, d in enumerate(monthly_days) if d >= 28]
     return dict(
         source='daily_reports',
         days_tracked=len(rows),
+        partial_hours=len(rows) < 365 + isleap(int(first['date'][:4])),
         range=f'{first["date"]} ~ {last["date"]}',
         monthly_hours=monthly_hours,
         monthly_days=monthly_days,
@@ -229,14 +252,18 @@ def load_daily_reports(daily_dir, year=2026):
         full_months=full_months,
         cum_hours=last['cum_hours'],
         cum_finished=last['cum_fin'],
-        finished_gain=max(0, last['cum_fin'] - first['cum_fin']),
+        finished_gain=(last['cum_fin'] - first['cum_fin'] if len(rows) > 1
+                       and None not in (first['cum_fin'], last['cum_fin']) else None),
         cum_notes=last['cum_notes'],
     )
 
 
 def load_snapshot(snapshot_path, year=2026):
     """加载 ReadingBuddy 本地 JSON 快照，自动剔除 0 进度且 0 划线的未翻开书架噪声。"""
-    profile = json.loads(Path(snapshot_path).read_text('utf-8-sig'))
+    return snapshot_books(json.loads(Path(snapshot_path).read_text('utf-8-sig')), year)
+
+
+def snapshot_books(profile, year, bookmarks=()):
     if not isinstance(profile, dict):
         raise ValueError('快照文件根节点必须是 JSON 对象')
     zone = snapshot_zone(profile)
@@ -261,6 +288,12 @@ def load_snapshot(snapshot_path, year=2026):
             parsed.isoformat(), (n.get('quote') or '').strip(), (n.get('thought') or '').strip(),
             chapter=(n.get('chapter') or '').strip()))
 
+    # A selected co-reading judgment is not another copy of the original highlight.
+    for row in bookmarks:
+        bid = row['key'].removeprefix('weread-')
+        shelf.setdefault(bid, {'title': row['title']})
+        notes_by_book[bid][year].append(Note(row['date'], thought=row['judgment'],
+                                             chapter='共读书签 · ' + row['question']))
     books = []
     for bid, b in shelf.items():
         groups = notes_by_book[bid]

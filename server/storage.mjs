@@ -7,10 +7,11 @@ import {listBookmarks} from './bookmarks.mjs';
 import {newProfile,demoProfile,profileSchema,dayKey} from './domain.mjs';
 const managed=process.env.READING_AUTH_MODE==='workbuddy';
 const skillMode=process.env.READING_AUTH_MODE==='skill';
+const directExpert=process.env.READING_AUTH_MODE==='expert-direct';
 const offlineSkill=process.env.READING_AUTH_MODE==='offline-skill';
 function platformBase(kind){if(process.platform==='win32')return kind==='data'?(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local')):(process.env.APPDATA||join(homedir(),'AppData','Roaming'));if(process.platform==='darwin')return join(homedir(),'Library','Application Support');return kind==='data'?(process.env.XDG_DATA_HOME||join(homedir(),'.local','share')):(process.env.XDG_CONFIG_HOME||join(homedir(),'.config'));}
 // Skill 模式默认使用用户级平台数据目录，避免随工作目录散落；测试用 READING_DATA_DIR / READING_CONFIG_DIR 覆盖。
-const dataDirDefault=skillMode||offlineSkill?join(platformBase('data'),'ReadingBuddy'):'./data';
+const dataDirDefault=skillMode||offlineSkill||directExpert?join(platformBase('data'),'ReadingBuddy'):'./data';
 export const dataDir=resolve(process.env.READING_DATA_DIR||dataDirDefault);
 mkdirSync(dataDir,{recursive:true,mode:0o700});
 export function writePrivate(file,text){const tmp=file+'.'+randomBytes(5).toString('hex')+'.tmp';try{writeFileSync(tmp,text,{mode:0o600});renameSync(tmp,file);chmodSync(file,0o600);return file;}catch(err){rmSync(tmp,{force:true});throw err;}}
@@ -19,8 +20,12 @@ const keyPattern=/^wrk-[A-Za-z0-9_-]{8,}$/;
 export const configDir=resolve(process.env.READING_CONFIG_DIR||join(platformBase('config'),'ReadingBuddy'));
 export const credentialPath=()=>join(configDir,'credentials.json');
 function storedKey(){try{const raw=JSON.parse(readFileSync(credentialPath(),'utf8'));return typeof raw.key==='string'&&keyPattern.test(raw.key)?raw.key:'';}catch{return '';}}
-let saved=null;if(!managed&&!skillMode&&!offlineSkill)try{saved=JSON.parse(readFileSync(join(dataDir,'connection.json'),'utf8'));}catch{}
-let key=managed?(process.env.WEREAD_API_KEY||''):(skillMode||offlineSkill?'':(saved?.disabled?'':saved?.key||process.env.WEREAD_API_KEY||''));
+let saved=null;if(!managed&&!skillMode&&!offlineSkill&&!directExpert)try{saved=JSON.parse(readFileSync(join(dataDir,'connection.json'),'utf8'));}catch{}
+const fingerprint=key=>createHash('sha256').update(key).digest('hex').slice(0,20);
+const expertKey=()=>keyPattern.test(process.env.WEREAD_API_KEY||'')?process.env.WEREAD_API_KEY:'';
+const selectedCache=offlineSkill&&process.argv[2]==='--weread-cache';
+const cacheId=selectedCache&&expertKey()?fingerprint(expertKey()):null;
+let key=directExpert?expertKey():managed?(process.env.WEREAD_API_KEY||''):(skillMode||offlineSkill?'':(saved?.disabled?'':saved?.key||process.env.WEREAD_API_KEY||''));
 // Skill 模式：优先环境变量，其次本机私有凭证文件（0600，绝不随备份/报告导出）。
 export const getKey=()=>skillMode?(process.env.WEREAD_API_KEY||storedKey()):key;
 export function setKey(value,persist=false){if(skillMode)throw Error('Skill 模式请使用「auth import」管理授权。');if(managed)throw Error('请在 WorkBuddy 连接器中管理授权。');key=value;if(persist)writeJson(join(dataDir,'connection.json'),{key:value});}
@@ -30,10 +35,9 @@ export function revokeCredential(){try{unlinkSync(credentialPath());}catch(e){if
 // 凭证文件存在但无法解析/格式不对时给出明确提示（绝不回显内容）；文件正常或不存在时返回 null。
 export function credentialProblem(){if(!existsSync(credentialPath()))return null;let parsed;try{parsed=JSON.parse(readFileSync(credentialPath(),'utf8'));}catch{return '本机凭证文件无法读取或已损坏（内容不会显示）；请重新执行 auth import <文件> 导入凭证。';}
   return typeof parsed?.key==='string'&&keyPattern.test(parsed.key)?null:'本机凭证文件格式不正确（内容不会显示）；请重新执行 auth import <文件> 导入凭证。';}
-const fingerprint=key=>createHash('sha256').update(key).digest('hex').slice(0,20);
 // getKey 只读取一次，避免两次读取之间凭证被更换导致不一致。
 export function credentialInfo(){const key=getKey();const fromEnv=!!process.env.WEREAD_API_KEY;const storeExists=existsSync(credentialPath());return {configured:!!key,source:fromEnv?'环境变量 WEREAD_API_KEY':storeExists?'本机凭证文件':'未配置',storePath:credentialPath(),storeExists,storeProblem:credentialProblem(),account:key?fingerprint(key):null};}
-export const accountId=()=>{const key=getKey();return key?fingerprint(key):'unconnected';};
+export const accountId=()=>{const key=getKey();return key?fingerprint(key):cacheId||'unconnected';};
 function filename(mode){return join(dataDir,mode==='demo'?'demo.json':`profile-${accountId()}.json`);}
 export const profileFile=mode=>filename(mode);
 function clearStaleLock(lock,staleMs=10000){
@@ -72,20 +76,41 @@ export function updateProfile(mode,fn){const path=filename(mode);return locked(p
 
 // Network operations hold a separate account lease across awaits; JSON write locks stay short.
 export function acquireSyncLease(identity=accountId()) {
- const path=join(dataDir,`profile-${identity}.sync.lock`);let fd;
+ return acquireLease(join(dataDir,`profile-${identity}.sync.lock`),'本账户已有同步任务，请等待完成后重试。');
+}
+function acquireLease(path,busy) {
+ let fd;
  for(let attempt=0;attempt<2;attempt++){
   try{fd=openSync(path,'wx',0o600);writeFileSync(fd,JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));break;}
   catch(e){if(e.code!=='EEXIST')throw e;
    if(clearStaleLock(path))continue;
-   throw Object.assign(Error('本账户已有同步任务，请等待完成后重试。'),{status:409});
+   throw Object.assign(Error(busy),{status:409});
   }
  }
  if(fd===undefined)throw Object.assign(Error('同步任务暂时无法启动，请稍后重试。'),{status:409});
  let released=false;return ()=>{if(released)return;released=true;releaseLock(fd,path);};
 }
 const requestStatePath=identity=>join(dataDir,`request-state-${identity}.json`);
-export function retryDeadline(identity=accountId()){try{const value=JSON.parse(readFileSync(requestStatePath(identity),'utf8')).retryAfter;return Number.isFinite(value)?value:0;}catch{return 0;}}
-export function persistRetryDeadline(deadline,identity=accountId()){const path=requestStatePath(identity);locked(path,()=>writeJson(path,{retryAfter:Math.max(retryDeadline(identity),deadline)}));}
+// Separate from the sync lease: search, connection checks and protocol retries also use it.
+// Hold through response classification so a second process cannot race a 429.
+export function acquireGatewayLease(identity){
+ return acquireLease(requestStatePath(identity)+'.lock','本账户已有微信读书请求，已停止重复操作，请使用本机记录。');
+}
+export function requestState(identity=accountId()){
+ try{
+  const {retryAfter,starts=[]}=JSON.parse(readFileSync(requestStatePath(identity),'utf8'));
+  // Earlier versions saved just retryAfter. Never silently reset unreadable limits.
+  if(Number.isFinite(new Date(retryAfter).getTime())&&Number.isFinite(retryAfter)&&Array.isArray(starts)&&
+     starts.every((t,i)=>Number.isSafeInteger(t)&&t>=0&&(!i||t>=starts[i-1])))return {retryAfter,starts};
+ }catch(e){if(e.code==='ENOENT')return {retryAfter:0,starts:[]};}
+ throw Object.assign(Error('本机请求保护记录不可用，已暂停联网，请使用已有快照。'),{status:503});
+}
+// Only the gateway lease holder writes this file. Readers see an atomic snapshot.
+export function saveRequestState(identity,state){
+ try{writeJson(requestStatePath(identity),state);}
+ catch{throw Object.assign(Error('无法保存本机请求保护记录，已暂停联网。'),{status:503});}
+}
+export function retryDeadline(identity=accountId()){return requestState(identity).retryAfter;}
 // 微信读书网关要求的技能版本：内置基线之外，本机可在收到 upgrade_info 后学习并记住可用版本。
 // 只有当新版本真实调用成功时才保存；更换 Key 后按账户隔离，互不影响。
 const skillVersionPath=identity=>join(dataDir,`skill-version-${identity}.json`);

@@ -1,6 +1,6 @@
 {
   "name": "reading-buddy-expert",
-  "version": "2.0.1",
+  "version": "2.2.0",
   "description": "Local reading coach for personalized plans, active recall, comparisons across books and reflection on real-world practice.",
   "author": {
     "name": "北京海纳福星文化传媒有限公司",
@@ -12,7 +12,7 @@
   "agentName": "reading-buddy-expert",
   "expertType": "agent",
   "skills": [
-    "./skills/reading-buddy"
+    "./skills/reading-buddy-local"
   ],
   "displayName": {
     "zh": "海纳·读书专家",

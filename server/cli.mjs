@@ -32,6 +32,16 @@ import { appendBookmark, bookmarkActivity, bookmarkHistory, listBookmarks } from
 import {noteCatalog,noteExcerpts} from './selection.mjs';
 
 const storage=await import('./storage.mjs');
+if(offlineExpert){
+  delete process.env.WEREAD_API_KEY;
+  if(process.argv[2]==='--weread-cache'){
+    if(storage.accountId()==='unconnected'){
+      console.error('未选择有效的微信读书账户，未打开其他空间。');
+      process.exit(3);
+    }
+    process.argv.splice(2,1);
+  }
+}
 const service=await import('./service.mjs');
 const weread=await import('./weread.mjs');
 const reportMod=await import('./report.mjs');
@@ -42,6 +52,9 @@ const {syncAll,fetchBookNotes,refreshBook}=weread;
 const {buildReport}=reportMod;
 
 const runtime=runtimeInfo(connector?'connector':offlineExpert?'expert':'skill');
+// Keep the incremental command out of both expert and connector builds.
+const incrementalCommand = typeof __READING_OFFLINE_EXPERT__ === 'undefined' ||
+  (!__READING_OFFLINE_EXPERT__ && !__READING_CONNECTOR__) ? 'sync-incremental' : null;
 const VERSION = connector ? `${connectorVersion}-connector` : `${offlineExpert ? expertVersion : skillVersion}-skill`;
 const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JSON 写入 stderr）
 用法: reading-buddy <命令> [选项] [--mode live|demo]
@@ -49,6 +62,7 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
 命令:
   status                                连接、凭证与本地数据状态（无需网络）
   doctor                                运行版本、在线能力、授权配置、快照与排障提示（离线）
+  ${incrementalCommand?incrementalCommand+' <bookId> --confirm-online  独立启用后仅合并一页个人想法，不用于年报':''}
   sync [--scope basic|full] [--if-stale]  默认只同步书架、统计与笔记目录
   book <bookId> [--refresh]              按需补齐指定书的详情与进度
   books [--query t] [--status all|reading|finished] [--offset n] [--limit n]
@@ -109,6 +123,7 @@ function reviewOptions(args) {
 const SPECS={
   status:{flags:['mode'],pos:[0,0]},
   doctor:{flags:['mode'],pos:[0,0]},
+  ...(incrementalCommand?{[incrementalCommand]:{flags:['confirm-online'],pos:[1,1]}}:{}),
   sync:{flags:['mode','scope','if-stale'],pos:[0,0]},
   book:{flags:['mode','refresh'],pos:[1,1]},
   books:{flags:['mode','query','status','offset','limit'],pos:[0,0]},
@@ -146,7 +161,7 @@ const SPECS={
   workspace:{flags:['mode','sync','force','open'],pos:[0,1]},
   auth:{flags:['mode'],pos:[1,3]},
 };
-const BOOLEAN_FLAGS=new Set(['help','refresh','restart','list','if-stale','open','sync','force']);
+const BOOLEAN_FLAGS=new Set(['confirm-online','help','refresh','restart','list','if-stale','open','sync','force']);
 
 function parseArgs(argv){
   const args=Object.assign(Object.create(null),{_:[]});
@@ -240,11 +255,11 @@ export async function runCli(argv,io={}){
     const connectionHint='在线读取请使用 WorkBuddy 的「读书搭子」连接器。也可继续使用本机摘录和书签。';
     const localHint='贴一句摘录开始共读，或提供已有读书搭子备份。也可以说“看虚构示例”。';
     const setupHint=offlineExpert?localHint:connector?connectionHint:'先用 auth import <文件> 导入本机凭证，或设置 WEREAD_API_KEY 环境变量。';
-    const authRequired=()=>failOut(3,offlineExpert?'本地专家使用已有阅读材料，不支持在线同步。':connector?'尚未连接微信读书。':credentialProblem()||'尚未配置微信读书凭证。',{hint:setupHint});
+    const authRequired=()=>failOut(3,offlineExpert?'离线入口使用已有阅读材料。明确要求联网时请用同包 weread.mjs。':connector?'尚未连接微信读书。':credentialProblem()||'尚未配置微信读书凭证。',{hint:setupHint});
 
     if(cmd==='doctor'){
       const demo=mode==='demo',configured=!demo&&!!getKey();
-      const base={ok:true,version:VERSION,...runtime,nodeVersion:process.versions.node,
+      const base={ok:true,version:VERSION,...runtime,...(offlineExpert?{directEntry:'weread.mjs doctor'}:{}),nodeVersion:process.versions.node,
         nodeCompatible:Number(process.versions.node.split('.')[0])>=20,mode,configured,authorizationVerified:false};
       // A disconnected connector must not read the offline expert's unconnected profile or history.
       if(connector&&!demo&&!configured)return send({...base,state:'needs-auth',gateway:null,hint:setupHint});
@@ -260,11 +275,11 @@ export async function runCli(argv,io={}){
       if(demo)hint='示例模式仅使用虚构数据。';
       else if(offlineExpert)hint=localHint;
       else if(!configured)hint=setupHint;
-      else if(retryAt)hint=`微信读书限流，请在 ${retryAt} 后重试。`;
+      else if(retryAt)hint=`请求限流保护已生效，请使用已有记录，不自动重试。最早可在 ${retryAt} 后按需操作。`;
       else if(lastFailure?.category==='upgrade')hint=protocolHint(process.env.READING_AUTH_MODE);
       else if(lastFailure?.category==='auth')hint='最近一次授权被拒绝。'+setupHint;
       else if(lastFailure)hint='上次请求未完成；请核对快照日期，稍后按需重试。';
-      else if(state==='needs-sync')hint='如用户已要求同步，运行 sync --scope basic。';
+      else if(state==='needs-sync')hint='如用户已要求同步，运行 sync --scope basic --if-stale。';
       return send({...base,state,gateway,wereadSkillVersion:gateway?.active??null,
         wereadSkillVersionBaseline:runtime.onlineSupported?weread.WEREAD_SKILL_VERSION:null,
         bookmarkCount:listBookmarks(p.bookmarkEntries).length,snapshotAvailable:!!p.snapshot,
@@ -280,6 +295,9 @@ export async function runCli(argv,io={}){
         sync:{running:state.sync.running,stage:state.sync.stage,error:state.sync.error},
         snapshot:state.snapshot?{syncedAt:state.snapshot.syncedAt,books:state.snapshot.books.length,notes:state.snapshot.notes.length,weekly:state.snapshot.weekly,monthly:state.snapshot.monthly,totals:state.snapshot.totals,warnings:state.snapshot.warnings}:null,
         settings:state.settings,counts:{bookmarks:listBookmarks(state.bookmarkEntries).length,cards:state.cards.length,reflections:state.reflections.length}});
+    }
+    if(incrementalCommand&&cmd===incrementalCommand){
+      return send({ok:true,...await weread.syncIncremental(rest[0],isTrue(args['confirm-online']))});
     }
     if(cmd==='sync'){
       if(mode==='demo')return send({ok:true,demo:true,note:'示例模式使用独立虚构数据，无需同步。'});
@@ -313,7 +331,7 @@ export async function runCli(argv,io={}){
       const bookId=rest[0];
       const offset=intArg(args.offset,'offset',0,100000)??0,limit=intArg(args.limit,'limit',1,30)??15;
       if(!bookId)return failOut(2,'请提供书籍 ID：notes <bookId>。可用 books 命令查询。');
-      if(mode==='live'&&isTrue(args.refresh)){if(!getKey())return authRequired();await fetchBookNotes(bookId,{restart:isTrue(args.restart)});}
+      if(mode==='live'&&offset===0&&isTrue(args.refresh)){if(!getKey())return authRequired();await fetchBookNotes(bookId,{restart:isTrue(args.restart)});}
       const p=readProfile(mode),book=p.snapshot?.books.find(b=>b.id===bookId);
       if(!book)return failOut(4,offlineExpert?'本机快照中没有这本书。'+localHint:'书籍不存在于当前书架；可运行 books 查看已同步书籍。');
       let rows=(p.snapshot?.notes||[]).filter(n=>n.bookId===bookId);
@@ -458,7 +476,19 @@ export async function runCli(argv,io={}){
       return send({ok:true,...result});
     }
     if(offlineExpert&&cmd==='annual'){
-      const data=annual(readProfile(mode),rest[0],inputJson());
+      const input=inputJson();
+      // Existing explicit bookmark selections stay on the private 年度一问 route.
+      if(rest[0]==='yearbook'||(rest[0]==='report'&&input.ids===undefined)){
+        if(mode!=='live')throw badArgs('私人年鉴只使用本地个人资料，不混入示例。');
+        if(args.output!==undefined&&!args.output.trim())throw badArgs('请指定一个新目录。');
+        const {yearbook}=await import('./yearbook.mjs');
+        return send({ok:true,...yearbook(input,()=>readProfile(mode),dataDir,
+          args.output===undefined?undefined:ensureSafeOutput(args.output))});
+      }
+      const profile=readProfile(mode);
+      const data=annual(profile,rest[0],input);
+      if(rest[0]==='catalog')data.cache={available:!!profile.snapshot,syncedAt:profile.snapshot?.syncedAt??null,
+        hint:'这是书签目录，不代表阅读缓存。年度认知年鉴请用 annual yearbook，无需书签。'};
       if(args.output===undefined){
         if(JSON.stringify(data).length>24000)throw badArgs('请缩小选材范围，或使用 --output 在本机导出。');
         return send({ok:true,...data});

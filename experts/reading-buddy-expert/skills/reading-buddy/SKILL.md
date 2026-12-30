@@ -1,10 +1,10 @@
 ---
-name: reading-buddy
+name: reading-buddy-local
 display_name: 读书搭子
-description: 支持私人阅读教练。支持年度阅读报告、问题地图和金句库。支持阅读实践。支持跨书思考。按选定书签建立阅读画像和智能复习计划，从摘录或已选笔记建立共读书签，接着聊上次那本书，生成观点变化卡和每周一问，用可核对的资料比较不同读法，从读者选定的材料写出带出处的书评，并生成本地阅读工作台。
+description: 按需直连微信读书、同步书架与单本笔记，默认离线。支持私人阅读教练。支持年度阅读报告、问题地图和金句库。支持阅读实践。支持跨书思考。按选定书签建立阅读画像和智能复习计划，从摘录或已选笔记建立共读书签，接着聊上次那本书，生成观点变化卡和每周一问，用可核对的资料比较不同读法，从读者选定的材料写出带出处的书评，并生成本地阅读工作台。
 description_zh: 私人阅读教练，支持长期计划、跨书思考、行动复盘、智能复习、金句收藏和年度阅读报告。
 description_en: Discuss passages, resume local bookmarks, compare sources and export book reviews from selected notes or existing reading backups.
-version: 2.0.1
+version: 2.2.0
 author: 北京海纳福星文化传媒有限公司
 allowed-tools: Bash
 ---
@@ -15,9 +15,18 @@ allowed-tools: Bash
 
 查看[三个虚构共读案例](references/examples.md)时只展示指定示例，不将人物、书名、观点当成用户资料。
 
+## 微信读书账号保护
+
+默认离线，对微信读书 API **零请求**。仅当读者明确要求连接或同步微信读书时，用本机内置的 `node scripts/weread.mjs doctor` 核对配置，不联网。未配置时，请读者在可信本机为 WorkBuddy 运行环境私下配置微信读书 Agent API Key，禁止在对话、命令参数或文件附件中索取密钥，不读取旧凭证。云电脑或运行位置不明时仅用离线模式。
+
+- 明确要求同步书架与阅读概览时，运行一次 `node scripts/weread.mjs sync --confirm-online`。覆盖周月统计、书架和最近 100 本笔记目录，不含全年明细。仅问能否连接时不执行同步。
+- 同步后在本次选定账户用 `node scripts/reading-buddy.mjs --weread-cache books` 查看书架，其他离线命令同样在命令名前加 `--weread-cache`。不加该参数仍使用原离线空间，不混合账户。
+- 仅在用户指定书籍并要求刷新笔记时运行一次 `node scripts/weread.mjs notes <bookId> --confirm-online`。首批含划线，每次最多一页 20 条个人想法。未完成时说明范围，等用户要求继续再执行一次。保留旧记录，不保证反映云端删除。
+- 年报、提醒、复盘、打开工作台不得触发后台刷新。禁止全库扫描、循环、并发、调用外部 Skill 补抓。遇到报错、限流、封禁或刚解禁即停止，不试探、不自动重试。说明快照日期和覆盖缺口。
+
 ## 版本与旧数据
 
-查询版本或同步能力用 `doctor`，区分专家、内置 Skill 和核心版本。`onlineSupported:false` 表示本包只读已有资料，不是授权过期。`syncedAt` 是已有快照日期，不代表全周期覆盖。若市场版本未知就说明无法核实；更新后在实际任务位置（云电脑或这台电脑）重新自检，不提示卸载、换密钥或上传备份。旧空间用 `history` 查看目录，确认归属及目标后才能恢复。
+查询版本或同步能力用 `doctor`，区分专家、内置 Skill 和核心版本。`onlineSupported:false` 表示当前入口只读已有资料，不是授权过期。`syncedAt` 是已有快照日期，不代表全周期覆盖。若市场版本未知就说明无法核实；更新后在实际任务位置（云电脑或这台电脑）重新自检，不提示卸载、换密钥或上传备份。旧空间用 `history` 查看目录，确认归属及目标后才能恢复。
 
 ## 共读书签
 
@@ -43,7 +52,7 @@ allowed-tools: Bash
 - 卡片区分摘录、读者原有想法与 AI 分析，确认后才保存草稿。
 - `workspace --open` 从本机已有材料生成私有报告。没有数据时可用手工书签起步，或用 `workspace --mode demo --open` 展示虚构例子。交付文件路径和已有快照的日期。
 - 工作台提供下一问与本期材料目录。没有个人资料时给出贴摘录和查看示例两种选择。无 Node.js 20+ 时在对话里提供可复制的草稿，说明未写入本机。
-- 需要微信读书最新内容时，请读者提供新摘录或已有读书搭子备份。
+- 读者要求更新时按上方直连流程操作，也可使用摘录或备份。
 
 [命令与工具参数](references/commands.md) · [授权、隐私和恢复](references/security.md)
 
@@ -82,7 +91,11 @@ allowed-tools: Bash
 ## 年度阅读报告、问题地图和金句库
 
 用 quotes list 或 quotes list --input <文件>（{"offset":20}）列收藏目录。quotes add、show、remove 加 --input <文件> 传 {"ids":["书签记录ID"]}，最多 20 条，仅收藏原摘录；移除保留原书签。不要从批注杜撰原文。
-annual catalog --input <文件> 传 {"year":2026} 看当年目录，nextOffset 非空时加 offset 翻页。读者选择后 annual report --input <文件> 传 {"year":2026,"ids":["当年书签记录ID"],"quoteIds":[],"actionIds":[]}。金句需在所选范围且已收藏，实践须单独指定。只观察所选记录，不推断读完数量或心理变化。
+**普通年报、年度复盘、年度认知年鉴**：直接执行 `node scripts/reading-buddy.mjs annual yearbook --input <文件>`，文件如 `{"year":2026}`。只统计当前本机空间的阅读快照、当年笔记和逐日数据，不依赖共读书签。仅当读者已选择直连账户的本机缓存时，才在命令名前加 `--weread-cache`。不联网、不刷新、不自动寻找其他账户，不因书签目录为空退出。需要本机 Python 3.9+；缺少时如实说明，不自动下载或换用其他脚本。
+
+`state:ready` 交付 path 和 files，优先打开本机交互 HTML；说明 coverage、快照时间和缺口。书目数不是读完数，缺失时长不是零。完整报告和四份 Markdown 均私密，默认不读回正文、不分享，只建议审阅后保存单张卡片。`state:empty` 只说明该来源缺少当年记录，可询问读者指定本机备份、阅读 JSON、笔记、日报或书签，绝不补抓或混入示例。参数见 references/commands.md。
+
+**仅在读者要《年度一问》、比较书签或亲自选择书签时**：annual catalog --input <文件> 传 {"year":2026} 看当年目录，nextOffset 非空时加 offset 翻页。读者选择后 annual report --input <文件> 传 {"year":2026,"ids":["当年书签记录ID"],"quoteIds":[],"actionIds":[]}。金句需在所选范围且已收藏，实践须单独指定。只观察所选记录，不推断读完数量或心理变化。
 
 选材确定后，优先用 --output <新文件.html> 直接生成本机私藏版《年度一问》，无需先把正文读回对话。先找同书同题相连的两次不同表述，其次看跨书或反复出现的问题，只有一条就讲那一天。用一句话邀请读者翻开手记，不剧透后一笔，不用百分比评判深度，不搬运私人原话。月度书签、问题索引、指定摘录及实践可在报告中展开。
 

@@ -60,7 +60,7 @@ def render(r, a):
         f'<p>致敬认真读书的你 · 以统计见收获，以轨迹见变化</p>'
         f'</div>'
         f'<div class="cover-stats anim">'
-        f'<div><strong>{total_books}</strong><span>本年涉猎</span></div>'
+        f'<div><strong>{total_books}</strong><span>记录书目</span></div>'
         f'<div><strong>{cover_mid_val}</strong><span>{cover_mid_lbl}</span></div>'
         f'<div><strong>{domain_count}</strong><span>思想领域</span></div>'
         f'</div>'
@@ -98,12 +98,16 @@ def render(r, a):
     hours_label = '部分记录有时长' if rh.get('partial_hours') else '记录期投入'
     peak_txt = f'{rh["peak_month"]} 月 ({rh["peak_hours"]}h)' if rh.get('peak_month') else '暂无记录'
     chart = '<div class="canvas-stage anim"><div id="rhythm-svg"></div></div>' if hours is not None else ''
-    full_txt = '、'.join(f'{m}月' for m in rh.get('full_months', [])) or '保持日常陪伴'
-    milestone_note = (
-        f'累计阅读已达 {rh["cum_hours"]} 小时、累计读完 {rh["cum_finished"]} 本（记录期净增 +{rh["finished_gain"]} 本）、累计笔记 {rh["cum_notes"]} 条。'
-        if rh.get('cum_hours')
-        else f'统计区间：{rh.get("range", str(y))}，共记录 {rh.get("days_tracked", 0)} 个阅读活跃日。'
-    )
+    full_txt = '、'.join(f'{m}月' for m in rh.get('full_months', [])) or '暂无记录'
+    milestone_note = f'统计区间：{rh.get("range", str(y))}，覆盖 {rh.get("days_tracked", 0)} 个记录日。缺失月份不计作零。'
+    if rh.get('cum_hours'):
+        milestone_note += f'累计阅读 {rh["cum_hours"]} 小时。'
+    if rh.get('cum_finished'):
+        milestone_note += f'累计读完 {rh["cum_finished"]} 本。'
+        if rh.get('finished_gain') is not None:
+            milestone_note += f'记录期净增 {rh["finished_gain"]:+d} 本。'
+    if rh.get('cum_notes'):
+        milestone_note += f'累计笔记 {rh["cum_notes"]} 条。'
     s1b_content = (
         f'<p class="poetic anim">阅读不是匀速直线，而是有峰谷、有冲刺、也有主动松弛的生命心律。</p>'
         f'{chart}'

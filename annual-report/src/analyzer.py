@@ -214,7 +214,7 @@ def signals(notes,active):
     words = Counter(w for _,n in thoughts for w in set(re.findall(r'(?=([\u4e00-\u9fff]{2}))',n.thought)))
     b,n = max(thoughts,key=lambda p: sum(words[w]-1 for w in set(re.findall(r'(?=([\u4e00-\u9fff]{2}))',p[1].thought)))/max(1,len(p[1].thought))**.5)
     return ['最孤独的心动 · '+(trace(*rare)+(f'（{rare[1].readers} 人划线）' if rare[1].readers is not None else '') if rare else '每一句划下的线，都是你与书本的悄悄话'),
-            '独立思考高光 · '+(trace(*rebel) if rebel else '这一年你一直在温和地吸收与沉淀'),
+            '独立思考高光 · '+(trace(*rebel) if rebel else '已载入的想法中未识别出明确的反问或分歧'),
             '年度个人腰封',n.thought]
 
 
@@ -295,6 +295,7 @@ def build_rhythm(active, year, daily=None):
     monthly_minutes = [0.0] * 12
     monthly_days = [0] * 12
     seen_days = set()
+    measured_months = set()
     measured = missing = False
     for b in active:
         for d in b.days:
@@ -304,13 +305,15 @@ def build_rhythm(active, year, daily=None):
             if d.minutes is None:
                 missing = True
             else:
+                measured_months.add(m)
                 measured = True
                 monthly_minutes[m] += d.minutes
             if d.date not in seen_days:
                 monthly_days[m] += 1
                 seen_days.add(d.date)
     peak_m = max(range(12), key=lambda i: monthly_minutes[i])
-    monthly_hours = [round(minutes / 60, 1) for minutes in monthly_minutes]
+    monthly_hours = [round(minutes / 60, 1) if i in measured_months else None
+                     for i, minutes in enumerate(monthly_minutes)]
     return dict(
         source='book_days',
         days_tracked=sum(monthly_days),
@@ -359,12 +362,14 @@ def analyze(books,year=2026,source='本地记录',lookup=None,daily=None,templat
     rate = f'{len(layers[0])/len(current):.0%}' if current else '样本不足'
     tpl = detect_template(active, notes, layers, template)
     tpl_name, tpl_desc = TEMPLATE_META[tpl]
-    if tpl == 'light':
-        lead = f'轻盈重启模式 · 哪怕只翻开 {len(active)} 本书，也是极好的开始！祝你新的一年从容开卷。'
+    if not active and daily:
+        lead = '这份记录只覆盖阅读时长，没有同期书目或笔记，不能据此判断读了多少本。'
+    elif tpl == 'light':
+        lead = f'轻盈重启模式 · 这份记录涉及 {len(active)} 本书。祝你新的一年从容开卷。'
     elif tpl == 'story':
-        lead = f'今年有 {len(current)} 本好书温柔陪伴了你的闲暇与深夜——被好故事滋养，本身就是最棒的年度收获！'
+        lead = f'记录中有 {len(current)} 本书。如果要选一页重温被好故事滋养的感觉，你会翻到哪里？'
     else:
-        lead = f'太棒了！今年翻开的 {len(current)} 本书里，有 {len(layers[0])} 本都留下了扎实的深读印记；新年小建议：继续保持深耕，也留一点时间给轻松的闲书。'
+        lead = f'本地记录涉及 {len(current)} 本书，其中 {len(layers[0])} 本按规则归入深读层；新年小建议：继续保持深耕，也留一点时间给轻松的闲书。'
     rhythm = build_rhythm(active, year, daily)
     close = []
     if light:

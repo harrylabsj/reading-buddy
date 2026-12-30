@@ -11,19 +11,17 @@ Python 3.9 及以上，仅使用标准库。网页双击即可打开，字体来
 ```sh
 python3 generate_report.py --demo --out output
 python3 generate_report.py --input example.json --year 2026 --out "$HOME/.reading-buddy/annual-reports/example"
-# 已在本机安全配置 WEREAD_API_KEY 时
-python3 generate_report.py --year 2026
-# 也兼容显式传参，命令行参数可能出现在进程列表
-python3 generate_report.py --api-key "$WEREAD_API_KEY"
+python3 generate_report.py --snapshot /path/to/backup.json --year 2026
+python3 generate_report.py --obsidian /path/to/notes --daily-dir /path/to/daily --year 2026
 ```
 
-Demo 与本地导入不会读取密钥或联网。在线模式按微信读书 Agent Gateway 1.0.7 协议读取书架和笔记本并集，逐书拉取进度、明细、划线、想法和章节，按需查询热门划线及拓荒书目。大书架会产生较多请求。书城匹配首批同名版本，阅读入口不保证有全文权限。接口缺少日期的内容不参与河流图，最新进度不能还原任意历史年末的百分比，专辑仅能使用最近收听日。当前年度未读的书架条目可进入收藏层，不能据此推断加入时间。历史年份无法追溯已移出书架且无笔记的书。
+只使用本机文件，不读取授权或联网；未选择输入直接退出。WorkBuddy 读书搭子专家已内置同一引擎：“我的2026年度报告”默认使用当前空间本机缓存，缺资料时可指定本地来源。独立脚本不自动查找任何账户。没有日期的内容不参与河流图，最新进度不能还原任意历史年末的百分比，已移出书架且无笔记的书无法追溯。
 
 `--snapshot` 按书籍 ID 和笔记日期归档，包含目标年及之前四年的记录。年度笔记数只统计本地已载入、日期有效的笔记，不把书籍累计数量算进某一年。最后阅读日期和对应进度只归入该日期所在年。`--daily-dir` 按原始分钟数统计月份、全年和最高峰，展示时再换算为小时。
 
 ## 两套年报的共同口径
 
-- **归年**：专家按所选书签的保存时间、年鉴按来源记录日期归年。快照中的 `lastRead` 为 Unix 秒，按账户 `settings.timeZone`（IANA 时区，默认 `Asia/Shanghai`）转换。系统没有时区库时，北京时间可用 UTC+8，UTC 可直接使用；其他无法识别的时区会报错。独立在线来源按北京时间换算。已保存的 `YYYY-MM-DD` 笔记、日报和输入日期不再换时区。
+- **归年**：《年度一问》按所选书签的保存时间、年鉴按来源记录日期归年。快照中的 `lastRead` 为 Unix 秒，按账户 `settings.timeZone`（IANA 时区，默认 `Asia/Shanghai`）转换。系统没有时区库时，北京时间可用 UTC+8，UTC 可直接使用；其他无法识别的时区会报错。已保存的 `YYYY-MM-DD` 笔记、日报和输入日期不再换时区。
 - **计数**：专家的书签数、涉及书目数和年鉴的书目数都不是读完数。年鉴 `stats.finished_books` 为兼容保留，表示进度达到 100% 的书目数，不能推断哪年读完。确认某期读完需要该期明确的完成日期；日报累计里程碑另列。
 - **证据**：时长只合计实测值，未知不当零，部分覆盖要标明；不从笔记、书签或进度估算。原文、个人想法与规则推断分开；深读分层和趋势属于分析，不是实测值。WorkBuddy 语义标注标为 AI 分析，不能充当个人原话。
 - **分享**：整份报告、证据和衍生 Markdown 都是私有材料。专家默认卡只提通用问题，年鉴默认卡只展示汇总和规则趋势，不带书名、私人问题、划线或想法。切换卡片后可能含个人文字或书名，逐张审阅，只分享单独导出的卡面。
@@ -61,7 +59,7 @@ Demo 与本地导入不会读取密钥或联网。在线模式按微信读书 Ag
 
 ## WorkBuddy 语义精读
 
-将 workbuddy-annual-report.zip 作为技能包导入，或将 SKILL.md、README.md、generate_report.py、example.json 和 src 一起放进同一个技能目录。要求 WorkBuddy 根据第一遍第二大脑中的编号证据作语义聚类并回填。也可手动准备以下结构的 insights.json，序号以本次输入的阅读证据为准。
+专家已内置年鉴，无需另装。独立使用时可导入 workbuddy-annual-report.zip。只有读者明确选定材料并要求精读时，才根据第一遍第二大脑中的编号证据作语义聚类并回填。也可手动准备以下结构的 insights.json，序号以本次输入的阅读证据为准。
 
 ```json
 {

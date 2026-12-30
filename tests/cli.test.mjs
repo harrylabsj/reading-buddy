@@ -419,6 +419,7 @@ test('auth import/status/revoke with private store, env override and no key in o
 process.env.READING_DATA_DIR=mkdtempSync(join(tmpdir(),'reading-cli-sync-'));
 process.env.READING_CONFIG_DIR=mkdtempSync(join(tmpdir(),'reading-cli-sync-config-'));
 process.env.WEREAD_API_KEY='wrk-SyncTest000001';
+process.env.READING_GATEWAY_PACE_MS='0';
 const {runCli}=await import('../server/cli.mjs');
 
 const jsonResponse=(body,status=200)=>({status,ok:status>=200&&status<300,json:async()=>body});
@@ -476,7 +477,7 @@ test('sync classifies rate limiting as exit code 5 (mocked gateway)',async()=>{
   let stderr='';
   const code=await runCli(['sync'],{stderr:text=>{stderr=text;}});
   assert.equal(code,5,'429 应退出 5');
-  assert.match(stderr,/请求较多/);
+  assert.match(stderr,/请求已暂停/);
 });
 
 test('manual co-reading survives a fresh offline session, retry, stale writes and backup merge', () => {
@@ -584,7 +585,7 @@ test('two fresh sessions appending to the same bookmark cannot silently overwrit
   assert.equal(history.entries[0].parent,saved.json.id);
 });
 
-// —— 网关韧性：版本自动适配、短暂限流就地重试、失败诊断 ——
+// —— 网关韧性：版本自动适配、短暂限流也停止、失败诊断 ——
 test('gateway adapts to a newer required skill version, persists it, and reports it via doctor',async()=>{
   const {readProfile,learnedSkillVersion,dataDir,accountId}=await import('../server/storage.mjs');
   const {unlinkSync}=await import('node:fs');
@@ -616,22 +617,21 @@ test('gateway adapts to a newer required skill version, persists it, and reports
   assert.equal(doctor.wereadSkillVersionBaseline,'1.0.5');
 });
 
-test('short rate-limit windows retry in place instead of failing the sync',async()=>{
+test('short Retry-After stops the whole sync immediately and protects subsequent commands',async()=>{
+  process.env.WEREAD_API_KEY='wrk-ShortLimitFixture';
   let calls=0;
-  mockGateway((apiName,body)=>{
-    if(calls===0){calls++;return {status:429,ok:false,headers:new Map([['retry-after','1']]),json:async()=>({})};}
-    switch(apiName){
-      case '/readdata/detail':return jsonResponse({readLongest:[],readTimes:{},totalReadTime:0,readDays:0});
-      case '/shelf/sync':return jsonResponse({books:[],albums:[],mp:{}});
-      case '/user/notebooks':return jsonResponse({books:[],totalBookCount:0,totalNoteCount:0});
-      default:return jsonResponse({errcode:1},500);
-    }});
+  mockGateway(()=>{calls++;return {status:429,ok:false,headers:new Map([['retry-after','1']])};});
+  const now=Date.now();
   let stderr='';
-  const code=await runCli(['sync'],{stderr:text=>{stderr=text;}});
-  assert.equal(code,0,stderr,'Retry-After ≤5s 时应就地退避重试而不是失败');
+  for(const args of [['sync','--scope','full'],['sync']]){
+    assert.equal(await runCli(args,{stderr:text=>{stderr=text;}}),5);
+    assert.ok(Date.parse(JSON.parse(stderr).error.retryAt)>=now+3600000);
+  }
+  assert.equal(calls,1);
 });
 
 test('gateway failures are classified locally for doctor diagnostics',async()=>{
+  process.env.WEREAD_API_KEY='wrk-AuthFailureFixture';
   mockGateway(()=>jsonResponse({errcode:401},401));
   let stderr='';
   await runCli(['sync'],{stderr:text=>{stderr=text;}});

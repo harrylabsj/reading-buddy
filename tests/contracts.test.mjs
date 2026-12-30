@@ -31,7 +31,7 @@ test('local version lines match their manifests and README, independently of sub
   const readme = read('README.md');
   for (const [name, version] of Object.entries({
     'Node 核心': coreVersion,
-    '离线专家（含内置 Skill）': expertVersion,
+    '双模式专家（含内置 Skill）': expertVersion,
     '独立 Skill': skillVersion,
     新构建连接器: connectorVersion,
     历史连接器: legacyConnectorVersion,

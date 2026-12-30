@@ -47,11 +47,7 @@ function gateway(req) {
   return Response.json(payload[req.api_name]);
 }
 
-test('simultaneous upgrade responses retry each rejected request using the actual wire version', async () => {
-  let release;
-  const barrier = new Promise((resolve) => {
-    release = resolve;
-  });
+test('one protocol negotiation covers all remaining serial sync requests', async () => {
   const rejected = [],
     accepted = [];
   globalThis.fetch = async (_, options) => {
@@ -59,8 +55,6 @@ test('simultaneous upgrade responses retry each rejected request using the actua
     const key = req.mode || req.api_name;
     if (req.skill_version === '1.0.5') {
       rejected.push(key);
-      if (rejected.length === 3) release();
-      await barrier;
       return Response.json({ upgrade_info: { latest_version: '1.0.7' } });
     }
     accepted.push([key, req.skill_version]);
@@ -68,7 +62,7 @@ test('simultaneous upgrade responses retry each rejected request using the actua
   };
   const result = await cli('sync');
   assert.equal(result.code, 0, result.error?.message);
-  assert.equal(rejected.length, 3);
+  assert.deepEqual(rejected, ['weekly']);
   assert.deepEqual(
     accepted.sort(),
     ['/shelf/sync', '/user/notebooks', 'monthly', 'weekly'].map((key) => [key, '1.0.7']),
@@ -208,39 +202,23 @@ test('online review scopes selected notes and completion dates to the requested 
   assert.equal((await run('--note-ids', 'demo-note-1')).code, 2);
 });
 
-test('late older upgrade hint cannot roll back a version already accepted by another request', async () => {
+test('an overlapping request cannot race negotiation or roll back an accepted version', async () => {
+  process.env.WEREAD_API_KEY = 'wrk-OverlapFixture';
   const { gatewayCall, activeSkillVersion } = await import('../server/weread.mjs?late-hint');
   const baseline = activeSkillVersion();
   const calls = [];
-  let release, started;
-  const waiting = new Promise((resolve) => {
-    release = resolve;
-  });
-  const sent = new Promise((resolve) => {
-    started = resolve;
-  });
   globalThis.fetch = async (_, options) => {
     const req = JSON.parse(options.body);
     calls.push([req.mode, req.skill_version]);
-    if (req.skill_version === baseline) {
-      if (req.mode === 'weekly') {
-        started();
-        await waiting;
-      }
-      return Response.json({ upgrade_info: { latest_version: req.mode === 'weekly' ? '1.0.8' : '1.0.9' } });
-    }
+    if (req.mode === 'weekly') return Response.json({ upgrade_info: { latest_version: '1.0.8' } });
+    if (req.skill_version === baseline) return Response.json({ upgrade_info: { latest_version: '1.0.9' } });
     return gateway(req);
   };
-  const slow = gatewayCall('/readdata/detail', { mode: 'weekly' });
-  await sent;
-  try {
-    await gatewayCall('/readdata/detail', { mode: 'monthly' });
-  } finally {
-    release();
-  }
-  await slow;
+  const first = gatewayCall('/readdata/detail', { mode: 'monthly' });
+  await assert.rejects(gatewayCall('/readdata/detail', { mode: 'weekly' }), { status: 409 });
+  await first;
+  await assert.rejects(gatewayCall('/readdata/detail', { mode: 'weekly' }), { status: 409 });
   assert.deepEqual(calls, [
-    ['weekly', baseline],
     ['monthly', baseline],
     ['monthly', '1.0.9'],
     ['weekly', '1.0.9'],
