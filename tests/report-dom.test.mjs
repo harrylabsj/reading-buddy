@@ -249,6 +249,21 @@ test('reader content and AI reasons render as text and unsafe links never appear
  const dangerous=[];grid.walk(el=>{if(['SCRIPT','IFRAME','IMG'].includes(el.tagName)||el.href?.startsWith('javascript:'))dangerous.push(el);});assert.equal(dangerous.length,0);
 });
 
+test('workspace uses Beijing time across midnight and puts the backup notice below the footer',()=>{
+  const p=syntheticProfile();
+  p.settings.timeZone='America/New_York';
+  p.snapshot.syncedAt='2026-12-30T22:16:55.332Z';
+  p.snapshot.warnings=['部分数据未载入'];
+  const html=buildReport(p,{offlineExpert:true,generatedAt:'2026-12-30T22:18:05.623Z'});
+  assert.ok(html.includes('生成于 2026-12-31 06:18:05（北京时间）'));
+  const notice=html.indexOf('已有备份快照 · 2026-12-31 06:16:55（北京时间）');
+  assert.ok(notice>html.indexOf('</footer>') && notice<html.indexOf('</main>'));
+  assert.equal(html.split('已有备份快照').length,2);
+  assert.ok(html.indexOf('这份备份可能不完整')>notice);
+  const demo=buildReport(p,{mode:'demo',offlineExpert:true});
+  assert.ok(demo.indexOf('这是独立的示例工作台')<demo.indexOf('id="page-today"'));
+});
+
 test('offline workspace switches local review periods and hides stale statistics and unusable actions',()=>{
   const p=syntheticProfile();
   p.snapshot.weekly.end='2001-01-01';
@@ -364,4 +379,42 @@ test('workspace offers a fictional example only as an option and changes entry p
  assert.equal(prompts()[1],'看虚构示例');
  p.snapshot=syntheticProfile().snapshot;
  assert.match(prompts()[1],/先让我选书和笔记/);
+});
+
+function findIn(root,fn){let match;root.walk(node=>{if(!match&&fn(node))match=node;});assert.ok(match,'missing node: '+fn);return match;}
+function clickText(box,text){fire(findIn(box,n=>n.tagName==='BUTTON'&&n.textContent===text),'click');}
+test('studio: actual dates, missing time, resumable selection, chapter filters and year wall',()=>{
+ const p=syntheticProfile(),s=p.snapshot,today=s.weekly.end,yesterday=new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+ s.weekly=s.monthly=null;s.dailyHistory={[yesterday]:{seconds:0,fetchedAt:s.syncedAt}};
+ s.notes[1].date=(Number(today.slice(0,4))-1)+today.slice(4);s.notes[1].thought='一年前的私人原话';
+ const {document,html}=renderReport(p,{offlineExpert:true,mode:'live'}),get=id=>document.getElementById(id),tab=id=>fire(document.querySelectorAll('[data-tab]').find(b=>b.dataset.tab===id),'click');
+ assert.doesNotMatch(html,/wf.qpic.cn|<img[^>]+src="http/);
+ assert.match(get('home').textContent,/今日时长未记录[\s\S]*那年今日[\s\S]*一年前的私人原话/);
+ clickText(get('home'),'单书档案');clickText(get('archive'),'我的想法');assert.match(get('archive').textContent,/一年前的私人原话/);
+ const chapter=findIn(get('archive'),n=>n.getAttribute('aria-label')==='章节');chapter.value='第二章';fire(chapter,'change');assert.doesNotMatch(get('archive').textContent,/我的想法同在/);
+ clickText(get('archive'),'选入主题');tab('topics');assert.match(get('topics').textContent,/已选择 1 条/);
+ const q=findIn(get('topics'),n=>n.placeholder==='给这组材料一个问题');q.value='还有其他解释吗？';clickText(get('topics'),'预览并保存主题');assert.match(get('request-text').value,/还有其他解释吗/);assert.doesNotMatch(get('request-text').value,/一年前的私人原话/);
+ tab('calendar');clickText(get('calendar'),'那年今日');assert.match(get('journal').textContent,/一年前的私人原话/);
+ tab('stats');assert.match(get('stats').textContent,/逐日已记录0 分钟/);assert.match(get('stats').textContent,/没有该年度的分书时长/);
+ clickText(get('stats'),'年度书墙');assert.match(get('shelf-grid').textContent,/已读完之书/);assert.doesNotMatch(get('shelf-grid').textContent,/进度之书/);
+ get('global').value='一年前的私人原话';fire(get('global'),'input');assert.match(get('search-results').textContent,/1 项匹配/);
+});
+
+test('studio: question history is evidence based and distinguishes discussion from original text',()=>{
+ const p=readingProfile(),first=p.bookmarkEntries[0];first.source={kind:'discussion',quote:''};first.discussion={assistant:'模型判断'};first.id='a'.repeat(64);
+ p.bookmarkEntries.push({...first,key:'manual-other',id:'b'.repeat(64),title:'另一册',savedAt:'2025-01-05T04:00:00Z',judgment:'不同判断'});
+ const {document}=renderReport(p,{offlineExpert:true,mode:'live'});const get=id=>document.getElementById(id);
+ fire(document.querySelectorAll('[data-tab]').find(b=>b.dataset.tab==='topics'),'click');
+ const text=get('topics').textContent;assert.match(text,/2025-01-05[\s\S]*2026-12-11/);assert.match(text,/主题关系画布/);assert.match(text,/不同判断/);
+ clickText(get('topics'),'载入这组证据');assert.match(get('topics').textContent,/已选择 2 条/);assert.match(get('topics').textContent,/AI 建议：模型判断/);assert.doesNotMatch(get('topics').textContent,/原文：模型判断|原文：不同判断/);
+});
+
+test('studio: large local library stays paged and never embeds a remote cover',()=>{
+ const p=syntheticProfile();const seed=p.snapshot.books[0];
+ p.snapshot.books.push(...Array.from({length:10000},(_,i)=>({...seed,id:'large-'+i,title:'合成书-'+i})));
+ const {document,html}=renderReport(p,{offlineExpert:true,mode:'live'});
+ assert.equal(document.getElementById('shelf-grid').children.length,60);
+ assert.doesNotMatch(html,/wf.qpic.cn|<img[^>]*src="https?:/);
+ const search=document.getElementById('shelf-search');search.value='合成书-9999';fire(search,'input');
+ assert.equal(document.getElementById('shelf-grid').children.length,1);
 });

@@ -1,3 +1,6 @@
+import {studyData,reviewProfile} from './study.mjs';
+import {mountStudy} from '../src/study.mjs';
+import {studyStyles} from '../src/study-styles.mjs';
 import {reviewLabels,reviewPeriods,reviewStats,coverageText} from './review-period.mjs';
 import {coachView} from './coach.mjs';
 import {actionSummary} from './reading-actions.mjs';
@@ -8,12 +11,20 @@ import {comparisonLink} from './reading-comparison.mjs';
 import {bookmarkActivity,listBookmarks} from './bookmarks.mjs';
 import {readerView,demoReaders} from './readers.mjs';
 import {writePrivate} from './storage.mjs';
-import {dayKey,periodRange,duration,safeCover,safeLink} from './domain.mjs';
+import {dayKey,periodRange,safeLink} from './domain.mjs';
 import {mkdirSync,readFileSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const beijingClock=new Intl.DateTimeFormat('zh-CN',{
+ timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',
+ hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+});
+function beijingTime(value){
+ const date=new Date(value);
+ return value&&Number.isFinite(date.getTime())?beijingClock.format(date).replaceAll('/','-')+'（北京时间）':'时间未记录';
+}
 const jsonForScript=value=>JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 
 // 复用仓库已生成的图片素材（不新造插图）：优先取 Skill 包内 assets/，其次源码仓库 public/assets/。
@@ -97,12 +108,11 @@ function agendaPanel(profile,{goal,weekly,validWeekly,activity}){
 }
 
 export function reportAreas(profile,{offlineExpert=false,mode='live'}={}) {
- const areas=['today','shelf','notes','readers','review'];
+ const areas=['today','shelf','notes','readers','review','calendar','topics','stats','growth'];
  if(!offlineExpert)return areas;
  return areas.filter(area=>{
-   if(area==='shelf')return !!profile.snapshot?.books.length;
+   if(!profile.snapshot&&!profile.study&&!profile.cards.length&&!profile.bookmarkEntries?.length&&!profile.readerDiscoveries?.length&&!profile.annualStats?.length)return ['today','review'].includes(area);
    if(area==='readers')return mode==='demo'||!!profile.readerDiscoveries?.length;
-   if(area==='notes')return !!profile.snapshot?.notes.length||profile.cards.some(c=>c.kind==='card');
    return true;
  });
 }
@@ -240,39 +250,38 @@ ${rows.join('\n')}
 }
 
 export function buildReport(profile,{mode='live',generatedAt=new Date().toISOString(),syncError=null,offlineExpert=false}={}){
- const settings=profile.settings,snapshot=profile.snapshot,today=dayKey(new Date(),settings.timeZone);
+ const settings=profile.settings,snapshot=profile.snapshot,today=dayKey(new Date(Number.isFinite(Date.parse(generatedAt))?generatedAt:Date.now()),settings.timeZone);
  const areas=reportAreas(profile,{offlineExpert,mode});
  const activity=bookmarkActivity(profile.bookmarkEntries??[],settings.timeZone);
- const localNotice=snapshot?'已有备份快照 · '+esc(snapshot.syncedAt)+'。补充新材料可贴摘录或导入自己的读书搭子备份。':'本机共读 · 可随时在对话里补充摘录。';
+ const localNotice=snapshot?'已有备份快照 · '+beijingTime(snapshot.syncedAt)+'。补充新材料可贴摘录或导入自己的读书搭子备份。':profile.study?.books.length?'含本机导入的 Markdown，不自动更新原笔记。':'本机共读 · 可随时在对话里补充摘录。';
+ const noticeAtBottom=mode==='live'&&!syncError;
+ const notice=`<div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，展示虚构书籍和笔记。':offlineExpert?localNotice:`数据更新于 ${snapshot?.syncedAt?beijingTime(snapshot.syncedAt):'尚未同步'}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`} 页面为只读快照；需要最新内容时，让读书搭子“更新我的阅读工作台”。${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${!offlineExpert&&(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${offlineExpert&&snapshot?.warnings?.length?'<br>这份备份可能不完整，仅展示已载入的资料。':(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>`;
+ const demoCoverUri=mode==='demo'?assetDataUri('demo-book'):null;
+ const demoLight=mode==='demo'?assetDataUri('reading-light'):null;
+ const study=studyData(profile,cover=>cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png'?demoCoverUri:null);
+ const hasMaterial=study.books.length||study.records.length||Object.keys(study.days).length;
+ const scoped=reviewProfile(profile,study);
  const periods=reviewPeriods.filter(period=>period!=='custom');
- const reviews=offlineExpert?periods.map(period=>localReview(profile,{period},today)):[];
+ const reviews=offlineExpert?periods.map(period=>localReview(scoped,{period},today)):[];
  const historical=Object.fromEntries(periods.filter(period=>!['weekly','monthly'].includes(period)).map(period=>{
-   const stats=reviews.find(r=>r.kind===period)?.stats??reviewStats(snapshot,period,periodRange(today,period));
+   const stats=reviews.find(r=>r.kind===period)?.stats??reviewStats(scoped.snapshot,period,periodRange(today,period));
    return [period,{...stats,valid:stats.coveredDays>0,coverage:coverageText(stats)}];
  }));
  const weeklyReview=reviews.find(r=>r.kind==='weekly'),monthlyReview=reviews.find(r=>r.kind==='monthly');
  const weekly=snapshot?.weekly,monthly=snapshot?.monthly,validWeekly=weekly?.end===today&&(!offlineExpert||weekly.start===weeklyReview?.range.start),validMonthly=monthly?.end===today&&(!offlineExpert||monthly.start===monthlyReview?.range.start);
- const primary=snapshot?.books.find(b=>b.id===settings.primaryBookId)||snapshot?.books[0]||null;
- const todaySeconds=validWeekly&&weekly.days[today]!=null?weekly.days[today]:null;
- const todayMins=todaySeconds===null?null:Math.floor(todaySeconds/60);
- const gap=todayMins===null?null:Math.max(0,settings.goal-todayMins);
- const demoCoverUri=assetDataUri('demo-book');
- const heroImageUri=assetDataUri('reading-light');
- const reportCover=cover=>(cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png')?(demoCoverUri||null):(safeCover(cover)||null);
  const discoveries=profile.readerDiscoveries?.length?profile.readerDiscoveries:(mode==='demo'?[demoReaders()]:[]);
  const data={offlineExpert,historical,readers:discoveries.map(s=>({id:s.id,title:s.title,query:s.query,fetchedAt:s.fetchedAt,coverage:s.coverage,demo:s.demo,views:Object.fromEntries(['popular','resonance','perspective'].map(v=>[v,readerView(s,v).map(c=>({...c,url:s.demo?null:safeLink(c.url)}))]))})),mode,today,settings:{goal:settings.goal},primaryBookId:settings.primaryBookId,
-  books:(snapshot?.books||[]).map(b=>({id:b.id,title:b.title,author:b.author,cover:reportCover(b.cover),progress:b.progress,done:b.done,weeklySeconds:b.weeklySeconds,finishDate:b.finishDate,deepLink:safeLink(b.deepLink)})),
-  notes:(snapshot?.notes||[]).map(n=>({id:n.id,bookId:n.bookId,title:n.title,chapter:n.chapter,quote:n.quote,thought:n.thought,date:n.date,chapterUid:n.chapterUid,range:n.range,type:n.type,deepLink:safeLink(n.deepLink)})),
+  ...study,weekStart:periodRange(today).start,
   weekly:weekly?{start:weekly.start,end:weekly.end,totalSeconds:weekly.totalSeconds,readDays:weekly.readDays,days:weekly.days,fetchedAt:weekly.fetchedAt,valid:validWeekly}:null,
   monthly:monthly?{start:monthly.start,end:monthly.end,totalSeconds:monthly.totalSeconds,readDays:monthly.readDays,days:monthly.days,fetchedAt:monthly.fetchedAt,valid:validMonthly}:null,
-  cards:(profile.cards||[]).map(c=>({id:c.id,title:c.title,body:c.body,kind:c.reviewPeriod??c.kind,updatedAt:c.updatedAt}))};
+  cards:(profile.cards||[]).filter(c=>c.kind!=='card').map(c=>({title:c.title,body:c.body,kind:c.reviewPeriod??c.kind,updatedAt:c.updatedAt}))};
  return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';img-src data: https://*.qpic.cn https://*.qq.com https://*.qlogo.cn;base-uri 'none';form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';img-src data:;connect-src 'none';base-uri 'none';form-action 'none'">
 <title>读书搭子 · 本机阅读报告</title>
 <style>
 ${offlineExpert?'.card-body{max-height:none!important;overflow:visible!important}.panel .note-meta{font-size:14px;color:#61564c}':''}
@@ -293,23 +302,10 @@ main{padding:38px 46px;max-width:1180px;min-width:0;width:100%}
 .page{display:none}.page.active{display:block}
 .intro h1{font-family:var(--serif);font-size:clamp(28px,3vw,40px);letter-spacing:.03em;line-height:1.6;color:#242720}
 .intro p{font-family:var(--serif);color:#7c8084;letter-spacing:1.5px;margin-top:6px;font-size:15px}
-.hero{position:relative;display:flex;gap:34px;align-items:center;background:#f2ece1;padding:38px;margin-top:24px;overflow:hidden;border-radius:4px;min-height:280px}
-.hero-background{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;opacity:.55;z-index:0}
-.hero-book{flex:0 0 150px;text-align:center;z-index:1}
 .cover{width:100%;max-width:150px;aspect-ratio:2/3;object-fit:cover;border-radius:2px;box-shadow:3px 10px 20px #4335231c}
-.cover-ph{width:100%;max-width:150px;aspect-ratio:2/3;margin:0 auto;display:flex;align-items:center;justify-content:center;background:#ebe6da;border:1px solid #dfd8ca;color:#ab9b85;font-size:11px;letter-spacing:2px;padding:10px;text-align:center}
-.hero-copy{flex:1;min-width:0;z-index:1;max-width:520px}
-.eyebrow{font-size:10px;letter-spacing:2.5px;color:#aa7a50;margin-bottom:10px;display:block}
-.hero-copy h2{font-family:var(--serif);font-size:clamp(24px,2.4vw,34px);color:#805025;font-weight:500;letter-spacing:1.5px;line-height:1.6;margin-bottom:16px}
-.author{font-size:12px;color:#6a6b63;margin:4px 0 18px}
-.progress-caption{display:flex;gap:14px;align-items:center;font-size:12px;color:#6e6c65;margin-bottom:8px}.progress-caption strong{color:var(--amber);font-size:15px;font-weight:500}
-.progress-track{background:#dfdbd1;height:5px;border-radius:5px;overflow:hidden;max-width:330px}.progress-track>span{display:block;background:#b27944;height:100%;border-radius:5px}
 .muted{color:#83868b;font-size:14px;line-height:1.85}.small{font-size:12px}
-.today-grid{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:30px}
-.today-grid>section{padding:0 32px}.today-grid>section:first-child{padding-left:0;border-right:1px solid var(--line)}
-.today-grid h2,.panel h2{font-family:var(--serif);font-size:21px;display:flex;align-items:center;gap:10px}
-.today-grid h2::before,.panel h2::before{content:"";width:6px;height:20px;background:var(--amber);border-radius:3px}
-.stat-strong{font-family:var(--serif);font-size:30px;color:#965b29;font-weight:500;margin-top:12px}
+.panel h2{font-family:var(--serif);font-size:21px;display:flex;align-items:center;gap:10px}
+.panel h2::before{content:"";width:6px;height:20px;background:var(--amber);border-radius:3px}
 .chart-area{display:flex;gap:12px;height:160px;padding-top:14px;overflow-x:auto}
 .chart-guide{display:flex;flex-direction:column;justify-content:space-between;padding-bottom:34px;min-width:46px;font-size:10px;color:#93969e}
 .bar-row{flex:1;display:flex;gap:12px;border-top:1px solid #eeeae2;min-width:0}
@@ -327,11 +323,9 @@ select{border:1px solid var(--line);border-radius:8px;background:#fffdfa;padding
 .book-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:30px 22px}
 .book-card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;text-align:center}
 .book-card .cover,.book-card .cover-ph{max-width:110px;margin:0 auto}
-.book-card h3{font-family:var(--serif);font-size:15px;margin-top:12px;line-height:1.6}
 .book-card p{font-size:11px;color:#8a8c8d;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tag{display:inline-block;font-size:10px;background:#f6eadb;color:#985c2a;padding:3px 8px;border-radius:3px;margin-top:8px}
 .note-list{border-top:1px solid var(--line)}
-.note-row{padding:18px 6px;border-bottom:1px solid var(--line)}
 .note-quote{font-family:var(--serif);font-size:15px;line-height:1.9;overflow-wrap:anywhere}
 .note-thought{font-size:13px;color:#7b7a70;margin-top:10px;line-height:1.8;overflow-wrap:anywhere}
 .note-meta{font-size:11px;color:#929390;margin-top:10px}
@@ -355,7 +349,7 @@ select{border:1px solid var(--line);border-radius:8px;background:#fffdfa;padding
 .empty{padding:50px 20px;text-align:center;color:#96958f;line-height:2}
 .notice{padding:12px 15px;background:#fff0df;color:#8c4c23;font-size:12px;margin:16px 0;border:1px solid #efd6b4;border-radius:8px;line-height:1.8}
 footer{margin-top:40px;border-top:1px solid var(--line);padding:20px 0;font-size:10px;color:#a09e97;letter-spacing:1px;line-height:2}
-@media(max-width:820px){.layout{grid-template-columns:1fr}.side{position:static;height:auto;display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:16px}.side nav{flex-direction:row;margin:0;flex-wrap:wrap}.side nav button{padding:9px 12px;font-size:13px}.side .foot{display:none}main{padding:22px 18px}.today-grid{grid-template-columns:1fr}.today-grid>section{padding:0;border:0}.today-grid>section+section{margin-top:26px}.hero{flex-direction:column;align-items:flex-start}}
+@media(max-width:820px){.layout{grid-template-columns:1fr}.side{position:static;height:auto;display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:16px}.side nav{flex-direction:row;margin:0;flex-wrap:wrap}.side nav button{padding:9px 12px;font-size:13px}.side .foot{display:none}main{padding:22px 18px}}
 .reading-count{font-size:14px;color:#61564c;line-height:1.7;margin-top:8px}
 .reading-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .reading-actions button{font-size:15px;min-height:44px;padding:9px 16px;border:1px solid #87441f;background:var(--card);border-radius:7px;color:#78401f}
@@ -365,6 +359,8 @@ footer{margin-top:40px;border-top:1px solid var(--line);padding:20px 0;font-size
 #manual-prompt{margin-top:10px;width:100%;font:inherit;resize:vertical;background:var(--card);color:var(--ink);border:1px solid #87441f;padding:8px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:480px){.review-stats strong{font-size:24px}}
+${studyStyles}
+${demoLight?`@media(prefers-color-scheme:light){.feature{background:linear-gradient(100deg,#f0e5ce 20%,#faf3e6c7),url("${demoLight}") right center/cover}}`:''}
 </style>
 </head>
 <body>
@@ -372,44 +368,41 @@ footer{margin-top:40px;border-top:1px solid var(--line);padding:20px 0;font-size
 <aside class="side">
 <div class="brand">读书搭子<small>本机阅读报告</small></div>
 <nav aria-label="报告导航">
-<button data-tab="today" class="active">今日阅读</button>
-${areas.includes('shelf')?'<button data-tab="shelf">我的书架</button>':''}
-${areas.includes('notes')?'<button data-tab="notes">笔记回顾</button>':''}
-${areas.includes('readers')?'<button data-tab="readers">'+(offlineExpert?'已有读友观点':'发现读友')+'</button>':''}
-<button data-tab="review">阅读复盘</button>
-</nav>
-<p class="foot">个人数据保存在用户本机<br>此报告为只读快照，不含任何凭证</p>
+${['today|今日阅读|今天','shelf|我的书房|书房','calendar|阅读回顾|回看','notes|笔记与收藏|笔记','topics|主题思考|主题','stats|阅读统计|统计','growth|我的成长|成长'].map((item,i)=>{const [key,label,short]=item.split('|');return `<button data-tab="${key}" class="${i===0?'active ':''}${i>4?'secondary':''}"><span>${label}</span><b>${short}</b></button>`}).join('')}
+</nav><p class="foot">本机阅读空间 · 只读快照<br>不自动同步，不上传阅读资料</p>
 </aside>
 <main>
-<div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，展示虚构书籍和笔记。':offlineExpert?localNotice:`数据更新于 ${esc(snapshot?.syncedAt||'尚未同步')}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`} 页面为只读快照；需要最新内容时，让读书搭子“更新我的阅读工作台”。${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${!offlineExpert&&(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${offlineExpert&&snapshot?.warnings?.length?'<br>这份备份可能不完整，仅展示已载入的资料。':(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>
+${noticeAtBottom?'':notice}
+<header class="desk"><span>${esc(today)} · ${mode==='demo'?'虚构示例':'私人书房'}</span><input type="search" id="global" aria-label="全局搜索" placeholder="搜索书名、想法、问题…"><button data-tab="stats">统计</button><button data-tab="growth">成长</button></header>
+<div id="search-results" class="sheet" hidden></div>
 <section class="page active" id="page-today">
-<div class="intro"><h1>${offlineExpert?(profile.bookmarkEntries?.length?'从上次的想法读下去':'从一句话开始共读'):'今天，给自己留一段专注时间'}</h1><p>${esc(today)} · ${mode==='demo'?'示例数据':'个人数据'}${offlineExpert?'':' · 每日目标 '+esc(settings.goal)+' 分钟'}</p></div>
-${offlineExpert?localAgenda(profile,reviews[0],activity):agendaPanel(profile,{goal:settings.goal,weekly,validWeekly,activity})}
-${offlineExpert?coachPanel(profile,today)+assetsPanel(profile)+actionPanel(profile,today)+practicePanel(profile,today)+portraitPanel(profile):''}
-${bookmarkPanel(profile,offlineExpert,activity)}
-${primary?`<div class="hero">${heroImageUri?`<img class="hero-background" src="${heroImageUri}" alt="" aria-hidden="true" referrerpolicy="no-referrer">`:''}<div class="hero-book">${reportCover(primary.cover)?`<img class="cover" id="hero-cover" src="${esc(reportCover(primary.cover))}" alt="" referrerpolicy="no-referrer">`:`<div class="cover-ph">封面暂不可用</div>`}</div>
-<div class="hero-copy"><span class="eyebrow">TODAY'S READING</span><h2>${todayMins===null?`给自己 ${esc(settings.goal)} 分钟，慢慢进入一本书。`:gap?`再读 ${esc(gap)} 分钟，给今天一个留白。`:`今天的阅读，已经好好留下。`}</h2>
-<p class="author" data-book-title></p>
-<div class="progress-caption"><span>阅读进度</span><strong data-book-progress></strong></div>
-<div class="progress-track"><span data-book-bar style="width:0%"></span></div>
-<p class="muted small" style="margin-top:10px">${todayMins===null?(offlineExpert?'快照未记录今日时长':'今日时长待同步'):`今日已读 ${esc(todayMins)} 分钟`} · 每日目标 ${esc(settings.goal)} 分钟</p></div></div>`:offlineExpert||profile.bookmarkEntries?.length?'':`<div class="empty">尚无主读书。连接并同步后，这里会显示今天值得继续的那本。<br>可以让 WorkBuddy 同步微信读书数据。</div>`}
-<div class="today-grid"${offlineExpert&&!validWeekly?' hidden style="display:none"':''}><section><h2>本周阅读节奏</h2><p class="stat-strong">${validWeekly?esc(duration(weekly.totalSeconds)):offlineExpert?'暂无记录':'待同步'}</p><div id="today-chart"></div><p class="count-caption">${validWeekly?'统计更新于 '+esc(weekly.fetchedAt):offlineExpert?'暂无本周统计':'本周统计尚未同步'} · 每日达到 1 分钟计为有效阅读日</p></section>
-<section><h2>留住一个想法</h2><div id="today-note"></div></section></div>
+<div id="home"></div>
+${!hasMaterial&&offlineExpert?localAgenda(scoped,reviews[0],activity):''}
 </section>
+<section class="page" id="page-calendar"><div id="calendar"></div><div id="journal"></div></section>
+<section class="page" id="page-book"><div id="archive"></div></section>
+<section class="page" id="page-topics"><div id="topics"></div></section>
+<section class="page" id="page-stats"><div id="stats"></div><button class="reader-entry" data-tab="review">按周期复盘 →</button></section>
+<section class="page" id="page-growth"><div id="growth"></div>
+${offlineExpert?(hasMaterial?localAgenda(scoped,reviews[0],activity):'')+coachPanel(profile,today)+assetsPanel(profile)+actionPanel(profile,today)+practicePanel(profile,today)+portraitPanel(profile):agendaPanel(profile,{goal:settings.goal,weekly,validWeekly,activity})}
+${bookmarkPanel(profile,offlineExpert,activity)}
+</section>
+<section class="page" id="page-share"><div id="share"></div></section>
 <section class="page" id="page-shelf">
-<div class="intro"><h1>把书架，变成下一次出发</h1><p>共 ${(snapshot?.books||[]).length} 本电子书${snapshot?.totals?.albums?` · 另有 ${esc(snapshot.totals.albums)} 个有声书/专辑（不展开）`:''}${snapshot?.totals?.articles?' · 1 个文章收藏入口（不展开）':''}</p></div>
+<div class="intro"><h1>我的书房</h1><p>共 ${study.books.length} 本书${snapshot?.totals?.albums?` · 另有 ${esc(snapshot.totals.albums)} 个有声书/专辑（不展开）`:''}${snapshot?.totals?.articles?' · 1 个文章收藏入口（不展开）':''}</p></div>
 <div class="toolbar"><div class="tabs" id="shelf-tabs">${['all|全部','reading|继续阅读','unread|未开始','finished|已读完'].map(s=>{const[id,label]=s.split('|');return `<button data-shelf="${id}" class="${id==='all'?'active':''}">${label}</button>`}).join('')}</div><label class="search">搜索 <input id="shelf-search" placeholder="书名或作者" aria-label="搜索书名或作者"></label></div>
-<p class="count-caption" id="shelf-count"></p>
+<div class="tools" id="shelf-options"></div><p class="count-caption" id="shelf-count"></p>
 <div class="book-grid" id="shelf-grid"></div>
 <button class="load-more" id="shelf-more" hidden>再看 60 本</button>
 </section>
 <section class="page" id="page-notes">
-<div class="intro"><h1>读过的，慢慢变成自己的</h1><p>已载入 ${(snapshot?.notes||[]).length} 条划线与想法${snapshot?.totals?.notes!=null?` · 笔记总数 ${esc(snapshot.totals.notes)}（含微信读书书签数量）`:''}</p></div>
+<div class="intro"><h1>笔记与收藏</h1><p>已载入 ${study.notes.length} 条划线与想法${snapshot?.totals?.notes!=null?` · 笔记总数 ${esc(snapshot.totals.notes)}（含微信读书书签数量）`:''}</p></div>
 <div class="toolbar"><label class="search">搜索 <input id="notes-search" placeholder="笔记内容" aria-label="搜索笔记"></label><select id="notes-book" aria-label="按书籍筛选"></select></div>
+<div id="note-options" class="tools"></div>
+${areas.includes('readers')?'<button class="reader-entry" data-tab="readers">读友观点 →</button>':''}
 <p class="count-caption" id="notes-count"></p>
 <div class="note-list" id="notes-list"></div>
 <button class="load-more" id="notes-more" hidden>再看 50 条</button>
-<div class="panel"><h2>已保存的读书卡片</h2><p class="muted small">想写书评时，在对话里选几条笔记，说“帮我看看哪个观点值得写”。</p><div id="cards-list"></div></div>
 </section>
 <section class="page" id="page-readers">
 <div class="intro"><h1>谁也在认真读这里</h1><p>从一段有共鸣的想法，发现值得继续了解的人。</p></div>
@@ -433,7 +426,9 @@ ${reviews.map(localReviewPanel).join('')}
 <div class="panel" id="rv-finish-panel"><h2>读完，值得记一笔</h2><div id="rv-finished"></div><p class="muted small">仅展示有明确完成日期的记录；暂无记录不等于本期没有读完。</p></div>
 <div class="panel"><h2>已保存的复盘</h2><div id="rv-cards"></div></div>
 </section>
-<footer>读书搭子 · 本机阅读报告 · 生成于 ${esc(generatedAt)}<br>此报告为只读快照：页内的搜索、筛选与切换只影响显示，不会修改或上传任何数据；需要更新数据或保存卡片时，${offlineExpert?'可在对话里补充摘录、选择备份或确认保存。':'请在 WorkBuddy 中让读书搭子同步或保存。'}<br>${mode==='demo'?'示例报告的插图与封面完全内嵌，打开时不会产生任何外部网络请求。':'报告插图已内嵌；微信读书的书籍封面会在浏览时从其图片域名加载，其余内容不联网。'}</footer>
+<section id="handoff" class="sheet" hidden><h2>交给读书搭子</h2><p>只读预览，尚未保存。核对后复制到对话，确认写入后重新生成工作台。</p><textarea readonly id="request-text" aria-label="对话请求"></textarea><button id="copy-request" class="pill">复制请求</button><button class="pill" id="dismiss-request">关闭</button></section>
+<footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>此报告为只读快照：页内的搜索、筛选与切换只影响显示，不会修改或上传任何数据；需要更新数据或保存卡片时，${offlineExpert?'可在对话里补充摘录、选择备份或确认保存。':'请在 WorkBuddy 中让读书搭子同步或保存。'}<br>${mode==='demo'?'示例报告的插图与封面完全内嵌，打开时不会产生任何外部网络请求。':'书封在本机排版。仅主动打开原文时离开工作台。'}</footer>
+${noticeAtBottom?notice:''}
 </main>
 </div>
 <noscript><p class="notice">此报告的搜索与筛选需要浏览器脚本支持；数据本身已完整保存在生成它的本机。</p></noscript>
@@ -442,17 +437,12 @@ ${reviews.map(localReviewPanel).join('')}
 (function(){
 "use strict";
 var D=window.__READING_REPORT__;
-var NOTE_BOOK_CAP=1000;
+function clock(s){return new Date(s).toLocaleString('sv-SE',{timeZone:'Asia/Shanghai'})+'（北京时间）';}
 function $(id){return document.getElementById(id);}
 function el(tag,cls,text){var n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined&&text!==null)n.textContent=String(text);return n;}
 function fmtSec(s){if(s===null||s===undefined)return '暂不可用';var h=Math.floor(s/3600),m=Math.round(s%3600/60);return (h?h+'小时':'')+m+'分钟';}
-// 客户端再做一层链接/封面白名单校验：封面只允许 https 的微信读书图片域名或本报告内嵌的 PNG/JPEG data URI；链接只允许微信读书域名或 weread: 深链。
-function safeCoverUrl(u){if(typeof u!=='string'||!u)return null;if(u.indexOf('data:image/png;base64,')===0||u.indexOf('data:image/jpeg;base64,')===0)return u;var x;try{x=new URL(u);}catch(e){return null;}if(x.protocol!=='https:')return null;var h=x.hostname;
- return h==='qpic.cn'||h==='qq.com'||h==='qlogo.cn'||h.endsWith('.qpic.cn')||h.endsWith('.qq.com')||h.endsWith('.qlogo.cn')?u:null;}
 function safeLinkUrl(u){if(typeof u!=='string'||!u)return null;var x;try{x=new URL(u);}catch(e){return null;}
  return x.protocol==='weread:'||(x.protocol==='https:'&&(x.hostname==='weread.qq.com'||x.hostname.endsWith('.weread.qq.com')))?u:null;}
-var heroCover=$('hero-cover');if(heroCover)heroCover.addEventListener('error',function(){heroCover.replaceWith(el('div','cover-ph','封面暂不可用'));});
-function coverNode(book){var u=safeCoverUrl(book.cover);if(!u)return el('div','cover-ph','封面暂不可用');var img=el('img');img.className='cover';img.referrerPolicy='no-referrer';img.loading='lazy';img.decoding='async';img.alt='';img.src=u;img.onerror=function(){img.replaceWith(el('div','cover-ph','封面暂不可用'));};return img;}
 function barChart(node,period,goal){node.textContent='';if(!period){node.appendChild(el('p','muted','本周期统计数据尚未同步。'));return;}
  var days=period.days||{},max=Math.max(goal*60,1),k;for(k in days)if(days[k]>max)max=days[k];
  var area=el('div','chart-area'),guide=el('div','chart-guide');guide.appendChild(el('span','',fmtSec(max)));guide.appendChild(el('span','','0'));area.appendChild(guide);
@@ -464,61 +454,8 @@ function barChart(node,period,goal){node.textContent='';if(!period){node.appendC
  area.appendChild(row);node.appendChild(area);}
 // 主导航
 var navButtons=document.querySelectorAll('[data-tab]');
-function switchPage(tab){navButtons.forEach(function(x){x.classList.toggle('active',x.dataset.tab===tab);});document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('active',p.id==='page-'+tab);});}
+var draw;function switchPage(tab){$('search-results').hidden=true;$('handoff').hidden=true;navButtons.forEach(function(x){x.classList.toggle('active',x.dataset.tab===tab);});document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('active',p.id==='page-'+tab);});if(draw)draw(tab);window.scrollTo?.(0,0);}
 navButtons.forEach(function(b){b.addEventListener('click',function(){switchPage(b.dataset.tab);});});
-// 今日
-var pb=D.books.find(function(b){return b.id===D.primaryBookId;})||D.books[0];
-if(pb){var at=document.querySelector('.author[data-book-title]');if(at)at.textContent=pb.title+(pb.author?' · '+pb.author:'');
- var ps=document.querySelector('[data-book-progress]');if(ps)ps.textContent=pb.done?'已读完':pb.progress===null?(D.offlineExpert?'未记录':'待同步'):pb.progress+'%';
- var pbar=document.querySelector('[data-book-bar]');if(pbar)pbar.style.width=(pb.progress||0)+'%';}
-if(!D.offlineExpert||D.weekly?.valid)barChart($('today-chart'),D.weekly,D.settings.goal);
-(function(){var box=$('today-note');var notes=D.notes.filter(function(n){return n.quote||n.thought;});
- if(!notes.length){box.appendChild(el('p','muted',D.offlineExpert?'回到对话，贴一句想再读的摘录。':'还没有已载入的笔记。同步后，最近的想法会出现在这里。'));return;}
- var n=notes[0];box.appendChild(el('p','note-quote',n.thought||n.quote));
- box.appendChild(el('p','note-meta','《'+n.title+'》'+(n.chapter?' · '+n.chapter:'')+(n.type==='thought'?' · 我的想法':' · 划线')+' · '+(n.date||(D.offlineExpert?'日期未记录':'日期待同步'))));})();
-// 书架：首屏限定渲染数量并提供“再看 60 本”，搜索/筛选重置计数；进度未知不等于未开始。
-var shelfFilter='all',shelfQuery='',shelfLimit=60;
-function shelfMatch(b){if(shelfFilter==='reading'&&(b.done||!(b.progress>0)))return false;
- if(shelfFilter==='unread'&&(b.done||b.progress==null||b.progress>0))return false;
- if(shelfFilter==='finished'&&!b.done)return false;
- if(shelfQuery&&(b.title+b.author).toLowerCase().indexOf(shelfQuery)<0)return false;return true;}
-function renderShelf(){var grid=$('shelf-grid');grid.textContent='';var list=D.books.filter(shelfMatch);
- $('shelf-count').textContent='显示 '+Math.min(shelfLimit,list.length)+' / '+list.length+' 本'+(list.length!==D.books.length?'（书架共 '+D.books.length+' 本）':'')+' · 点击封面在微信读书中查看';
- list.slice(0,shelfLimit).forEach(function(b){var card=el('article','book-card');var btn=el('button');btn.style.cssText='width:100%;background:none;padding:0;text-align:center;';btn.appendChild(coverNode(b));
- var link=safeLinkUrl(b.deepLink);if(link)btn.addEventListener('click',function(){window.open(link,'_blank','noopener');});else btn.disabled=true;card.appendChild(btn);
- card.appendChild(el('h3','',b.title));card.appendChild(el('p','',b.author||(D.offlineExpert?'未注明作者':'作者待同步')));
- card.appendChild(el('p','small',(b.done?'已读完':b.progress===null?(D.offlineExpert?'进度未记录':'进度待同步'):'已读 '+b.progress+'%')+(b.weeklySeconds!=null?' · 本周 '+fmtSec(b.weeklySeconds):'')));
- if(b.id===D.primaryBookId)card.appendChild(el('span','tag','主读中'));var discover=el('button','reader-entry','找这本书的读友');discover.addEventListener('click',function(){openReaders(b);});if(!D.offlineExpert)card.appendChild(discover);grid.appendChild(card);});
- if(!list.length)grid.appendChild(el('p','empty','没有找到符合条件的书籍。'));
- $('shelf-more').hidden=list.length<=shelfLimit;}
-document.querySelectorAll('[data-shelf]').forEach(function(b){b.addEventListener('click',function(){shelfFilter=b.dataset.shelf;shelfLimit=60;document.querySelectorAll('[data-shelf]').forEach(function(x){x.classList.toggle('active',x===b);});renderShelf();});});
-$('shelf-search').addEventListener('input',function(e){shelfQuery=e.target.value.trim().toLowerCase();shelfLimit=60;renderShelf();});
-$('shelf-more').addEventListener('click',function(){shelfLimit+=60;renderShelf();});
-renderShelf();
-// 笔记：书籍下拉只列“已载入笔记”的书（而不是整库书架），首项固定 value='all'；正文支持只有想法的笔记。
-var bookSel=$('notes-book');
-var bookById={};D.books.forEach(function(b){bookById[b.id]=b;});
-var noteBookIds=[],seenBook={};D.notes.forEach(function(n){if(n.bookId&&!seenBook[n.bookId]){seenBook[n.bookId]=1;noteBookIds.push(n.bookId);}});
-var oAll=el('option','','所有已载入笔记');oAll.value='all';bookSel.appendChild(oAll);
-noteBookIds.slice(0,NOTE_BOOK_CAP).forEach(function(id){var b=bookById[id];var o=el('option','',b?(b.title+(b.author?' · '+b.author:'')):id);o.value=id;bookSel.appendChild(o);});
-var noteQuery='',noteBook='all',noteLimit=50,bookCapped=noteBookIds.length>NOTE_BOOK_CAP;
-function renderNotes(){var list=$('notes-list');list.textContent='';var all=D.notes.filter(function(n){return (noteBook==='all'||n.bookId===noteBook)&&(!noteQuery||((n.quote||'')+(n.thought||'')+(n.chapter||'')).toLowerCase().indexOf(noteQuery)>=0);});
- $('notes-count').textContent='显示 '+Math.min(noteLimit,all.length)+' / '+all.length+' 条'+(noteBook==='all'&&D.notes.length!==all.length?'（筛选后）':'')+(bookCapped?' · 书籍筛选仅列出前 '+NOTE_BOOK_CAP+' 本有笔记的书，可配合搜索进一步定位':'')+(D.offlineExpert?' · 仅显示已有备份中的笔记':' · 笔记为本机已载入部分，可按书继续同步');
- all.slice(0,noteLimit).forEach(function(n){var row=el('div','note-row');
-  if(n.quote)row.appendChild(el('p','note-quote',n.quote));
-  if(n.thought)row.appendChild(el('p',n.quote?'note-thought':'note-quote',n.quote?'我的想法：'+n.thought:n.thought));
-  if(!n.quote&&!n.thought)row.appendChild(el('p','note-quote','（这条笔记没有文字内容）'));
-  var meta='《'+n.title+'》'+(n.chapter?' · '+n.chapter:'')+' · '+(n.type==='thought'?'想法':'划线')+' · '+(n.date||(D.offlineExpert?'日期未记录':'日期待同步'));
-  var link=safeLinkUrl(n.deepLink);var mp=el('p','note-meta',meta);if(link){var a=el('a','',link);a.href=link;a.target='_blank';a.rel='noopener';mp.textContent='';mp.appendChild(document.createTextNode(meta+' · '));mp.appendChild(a);}row.appendChild(mp);var discover=el('button','reader-entry','谁也在认真读这里');discover.addEventListener('click',function(){openReaders({id:n.bookId,title:n.title},n);});if(!D.offlineExpert)row.appendChild(discover);list.appendChild(row);});
- if(!all.length)list.appendChild(el('p','empty','当前条件下没有已载入的笔记。'));
- $('notes-more').hidden=all.length<=noteLimit;}
-$('notes-search').addEventListener('input',function(e){noteQuery=e.target.value.trim().toLowerCase();noteLimit=50;renderNotes();});
-bookSel.addEventListener('change',function(e){noteBook=e.target.value;noteLimit=50;renderNotes();});
-$('notes-more').addEventListener('click',function(){noteLimit+=50;renderNotes();});
-renderNotes();
-(function(){var box=$('cards-list');var cards=D.cards.filter(function(c){return c.kind==='card';});
- if(!cards.length){box.appendChild(el('p','muted','还没有保存读书卡片。可以在 WorkBuddy 中让读书搭子根据选中的笔记整理草稿，确认后再保存。'));return;}
- cards.forEach(function(c){var row=el('div','card-row');row.appendChild(el('h3','',c.title));row.appendChild(el('small','','更新于 '+c.updatedAt));row.appendChild(el('p','card-body',c.body));box.appendChild(row);});})();
 // 发现读友：数据在生成时写入，页面不调用接口、不建立账户或关系网络。
 var readerViewName='popular',readerTarget=null;
 var readerSelect=$('reader-session');
@@ -535,7 +472,7 @@ function renderReaders(){
  var box=$('reader-grid');box.textContent='';
  document.querySelectorAll('[data-reader-view]').forEach(function(b){b.classList.toggle('active',b.dataset.readerView===readerViewName);});
  $('reader-question').textContent=s?(s.query.question?'你关心的是：'+s.query.question:'从具体观点开始，慢慢了解一个人。'):(readerTarget?'《'+readerTarget.book.title+'》'+(readerTarget.note?' · 选定原文':''):'先选一本书，或一句让你停下来的话。');
- $('reader-coverage').textContent=s?(s.demo?'虚构示例 · ': '')+'采样于 '+new Date(s.fetchedAt).toLocaleString('zh-CN')+' · 已取得 '+s.coverage.sampled+' 条公开内容，其中 '+s.coverage.missingLikes+' 条未返回点赞数 · '+(s.query.range?'选定段落的讨论':'部分热门段落与书评')+'，不代表全书排行榜。'+s.coverage.warnings.join('；'):'';
+ $('reader-coverage').textContent=s?(s.demo?'虚构示例 · ': '')+'采样于 '+clock(s.fetchedAt)+' · 已取得 '+s.coverage.sampled+' 条公开内容，其中 '+s.coverage.missingLikes+' 条未返回点赞数 · '+(s.query.range?'选定段落的讨论':'部分热门段落与书评')+'，不代表全书排行榜。'+s.coverage.warnings.join('；'):'';
  var rows=s?s.views[readerViewName]:[];
  rows.forEach(function(c){
   var card=el('article','reader-card');card.appendChild(el('h3','',c.name));
@@ -601,7 +538,7 @@ function renderReview(){var p=D.historical[period]||D[period];var valid=p&&p.val
  $('rv-total').textContent=valid?(partial?'已记录 ':'')+fmtSec(partial?p.recordedSeconds:p.totalSeconds):(D.offlineExpert||p?.coverage?'未记录':'待同步');
  $('rv-days').textContent=valid&&days!=null?(partial?'已记录 ':'')+days+' 天':'—';
  barChart($('rv-chart'),p,D.settings.goal);
- $('rv-caption').textContent=p?.coverage?p.start+' — '+p.end+' · '+p.coverage+(p.fetchedAt?' · 最新记录 '+p.fetchedAt:''):p?('统计区间 '+p.start+' — '+p.end+' · 更新于 '+p.fetchedAt+(valid?'':' · 本期统计尚未同步')):'本周期统计数据尚未同步。';
+ $('rv-caption').textContent=p?.coverage?p.start+' — '+p.end+' · '+p.coverage+(p.fetchedAt?' · 最新记录 '+clock(p.fetchedAt):''):p?('统计区间 '+p.start+' — '+p.end+' · 更新于 '+clock(p.fetchedAt)+(valid?'':' · 本期统计尚未同步')):'本周期统计数据尚未同步。';
  var box=$('rv-finished');box.textContent='';
  var fin=D.books.filter(function(b){return b.finishDate&&p&&b.finishDate>=p.start&&b.finishDate<=p.end;});
  if(!fin.length)box.appendChild(el('p','muted','暂无已核对的完成日期记录；不代表本期没有读完。'));
@@ -611,9 +548,10 @@ function renderReview(){var p=D.historical[period]||D[period];var valid=p&&p.val
  var cb=$('rv-cards');cb.textContent='';
  var cards=D.cards.filter(function(c){return D.offlineExpert?c.kind===period||c.kind==='custom':c.kind!=='card';});
  if(!cards.length)cb.appendChild(el('p','muted','还没有保存复盘。可以在 WorkBuddy 中让读书搭子生成指定周期的复盘草稿，确认后保存。'));
- cards.forEach(function(c){var row=el('div','card-row');row.appendChild(el('h3','',c.title));row.appendChild(el('small','','更新于 '+c.updatedAt));row.appendChild(el('p','card-body',c.body));cb.appendChild(row);});}
+ cards.forEach(function(c){var row=el('div','card-row');row.appendChild(el('h3','',c.title));row.appendChild(el('small','','更新于 '+clock(c.updatedAt)));row.appendChild(el('p','card-body',c.body));cb.appendChild(row);});}
 document.querySelectorAll('[data-period]').forEach(function(b){b.addEventListener('click',function(){period=b.dataset.period;document.querySelectorAll('[data-period]').forEach(function(x){x.classList.toggle('active',x===b);});renderReview();});});
 renderReview();
+draw=(${mountStudy.toString()})(D,$,el,switchPage,safeLinkUrl,openReaders);
 })();
 </script>
 </body>

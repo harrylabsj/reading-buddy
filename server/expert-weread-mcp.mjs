@@ -83,6 +83,7 @@ const commands = [
   'notes',
   'review',
   'annual',
+  'study',
   'memory',
   'bookmarks',
   'bookmark-continue',
@@ -112,6 +113,8 @@ tool(
     input: z.record(z.string(), z.unknown()).optional(),
   },
   ({ command, args, input }) => {
+    if (command === 'study' && ['import', 'export'].includes(input?.kind))
+      return fail('文件导入与写回仅限本地专家命令，不接受缓存工具路径。');
     if (command === 'workspace' && args.length === 1 && args[0] === '--open')
       return invoke(['--weread-cache', command, '--open'], true);
     if (

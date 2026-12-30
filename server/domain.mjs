@@ -1,3 +1,4 @@
+import {studySchema} from './study-schema.mjs';
 import {shiftDay,periodRange,reviewPeriods,retainDays,validDate} from './review-period.mjs';
 export {shiftDay,periodRange};
 import {coachSchema} from './coach-schema.mjs';
@@ -66,7 +67,7 @@ export const cardSchema = z.object({ id: z.string().min(1).max(100), title: z.st
 const annualStat=z.object({year:z.number().int().min(2015).max(9998),syncedAt:iso,
   totalSeconds:z.number().nonnegative(),readDays:z.number().int().min(0).max(366).nullable(),
   monthly:z.array(z.number().nonnegative().nullable()).length(12)});
-export const profileSchema = z.object({ schema: z.literal(1), annualStats:z.array(annualStat).max(200).optional(), portrait:portraitSchema.optional(), practice:practiceSchema.optional(), actions:actionsSchema.optional(), coach:coachSchema.optional(), favorites:z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(), mode: z.enum(['live', 'demo']), settings: settingsSchema,
+export const profileSchema = z.object({ study:studySchema.optional(), schema: z.literal(1), annualStats:z.array(annualStat).max(200).optional(), portrait:portraitSchema.optional(), practice:practiceSchema.optional(), actions:actionsSchema.optional(), coach:coachSchema.optional(), favorites:z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(), mode: z.enum(['live', 'demo']), settings: settingsSchema,
   snapshot: z.object({ syncedAt: iso, syncScope:z.enum(['basic','full']).optional(), books: z.array(bookSchema).max(20000), notes: z.array(noteSchema).max(100000), weekly: periodSchema, monthly: periodSchema, dailyHistory: historySchema.optional(), totals: z.object({ notebookBooks: nullableNumber, notes: nullableNumber, ebooks: nullableNumber, albums: nullableNumber, articles: nullableNumber }), warnings: z.array(z.string().max(500)).max(30) }).nullable(),
   bookmarkEntries:z.array(bookmarkEntrySchema).max(10000).default([]), readerDiscoveries:z.array(readerSessionSchema).max(10).default([]), cards: z.array(cardSchema).max(10000), reflections: z.array(z.object({ noteId: z.string().max(200), text: z.string().max(10000), updatedAt: iso })).max(50000) });
 export function newProfile(mode = 'live') { return { schema: 1, mode, settings: { goal: 30, timeZone: 'Asia/Shanghai', primaryBookId: null }, snapshot: null, bookmarkEntries:[], readerDiscoveries:[], cards: [], reflections: [] }; }
@@ -164,6 +165,7 @@ export function mergeBackup(current, incoming) {
       monthly:current.snapshot?.monthly??null, dailyHistory:current.snapshot?.dailyHistory};
   // Keep this space's preferences, including explicit deletion, on merge.
   return { ...current,
+    ...(current.study || !incoming.study ? {} : {study:incoming.study}),
     ...(current.favorites || !incoming.favorites ? {} : {favorites:incoming.favorites}),
     ...(current.coach || !incoming.coach ? {} : {coach:incoming.coach}),
     ...(current.actions || !incoming.actions ? {} : {actions:incoming.actions}),

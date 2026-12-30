@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { dayKey, validateBackup } from './domain.mjs';
-import { collectDays } from './review-period.mjs';
+import { studySources } from './study.mjs';
 import { uniqueIds, invalid, selectRows } from './cross-read.mjs';
 
 const localPath = z
@@ -57,6 +57,7 @@ function prepare(req, current) {
   } else p = current();
   if (p.mode !== 'live') invalid('私人年鉴不混入示例。');
   const snap = p.snapshot;
+  const sources = studySources(p);
   const year = `${req.year}-`;
   req.bookmarks = (req.bookmarkIds.length ? selectRows(p, req.bookmarkIds) : []).map(
     ({ key, title, question, judgment, savedAt }) => ({
@@ -74,14 +75,14 @@ function prepare(req, current) {
   // Never read a network module or mix the current account into an explicit import.
   if (!req.dailyDir) req.annualStat = p.annualStats?.find((row) => row.year === req.year);
   req.days = Object.fromEntries(
-    Object.entries(collectDays(snap))
+    Object.entries(sources.days)
       .filter(([d]) => d.startsWith(year))
       .map(([d, row]) => [d, row.seconds]),
   );
   req.profile = {
     settings: { timeZone: p.settings.timeZone },
     snapshot: {
-      books: (snap?.books ?? []).map(
+      books: [...sources.books.values()].map(
         ({ id, title, author, progress, lastRead, highlightCount, reviewCount, weeklySeconds }) => ({
           id,
           title,
@@ -94,7 +95,7 @@ function prepare(req, current) {
         }),
       ),
       // Older notes supply only dates for the cross-year trend, never their text.
-      notes: (snap?.notes ?? [])
+      notes: sources.notes
         .filter((n) => Number(n.date.slice(0, 4)) >= req.year - 4 && Number(n.date.slice(0, 4)) <= req.year)
         .map(({ bookId, title, date, chapter, quote, thought }) =>
           date.startsWith(year) ? { bookId, title, date, chapter, quote, thought } : { bookId, title, date },

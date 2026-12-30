@@ -26,6 +26,7 @@ import {revisit,weeklyPlan} from './reading-revisit.mjs';
 import {readingJourney} from './reading-journey.mjs';
 import {reviewPeriods,cardKinds} from './review-period.mjs';
 import {localReview} from './local-review.mjs';
+import {reviewProfile} from './study.mjs';
 import {buildBookReview} from './book-review.mjs';
 import { compareReading } from './reading-comparison.mjs';
 import { appendBookmark, bookmarkActivity, bookmarkHistory, listBookmarks } from './bookmarks.mjs';
@@ -147,6 +148,7 @@ const SPECS={
   'bookmark-save':{flags:['mode','input'],pos:[0,0]},
   backup:{flags:['mode'],pos:[2,2]},
   ...(offlineExpert?{
+    study:{flags:['input','revision','consent'],pos:[1,1]},
     memory:{flags:['input','revision','consent','query','key'],pos:[1,1]},
     cross:{flags:['mode','input','output'],pos:[0,0]},
     action:{flags:['mode','input'],pos:[1,1]},
@@ -267,7 +269,7 @@ export async function runCli(argv,io={}){
       // A disconnected connector must not read the offline expert's unconnected profile or history.
       if(connector&&!demo&&!configured)return send({...base,state:'needs-auth',gateway:null,hint:setupHint});
       const p=readProfile(mode);
-      const hasLocal=p.bookmarkEntries.length||(offlineExpert&&(p.cards.length||p.readerDiscoveries.length));
+      const hasLocal=p.study?.books.length||p.study?.days.length||p.bookmarkEntries.length||(offlineExpert&&(p.cards.length||p.readerDiscoveries.length));
       const state=demo?'demo':p.snapshot?'ready':hasLocal?'local-reading':offlineExpert?'empty':configured?'needs-sync':'needs-auth';
       const recentGatewayFailures=configured?storage.gatewayFailureStats():undefined;
       const lastFailure=recentGatewayFailures?.lastFailure??null;
@@ -317,13 +319,13 @@ export async function runCli(argv,io={}){
     }
     if(cmd==='book'){
       if(mode==='live'&&(!offlineExpert||isTrue(args.refresh))){if(!getKey())return authRequired();await refreshBook(rest[0],{force:isTrue(args.refresh)});}
-      const book=readProfile(mode).snapshot?.books.find(b=>b.id===rest[0]);if(!book)return failOut(4,'书籍不存在于当前书架。');
+      const book=reviewProfile(readProfile(mode)).snapshot?.books.find(b=>b.id===rest[0]);if(!book)return failOut(4,'书籍不存在于当前书架。');
       return send({ok:true,book});
     }
     if(cmd==='books'){
       if(args.status!==undefined&&!['all','reading','finished'].includes(args.status))return failOut(2,'--status 仅支持 all、reading 或 finished。');
       const offset=intArg(args.offset,'offset',0,100000)??0,limit=intArg(args.limit,'limit',1,30)??15;
-      const p=readProfile(mode);
+      const p=reviewProfile(readProfile(mode));
       if(!p.snapshot)return send({ok:true,connected:mode==='demo'?true:!!getKey(),total:0,books:[],nextOffset:null,note:offlineExpert?'本地尚无书架数据。'+localHint:'本地尚无书架数据；配置凭证后运行 sync。'});
       const query=String(args.query||'').toLowerCase();
       const statusArg=args.status||'all';
@@ -335,7 +337,7 @@ export async function runCli(argv,io={}){
       const offset=intArg(args.offset,'offset',0,100000)??0,limit=intArg(args.limit,'limit',1,30)??15;
       if(!bookId)return failOut(2,'请提供书籍 ID：notes <bookId>。可用 books 命令查询。');
       if(mode==='live'&&offset===0&&isTrue(args.refresh)){if(!getKey())return authRequired();await fetchBookNotes(bookId,{restart:isTrue(args.restart)});}
-      const p=readProfile(mode),book=p.snapshot?.books.find(b=>b.id===bookId);
+      const p=reviewProfile(readProfile(mode)),book=p.snapshot?.books.find(b=>b.id===bookId);
       if(!book)return failOut(4,offlineExpert?'本机快照中没有这本书。'+localHint:'书籍不存在于当前书架；可运行 books 查看已同步书籍。');
       let rows=(p.snapshot?.notes||[]).filter(n=>n.bookId===bookId);
       if(args['note-ids']!==undefined){const ids=[...new Set(list(args['note-ids']))];if(!ids.length||ids.length>20)return failOut(2,'请指定 1 到 20 条用户选定的笔记。');const selected=ids.map(id=>rows.find(n=>n.id===id));if(selected.some(n=>!n))return failOut(4,'所选笔记不在指定书籍中。');rows=selected;}
@@ -415,7 +417,7 @@ export async function runCli(argv,io={}){
       const period=args.period??'weekly';
       if(!reviewPeriods.includes(period))return failOut(2,'--period 仅支持 '+reviewPeriods.join('、')+'。');
       if(offlineExpert){
-        const review=localReview(readProfile(mode),reviewOptions(args));
+        const review=localReview(reviewProfile(readProfile(mode)),reviewOptions(args));
         if(!args.output){
           if(isTrue(args.open))return failOut(2,'请先指定复盘报告的 --output 路径。');
           return send({ok:true,...review});
@@ -478,21 +480,45 @@ export async function runCli(argv,io={}){
       else storage.updateProfile(mode,p=>{result=readingAction(p,op,input);});
       return send({ok:true,...result});
     }
+    if(offlineExpert&&cmd==='study'){
+      const {studyPlan,selectedEvidence}=await import('./study-io.mjs');
+      const input=inputJson(),identity=profileFile(mode);
+      if(rest[0]==='read')return send({ok:true,items:selectedEvidence(readProfile(mode),input)});
+      if(rest[0]==='preview'){
+        const {revision,details}=studyPlan(readProfile(mode),input,identity);
+        return send({ok:true,state:'preview',revision,details});
+      }
+      if(rest[0]!=='apply'||!args.revision||!isTrue(args.consent))throw badArgs('先用 study preview，确认后使用 apply --consent --revision。');
+      let details;
+      const apply=p=>{const plan=studyPlan(p,input,identity);plan.apply(args.revision);details=plan.details;};
+      if(input.kind==='export')apply(readProfile(mode));else storage.updateProfile(mode,apply);
+      return send({ok:true,state:'saved',details});
+    }
     if(offlineExpert&&cmd==='annual'){
       const input=inputJson();
+      const receipt=year=>join(dataDir,`profile-${accountId()}.annual-${year}.json`);
+      if(rest[0]==='locate'){
+        const {year}=z.object({year:z.number().int().min(1000).max(9998)}).strict().parse(input);
+        if(mode!=='live'||!existsSync(receipt(year)))return send({ok:true,state:'unlisted'});
+        const {path}=JSON.parse(readFileSync(receipt(year),'utf8'));
+        return send(existsSync(path)&&lstatSync(path).isFile()?{ok:true,state:'ready',path}:{ok:true,state:'missing'});
+      }
       // Existing explicit bookmark selections stay on the private 年度一问 route.
       if(rest[0]==='yearbook'||(rest[0]==='report'&&input.ids===undefined)){
         if(mode!=='live')throw badArgs('私人年鉴只使用本地个人资料，不混入示例。');
         if(args.output!==undefined&&!args.output.trim())throw badArgs('请指定一个新目录。');
         const {yearbook}=await import('./yearbook.mjs');
-        return send({ok:true,...yearbook(input,()=>readProfile(mode),dataDir,
-          args.output===undefined?undefined:ensureSafeOutput(args.output))});
+        const result=yearbook(input,()=>readProfile(mode),dataDir,
+          args.output===undefined?undefined:ensureSafeOutput(args.output));
+        if(result.path&&!input.backup&&!input.input&&!input.obsidian&&!input.dailyDir)
+          storage.writeJson(receipt(input.year),{path:result.path});
+        return send({ok:true,...result});
       }
       const profile=readProfile(mode);
       const data=annual(profile,rest[0],input);
       if(rest[0]==='catalog'){
         const stats=profile.annualStats?.find(row=>row.year===input.year);
-        data.cache={available:!!profile.snapshot||!!stats,syncedAt:profile.snapshot?.syncedAt??null,
+        data.cache={available:!!profile.snapshot||!!profile.study?.books.length||!!profile.study?.days.length||!!stats,syncedAt:profile.snapshot?.syncedAt??null,
           annualSyncedAt:stats?.syncedAt??null,
           hint:'这是讨论记录目录，不代表阅读缓存。年度认知年鉴请用 annual yearbook，无需讨论记录。'};
       }
@@ -628,7 +654,7 @@ export async function runCli(argv,io={}){
         if(syncStatus.error&&!readProfile(mode).snapshot)return failOut(exitFor({status:syncStatus.errorStatus}),syncStatus.error,{retryAt:syncStatus.retryAt});
       }
       const p=readProfile(mode);
-      if(!offlineExpert&&cmd==='workspace'&&mode==='live'&&!p.snapshot&&!p.cards.length&&!p.readerDiscoveries.length&&!p.bookmarkEntries.length)return failOut(getKey()?1:3,'本机尚无个人阅读数据。',{hint:'可先贴一段摘录建立读书讨论，或用 --mode demo 体验。'});
+      if(!offlineExpert&&cmd==='workspace'&&mode==='live'&&!p.snapshot&&!p.study&&!p.cards.length&&!p.readerDiscoveries.length&&!p.bookmarkEntries.length)return failOut(getKey()?1:3,'本机尚无个人阅读数据。',{hint:'可先贴一段摘录建立读书讨论，或用 --mode demo 体验。'});
       const html=buildReport(p,{mode,offlineExpert,syncError});
       const target=writePrivate(prepareOutput(output),html);
       const opened=isTrue(args.open)?await (io.openFile||openLocalReport)(target):false;

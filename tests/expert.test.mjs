@@ -1258,3 +1258,63 @@ test('expert archive declares a private token form, routes sync through bundled 
   }
   assert.equal(readFileSync(calls,'utf8'),'xx');
 });
+
+test('workspace archive: scoped Markdown, confirmation, evidence links and cache-only yearbook', t=>{
+ const {run,dir}=isolatedExpert(t),source=join(dir,'selected'),vault=join(dir,'vault');
+ mkdirSync(source);mkdirSync(vault);mkdirSync(join(source,'nested'));
+ const book=join(source,'study.md'),content=`---
+bookId: test-study
+title: 《风》]] ![[bad
+progress: 67%
+author: 甲
+category: 小说
+readingYear: 2026
+annualSeconds: 3600
+---
+# 高亮划线
+## 山上
+> 摘录 </script><script>bad()</script> ^one
+⏱ 2026-01-01
+# 读书笔记
+## 河边
+> 谁在等风？
+💭 只有选中的想法
+⏱ 2026-01-02 [原文](https://weread.qq.com/web/reader/test)
+`;
+ writeFileSync(book,content);writeFileSync(join(source,'nested','secret.md'),content.replaceAll('test-study','outside').replace('山上','NEVER_READ'));
+ writeFileSync(join(source,'2026-01-03.md'),'阅读时长：1小时12分钟\n## 《河》\n> 日记摘录\n### 冥想\n> NEVER_READ');
+ if(process.platform!=='win32')symlinkSync(join(source,'nested','secret.md'),join(source,'linked.md'));
+ const request={kind:'import',paths:[source]},preview=input=>run(['study','preview'],input);
+ const apply=(input,rev,code=0,space='a')=>run(['study','apply','--revision',rev,'--consent'],input,code,space);
+ const first=preview(request);assert.equal(first.details.books.added,2);assert.equal(first.details.notes.added,3);
+ run(['study','apply','--revision',first.revision],request,2);
+ apply(request,first.revision,2,'b');
+ writeFileSync(book,content+'\n> 新增资料\n');apply(request,first.revision,2);
+ assert.doesNotMatch(readFileSync(run(['workspace']).path,'utf8'),/只有选中的想法/);
+ writeFileSync(book,content);apply(request,first.revision);
+ assert.equal(preview(request).details.notes.added,0);
+ const report=()=>readFileSync(run(['workspace']).path,'utf8');const html=report();
+ assert.doesNotMatch(html,/NEVER_READ|<script>bad\(\)|src="https?:/);assert.match(html,/connect-src 'none'/);
+ const data=()=>JSON.parse(report().match(/window\.__READING_REPORT__=(.*);<\/script>/)[1]);
+ const d=data();assert.equal(d.notes.length,3);assert.equal(d.days['2026-01-03'].seconds,4320);
+ const n=d.notes.find(n=>n.thought);assert.equal(n.chapter,'河边');assert.equal(n.deepLink,'https://weread.qq.com/web/reader/test');
+ assert.equal(run(['books']).total,2);
+ assert.equal(run(['notes','test-study','--list']).totalLoaded,2);
+ const read=run(['study','read'],{refs:[n.ref]});assert.equal(read.items[0].thought,n.thought);assert.doesNotMatch(JSON.stringify(read),/日记摘录/);
+ run(['study','read'],{refs:[n.ref]},2,'b');
+ const scope=run(['review','--period','custom','--start','2026-01-01','--end','2026-01-03']);
+ assert.equal(scope.availableNotes,3);assert.equal(scope.stats.recordedSeconds,4320);
+ const topic={kind:'topic',topic:{question:'风从哪里来？',refs:[n.ref],state:'等待更多证据'}};
+ apply(topic,preview(topic).revision);assert.equal(data().topics[0].question,topic.topic.question);
+ const exp={kind:'export',directory:vault,refs:[n.ref],question:'../测试]] ![[bad'};
+ const plan=preview(exp);assert.deepEqual(readdirSync(vault),[]);
+ apply({...exp,refs:[d.notes[0].ref]},plan.revision,2);assert.deepEqual(readdirSync(vault),[]);
+ apply(exp,plan.revision);const target=plan.details.target,files=readdirSync(target);
+ assert.ok(files.length>=7);const body=files.map(file=>readFileSync(join(target,file),'utf8')).join('\n');
+ assert.match(body,/只有选中的想法/);assert.doesNotMatch(body,/日记摘录|!\[\[bad|bad\(\)|profile-|consent/);
+ for(const [,k] of body.matchAll(/\[\[([^\]]+)\]\]/g))assert.ok(files.includes(k+'.md'));
+ assert.equal(statSync(target).mode&0o777,0o700);assert.equal(statSync(join(target,files[0])).mode&0o777,0o600);
+ apply(exp,plan.revision,2);assert.equal(readFileSync(book,'utf8'),content);
+ const annual=run(['annual','yearbook'],{year:2026});assert.equal(annual.state,'ready');assert.equal(annual.hours,1.2);
+ assert.equal(run(['annual','locate'],{year:2026}).path,annual.path);assert.equal(run(['annual','locate'],{year:2026},0,'b').state,'unlisted');
+});
