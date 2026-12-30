@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 process.env.READING_AUTH_MODE='skill';
+process.env.READING_GATEWAY_PACE_MS='0';
 process.env.READING_DATA_DIR=mkdtempSync(join(tmpdir(),'reading-social-data-'));
 process.env.READING_CONFIG_DIR=mkdtempSync(join(tmpdir(),'reading-social-auth-'));
 const store=await import('../server/storage.mjs');

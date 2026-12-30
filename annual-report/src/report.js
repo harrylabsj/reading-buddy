@@ -202,7 +202,7 @@ $('#close').onclick = () => ($('aside').hidden = true);
   ];
   const rightStats = [
     ['划线思考', (st.total_notes ?? 0) + ' 条', '#B88244'],
-    ['涉猎总数', (st.total_books ?? total) + ' 本', '#C96E5B']
+    ['记录书目', (st.total_books ?? total) + ' 本', '#C96E5B']
   ];
   leftStats.forEach(([lbl, val, col], i) => {
     const yy = 68 + i * 64;
@@ -231,17 +231,17 @@ if ($('#rhythm-svg') && r.rhythm) {
   const hrs = r.rhythm.monthly_hours || Array(12).fill(0);
   const maxH = Math.max(1, ...hrs);
   const pts = hrs.map((h, i) => [28 + i * 29.4, 152 - (h / maxH) * 106, h]);
-  const lineD = pts.map(([x, y], i) => (i === 0 ? `M ${x.toFixed(1)} ${y.toFixed(1)}` : `L ${x.toFixed(1)} ${y.toFixed(1)}`)).join(' ');
-  const areaD = `${lineD} L ${pts[11][0].toFixed(1)} 152 L ${pts[0][0].toFixed(1)} 152 Z`;
-  rh('path', { d: areaD, fill: '#3B8C7E', 'fill-opacity': '0.2' });
+  // End each segment at a missing month; never turn a gap into a zero.
+  const lineD = pts.map(([x, y, h], i) => h == null ? '' :
+    `${hrs[i - 1] == null ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
   rh('path', { d: lineD, fill: 'none', stroke: '#2B6B5F', 'stroke-width': 2.6, 'stroke-linejoin': 'round' });
   pts.forEach(([x, y, h], i) => {
     rh('line', { x1: x.toFixed(1), y1: 30, x2: x.toFixed(1), y2: 152, stroke: 'rgba(136,115,88,0.12)', 'stroke-dasharray': '2 4' });
     const isPeak = r.rhythm.peak_month === i + 1;
-    if (h > 0) {
+    if (h != null) {
       if (isPeak) rh('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 11, fill: '#D49A52', 'fill-opacity': '0.28' });
       rh('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: isPeak ? 5 : 3.4, fill: isPeak ? '#B74D3E' : '#2B6B5F', stroke: '#FAF7F1', 'stroke-width': 1.5 });
-      if (isPeak || h >= maxH * 0.55) {
+      if (isPeak || h === 0 || h >= maxH * 0.55) {
         rh('text', { x: x.toFixed(1), y: (y - 10).toFixed(1), fill: isPeak ? '#B74D3E' : '#4B5955', style: 'font:600 10px Georgia,serif' }, h + 'h');
       }
     }
@@ -679,7 +679,7 @@ function draw(i) {
     ctx.textAlign = 'center'; ctx.fillStyle = inkMain; ctx.font = 'bold 130px Georgia,serif'; ctx.fillText(r.rate, 750, 745);
     ctx.fillStyle = inkSub; ctx.font = '38px "Songti SC",serif'; ctx.fillText('年度深读浓度', 750, 816);
 
-    const kpis = [['涉猎书目', (st.total_books ?? 0) + ' 本'], ['划线思考', (st.total_notes ?? 0) + ' 条'], ['思想领域', (st.domain_count ?? 0) + ' 个']];
+    const kpis = [['记录书目', (st.total_books ?? 0) + ' 本'], ['划线思考', (st.total_notes ?? 0) + ' 条'], ['思想领域', (st.domain_count ?? 0) + ' 个']];
     kpis.forEach(([lbl, val], idx) => {
       const kx = 320 + idx * 430;
       ctx.fillStyle = accent; ctx.font = 'bold 76px Georgia,serif'; ctx.fillText(val, kx, 1130);

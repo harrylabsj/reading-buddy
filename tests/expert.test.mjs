@@ -1,7 +1,7 @@
 import {expertVersion,connectorVersion,coreVersion} from '../server/versions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {symlinkSync, readdirSync, existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
@@ -24,15 +24,15 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
     '.codebuddy-plugin/plugin.json',
     'agents/reading-buddy-expert.md',
     'avatars/reading-buddy.png',
-    'skills/reading-buddy/SKILL.md',
-    'skills/reading-buddy/scripts/reading-buddy.mjs'
+    'skills/reading-buddy-local/SKILL.md',
+    'skills/reading-buddy-local/scripts/reading-buddy.mjs'
   ])assert.ok(existsSync(join(out,file)),'缺少 '+file);
   const manifest=JSON.parse(readFileSync(join(out,'.codebuddy-plugin','plugin.json'),'utf8'));
   assert.equal(manifest.name,'reading-buddy-expert');
   assert.equal(manifest.expertType,'agent');
   assert.equal(manifest.version,expertVersion);
   assert.equal(manifest.agentName,'reading-buddy-expert');
-  assert.deepEqual(manifest.skills,['./skills/reading-buddy']);
+  assert.deepEqual(manifest.skills,['./skills/reading-buddy-local']);
   assert.equal(manifest.categoryId,'15-Education');
   assert.equal(manifest.plugin,manifest.name);
   assert.equal(manifest.quickPrompts.length,3);
@@ -56,13 +56,19 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   assert.ok(statSync(join(out,'avatars','reading-buddy.png')).size<=500*1024);
   const agent=readFileSync(join(out,'agents','reading-buddy-expert.md'),'utf8');
   for(const prompt of manifest.quickPrompts)assert.ok(agent.includes(prompt.zh));
-  const skill=readFileSync(join(out,'skills/reading-buddy/SKILL.md'),'utf8');
+  const skill=readFileSync(join(out,'skills/reading-buddy-local/SKILL.md'),'utf8');
   assert.ok(skill.includes('version: '+manifest.version));
+  for(const text of [agent,skill])assert.match(text,/微信读书 API \*\*零请求\*\*/);
+  const bundle=readFileSync(join(out,'skills/reading-buddy-local/scripts/reading-buddy.mjs'),'utf8');
+  for (const text of [agent,skill]) assert.match(text,/annual yearbook --input/);
+  assert.match(agent,/我的2026年度报告.*annual yearbook/);
+  assert.equal(/sync-incremental|READING_ALLOW_INCREMENTAL|scripts\/weread\.mjs/.test(bundle),false);
+  assert.equal(bundle.includes('/api/agent/gateway'),false,'离线专家不打包微信读书网关入口');
   assert.equal(manifest.dependencies,undefined);
   assert.equal(existsSync(join(out,'.mcp.json')),false);
   assert.doesNotMatch(agent,/reading_buddy_task|连接器/);
-  for(const file of ['agents/reading-buddy-expert.md','skills/reading-buddy/SKILL.md',
-    'skills/reading-buddy/references/security.md','skills/reading-buddy/references/commands.md']){
+  for(const file of ['agents/reading-buddy-expert.md','skills/reading-buddy-local/SKILL.md',
+    'skills/reading-buddy-local/references/security.md','skills/reading-buddy-local/references/commands.md']){
     assert.doesNotMatch(readFileSync(join(out,file),'utf8'),/auth\s+(import|revoke)|WEREAD_API_KEY|credentials\.json/);
   }
   assert.doesNotMatch(agent,/reading_prepare_card|reading_save_card/);
@@ -73,8 +79,9 @@ test('expert candidate archive is complete and does not contain a credential fix
   assert.ok(existsSync(zip));
   const listed=spawnSync('unzip',['-Z1',zip],{encoding:'utf8'});
   assert.equal(listed.status,0,listed.stderr);
-  for(const name of ['reading-buddy-expert/.codebuddy-plugin/plugin.json','reading-buddy-expert/agents/reading-buddy-expert.md','reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs'])assert.match(listed.stdout,new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
-  assert.doesNotMatch(listed.stdout,/node_modules|workbuddy\/|SUBMISSION\.md/);
+  for(const name of ['reading-buddy-expert/.codebuddy-plugin/plugin.json','reading-buddy-expert/agents/reading-buddy-expert.md','reading-buddy-expert/skills/reading-buddy-local/scripts/reading-buddy.mjs'])assert.match(listed.stdout,new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  assert.match(listed.stdout,/scripts\/yearbook\/expert.py/);
+  assert.doesNotMatch(listed.stdout,/weread_client|__pycache__|profile-|annual_cognitive_report|node_modules|workbuddy\/|SUBMISSION\.md/);
   const shaFile=`reading-buddy-expert-${expertVersion}.zip.sha256`;
   assert.match(readFileSync(join(root,'dist','expert',shaFile),'utf8'),/^[a-f0-9]{64}  reading-buddy-expert-[\d.]+\.zip\n$/);
   const checked=spawnSync('shasum',['-a','256','-c',shaFile],{cwd:join(root,'dist','expert'),encoding:'utf8'});
@@ -86,7 +93,7 @@ test('packaged book review exports the approved Markdown offline and preserves e
   const zip=join(root,`dist/expert/reading-buddy-expert-${expertVersion}.zip`);
   const unpack=spawnSync('unzip',['-q',zip,'-d',dir],{encoding:'utf8'});
   assert.equal(unpack.status,0,unpack.stderr);
-  const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
+  const bin=join(dir,'reading-buddy-expert/skills/reading-buddy-local/scripts/reading-buddy.mjs');
   const inputFile=join(dir,'selection.json'), target=join(dir,'reading','桥边.md');
   const env={...process.env,READING_DATA_DIR:join(dir,'data'),READING_CONFIG_DIR:join(dir,'config'),
     WEREAD_API_KEY:'',READING_OFFLINE_GUARD:'1',NODE_OPTIONS:'--import='+pathToFileURL(join(root,'tests/offline-guard.mjs')).href};
@@ -127,7 +134,7 @@ test('marketplace expert ignores legacy authorization and supports explicit offl
   const config=join(dir,'credentials.json');
   const secret='wrk-ExpertOfflineFixture012345';
   writeFileSync(config,JSON.stringify({key:secret}));
-  const bin=join(out,'skills/reading-buddy/scripts/reading-buddy.mjs');
+  const bin=join(out,'skills/reading-buddy-local/scripts/reading-buddy.mjs');
   const env={...process.env,READING_DATA_DIR:join(dir,'data'),READING_CONFIG_DIR:dir,
     WEREAD_API_KEY:secret,READING_OFFLINE_GUARD:'1',NODE_OPTIONS:'--import='+pathToFileURL(join(root,'tests/offline-guard.mjs')).href};
   const run=(...args)=>spawnSync(process.execPath,[bin,...args],{env,encoding:'utf8'});
@@ -261,7 +268,7 @@ test('archive: independent workspace, scoped weekly report and demo separation w
   const dir=mkdtempSync(join(tmpdir(),'reading-p0-'));
   const zip=join(root,`dist/expert/reading-buddy-expert-${expertVersion}.zip`);
   assert.equal(spawnSync('unzip',['-q',zip,'-d',dir]).status,0);
-  const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
+  const bin=join(dir,'reading-buddy-expert/skills/reading-buddy-local/scripts/reading-buddy.mjs');
   const env={...process.env,READING_DATA_DIR:join(dir,'data'),READING_CONFIG_DIR:join(dir,'config'),
     WEREAD_API_KEY:'',READING_OFFLINE_GUARD:'1',NODE_OPTIONS:'--import='+pathToFileURL(join(root,'tests/offline-guard.mjs')).href};
   function run(args,input,code=0){
@@ -322,7 +329,7 @@ test('archive: independent workspace, scoped weekly report and demo separation w
   assert.match(visible,/复制续聊提问/);
   assert.match(visible,/复制观点变化提问/);
   assert.match(visible,/复制每周一问/);
-  assert.match(readFileSync(join(dir,'reading-buddy-expert/skills/reading-buddy/references/examples.md'),'utf8'),/虚构.*山中邮局/);
+  assert.match(readFileSync(join(dir,'reading-buddy-expert/skills/reading-buddy-local/references/examples.md'),'utf8'),/虚构.*山中邮局/);
   assert.match(visible,/复制书评提问/);
   assert.doesNotMatch(visible,/待同步|同步微信读书|连接微信读书|找对这段|已续谈/);
   const args=['review','--period','weekly','--bookmark-ids',second.id+','+first.id,'--card-ids',card.id];
@@ -401,7 +408,7 @@ function isolatedExpert(t){
   const version=JSON.parse(readFileSync(join(out,'.codebuddy-plugin/plugin.json'))).version;
   const archive=join(root,'dist/expert/reading-buddy-expert-'+version+'.zip');
   assert.equal(spawnSync('unzip',['-q',archive,'-d',dir]).status,0);
-  const bin=join(dir,'reading-buddy-expert/skills/reading-buddy/scripts/reading-buddy.mjs');
+  const bin=join(dir,'reading-buddy-expert/skills/reading-buddy-local/scripts/reading-buddy.mjs');
   function run(args,input,code=0,space='a'){
     const env={...process.env,READING_DATA_DIR:join(dir,space),READING_CONFIG_DIR:join(dir,'config'),
       WEREAD_API_KEY:'',READING_OFFLINE_GUARD:'1',NODE_OPTIONS:'--import='+pathToFileURL(join(root,'tests/offline-guard.mjs')).href};
@@ -413,7 +420,7 @@ function isolatedExpert(t){
   }
   const save=(title,judgment,parent=null)=>run(['bookmark-save'],{title,judgment,parent,
     excerpt:'渡船停开，钟声依旧。',question:'钟声给谁听？',nextQuestion:'船夫走了以后呢？'});
-  return {run,save};
+  return {run,save,dir};
 }
 
 test('portrait: preview is private, revisions guard edits and clearing survives old backups',t=>{
@@ -586,7 +593,7 @@ test('annual: scope by year, link questions, select favorites and export safe of
   const images=[...html.matchAll(/<img [^>]*src="(data:image\/[^"]+)"/g)].map(m=>m[1]);
   assert.equal(images.length,2);
   assert.ok(images.every(src=>html.includes(`href="${src}"`)));
-  assert.ok(existsSync(join(out,'skills/reading-buddy/assets/resvg.wasm')));
+  assert.ok(existsSync(join(out,'skills/reading-buddy-local/assets/resvg.wasm')));
   if(process.platform==='darwin'&&existsSync('/System/Library/Fonts/Supplemental/Songti.ttc')){
     for(const image of images){
       assert.ok(image.startsWith('data:image/png;base64,'));
@@ -704,4 +711,199 @@ test('isolated auth probe only checks a synthetic marker and cannot run reading 
       assert.deepEqual(JSON.parse(response.content[0].text),{matched:value==='RB-PROBE-ONLY'});
     } finally { await client.close(); }
   }
+});
+
+test('bundled direct entry requires consent, caches basic data, resumes one page and honors cooldown across processes',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'expert-direct-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const scripts=join(dir,'reading-buddy-expert/skills/reading-buddy-local/scripts');
+  assert.equal(spawnSync('unzip',['-q',join(root,'dist/expert/reading-buddy-expert-'+expertVersion+'.zip'),'-d',dir]).status,0);
+  const mock=join(dir,'mock.mjs'), log=join(dir,'calls');
+  writeFileSync(log,'');
+  writeFileSync(mock,`
+    import {appendFileSync,readFileSync} from 'node:fs';
+    import assert from 'node:assert/strict';
+    const real=Date.now();
+    Date.now=()=>real+readFileSync(process.env.CALLS,'utf8').split('\\n').length*3100;
+    globalThis.fetch=async(url,init)=>{
+      const p=JSON.parse(init.body);
+      appendFileSync(process.env.CALLS,JSON.stringify(p)+'\\n');
+      assert.equal(url,'https://i.weread.qq.com/api/agent/gateway');
+      assert.equal(init.headers.Authorization,'Bearer '+process.env.WEREAD_API_KEY);
+      assert.equal(p.skill_version,'1.0.7');
+      if(process.env.BLOCK)return new Response('{}',{status:Number(process.env.BLOCK),headers:{'Retry-After':'7200'}});
+      const data={
+        '/readdata/detail':{totalReadTime:60,readTimes:{},upgrade_info:{latest_version:'1.0.8'}},
+        '/shelf/sync':{books:[{bookId:'b1',title:'Test'}]},
+        '/user/notebooks':{books:[{bookId:'b1',sort:1700000000,reviewCount:2,noteCount:1}],totalBookCount:1,totalNoteCount:3},
+        '/book/bookmarklist':{updated:[{bookmarkId:1,markText:'sample'}]},
+        '/review/list/mine':{reviews:[{reviewId:1,content:p.synckey?'changed':'first'},{reviewId:p.synckey?3:2,content:'example'}],hasMore:p.synckey?0:1,synckey:123}
+      };
+      return Response.json(data[p.api_name]);
+    };`);
+  const env={...process.env,READING_CONFIG_DIR:dir,READING_DATA_DIR:dir,CALLS:log,BLOCK:'',
+    WEREAD_API_KEY:'wrk-TestDirectFixture',NODE_OPTIONS:'--import='+pathToFileURL(mock).href};
+  const calls=()=>readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));
+  function run(...args){
+    const local=args[0]==='--weread-cache'||args[0]==='books';
+    const r=spawnSync(process.execPath,[join(scripts,local?'reading-buddy.mjs':'weread.mjs'),...args],{env,encoding:'utf8',timeout:8000});
+    assert.doesNotMatch(r.stdout+r.stderr,/wrk-/);
+    assert.ok(r.stdout||r.stderr,String(r.error));
+    return JSON.parse(r.stdout||r.stderr);
+  }
+  assert.equal(run('doctor').authorizationVerified,false);
+  assert.equal(run('sync').ok,false);
+  assert.equal(run('sync','--confirm-online','--force').ok,false);
+  assert.equal(calls().length,0);
+  const sync=()=>run('sync','--confirm-online');
+  const notes=()=>run('notes','b1','--confirm-online');
+  const first=sync();
+  assert.equal(first.cached,false,JSON.stringify(first));
+  assert.equal(sync().cached,true);
+  assert.equal(run('books').total,0);
+  assert.equal(run('--weread-cache','books').total,1);
+  assert.equal(calls().length,4);
+  assert.equal(notes().complete,false);
+  assert.equal(sync().cached,true);
+  const end=notes();
+  assert.equal(end.resumed,true);
+  assert.equal(end.count,4);
+  assert.equal(notes().cached,true);
+  const file=join(dir,readdirSync(dir).find(name=>/^profile-[0-9a-f]{20}\.json$/.test(name)));
+  const profile=JSON.parse(readFileSync(file,'utf8'));
+  const yearInput=join(dir,'yearbook.json');
+  writeFileSync(yearInput, JSON.stringify({year:2026}));
+  profile.snapshot.notes[0].date='2026-04-01';
+  writeFileSync(file,JSON.stringify(profile));
+  const report=run('--weread-cache','annual','yearbook','--input',yearInput);
+  assert.equal(report.state,'ready',JSON.stringify(report));
+  assert.equal(calls().length,7,'年鉴不刷新已选账户');
+  assert.equal(readFileSync(file,'utf8'),JSON.stringify(profile));
+  const old=new Date(Date.now()-3600000).toISOString();
+  profile.snapshot.books[0].notesFetchedAt=old;
+  writeFileSync(file,JSON.stringify(profile));
+  assert.equal(notes().notesFetchedAt,old);
+  assert.equal(calls().length,7);
+  assert.equal(calls().at(-1).synckey,123);
+  assert.equal(calls().at(-1).count,20);
+  for(const status of [429,403]){
+    env.WEREAD_API_KEY='wrk-TestDirectFixture'+status;
+    env.BLOCK=String(status);
+    assert.equal(run('--weread-cache','books').total,0);
+    const before=calls().length;
+    const stopped=sync();
+    assert.ok(Date.parse(stopped.retryAt)-Date.now()>=(status===429?7200:86400)*1000-1000);
+    assert.equal(sync().ok,false);
+    assert.equal(calls().length,before+1);
+  }
+  env.WEREAD_API_KEY='';
+  assert.equal(sync().ok,false);
+  assert.equal(run('doctor').configured,false);
+  assert.equal(calls().length,9);
+});
+
+function annualFixture(title) {
+  const p=demoProfile();
+  p.mode='live';
+  const s=p.snapshot;
+  s.syncedAt='2026-09-17T12:00:00Z';
+  Object.assign(s.books[0],{title,lastRead:Date.parse('2025-12-31T17:00:00Z')/1000,highlightCount:312});
+  s.notes=[{...s.notes[0],title,date:'2026-01-02',thought:'仅限本年证据',quote:'书中的疑问'},
+    {...s.notes[1],title,date:'2025-12-30',quote:'不可输出的旧年正文'}];
+  s.weekly={...s.weekly,start:'2026-01-01',end:'2026-01-07',days:{'2026-01-01':3600},fetchedAt:'2026-01-08T00:00:00Z'};
+  s.monthly={...s.weekly,days:{'2026-01-01':1200},fetchedAt:'2026-01-02T00:00:00Z'};
+  s.dailyHistory={'2026-01-01':{seconds:2400,fetchedAt:'2026-01-03T00:00:00Z'},
+    '2026-02-01':{seconds:1800,fetchedAt:s.syncedAt}};
+  return p;
+}
+
+test('yearbook: cached year without bookmarks works offline, with measured hours and private files',t=>{
+  const {run,dir}=isolatedExpert(t);
+  const cmd=['annual','yearbook'], input={year:2026};
+  assert.equal(run(cmd,input).state,'empty');
+  const file=join(dir,'a','profile-unconnected.json');
+  const current=JSON.stringify(annualFixture('当前空间的书'));
+  writeFileSync(file,current);
+  const catalog=run(['annual','catalog'],input);
+  assert.equal(catalog.records.length,0);
+  assert.equal(catalog.cache.available,true);
+  const r=run(cmd,input);
+  assert.equal(r.state,'ready');
+  assert.deepEqual([r.books,r.notes,r.hours,r.files.length],[1,1,1.5,5]);
+  assert.match(r.coverage,/2026-09-17.*日统计 2 天/);
+  assert.doesNotMatch(JSON.stringify(r),/仅限本年证据|当前空间的书/);
+  for(const f of r.files){
+    assert.ok(statSync(f).size>0);
+    if(process.platform!=='win32')assert.equal(statSync(f).mode&0o777,0o600);
+    const text=readFileSync(f,'utf8');
+    assert.doesNotMatch(text,/不可输出的旧年正文|\/api\/agent\/gateway/);
+  }
+  const html=readFileSync(r.path,'utf8');
+  assert.match(html,/仅限本年证据/);
+  assert.match(html,/default-src 'none'/);
+  const output=join(dir,'private');
+  assert.equal(run(['annual','report','--output',output],input).state,'ready');
+  if(process.platform!=='win32')assert.equal(statSync(output).mode&0o777,0o700);
+  run([...cmd,'--output',output],input,2);
+  run([...cmd,'--mode','demo'],input,2);
+  run(['sync-incremental','book','--confirm-online'],null,2);
+  assert.equal(run(cmd,input,0,'other').state,'empty');
+  assert.equal(readFileSync(file,'utf8'),current);
+});
+
+test('yearbook: explicit backup is read-only and selected judgments do not include siblings',t=>{
+  const {run,dir,save}=isolatedExpert(t);
+  const chosen=save('选择的书','只输出这一条判断');
+  save('另一册','绝不带入的判断');
+  const file=join(dir,'a','profile-unconnected.json');
+  const original=readFileSync(file,'utf8');
+  const p=JSON.parse(original);
+  const year=Number(new Intl.DateTimeFormat('en',{timeZone:p.settings.timeZone,year:'numeric'}).format(new Date(p.bookmarkEntries[0].savedAt)));
+  const cmd=['annual','yearbook'];
+  assert.equal(run(cmd,{year}).state,'empty');
+  const r=run(cmd,{year,bookmarkIds:[chosen.id]});
+  assert.equal(r.hours,null);
+  assert.match(readFileSync(r.path,'utf8'),/只输出这一条判断/);
+  assert.doesNotMatch(readFileSync(r.path,'utf8'),/绝不带入的判断/);
+  run(cmd,{year:year-1,bookmarkIds:[chosen.id]},2);
+  const backup=join(dir,'backup.json');
+  const data=JSON.stringify(annualFixture('只属于备份的书'));
+  writeFileSync(backup,data);
+  const b=run(cmd,{year:2026,backup,theme:'starry',template:'steady'});
+  assert.equal(b.template,'steady');
+  assert.match(readFileSync(b.path,'utf8'),/只属于备份的书/);
+  assert.doesNotMatch(readFileSync(b.path,'utf8'),/只输出这一条判断/);
+  assert.equal(readFileSync(file,'utf8'),original);
+  assert.equal(readFileSync(backup,'utf8'),data);
+  writeFileSync(backup,JSON.stringify(demoProfile()));
+  run(cmd,{year:2026,backup},2);
+});
+
+test('yearbook: explicit JSON, scoped Markdown and daily reports, no scanning or invented hours',t=>{
+  const {run,dir}=isolatedExpert(t);
+  const cmd=['annual','yearbook'],year=2026,input=join(root,'annual-report/example.json');
+  assert.equal(run(cmd,{year,input}).books,3);
+  const obsidian=join(dir,'notes'),dailyDir=join(dir,'days');
+  for(const d of [obsidian,dailyDir])mkdirSync(d);
+  const note='---\ntitle: 指定笔记\nlastReadDate: 2026-02-01\nnoteCount: 99\n---\n# 读书笔记\n> 一段来自笔记的划线\n⏱ 2026-01-01\n';
+  writeFileSync(join(obsidian,'book.md'),note);
+  writeFileSync(join(dir,'outside.md'),note.replace('指定笔记','范围外的书'));
+  if(process.platform!=='win32'){
+    symlinkSync(join(dir,'outside.md'),join(obsidian,'sibling.md'));
+    symlinkSync(input,join(dir,'link.json'));
+    run(cmd,{year,input:join(dir,'link.json')},2);
+  }
+  writeFileSync(join(dailyDir,'missing.md'),'date: 2026-02-02\n累计阅读时长：45小时');
+  writeFileSync(join(dailyDir,'day.md'),'date: 2026-02-01\n阅读时长：1小时30分钟');
+  const r=run(cmd,{year,obsidian,dailyDir});
+  assert.deepEqual([r.books,r.notes,r.hours],[1,1,1.5]);
+  assert.match(r.coverage,/日统计 1 天/);
+  assert.doesNotMatch(readFileSync(r.path,'utf8'),/范围外的书/);
+  const daily=run(cmd,{year,dailyDir});
+  assert.equal(daily.hours,1.5);
+  assert.doesNotMatch(readFileSync(daily.path,'utf8'),/翻开 0 本/);
+  run(cmd,{year,input,obsidian},2);
+  run(cmd,{year,input:'https://invalid.test/books.json'},2);
+  run(cmd,{year,input:join(dir,'outside.md')},2);
+  run(cmd,{year,online:true},2);
 });

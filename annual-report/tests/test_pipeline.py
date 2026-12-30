@@ -208,6 +208,24 @@ class ReportIntegrity(TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
+    def test_cli_requires_local_source_even_if_authorized(self):
+        from generate_report import main
+        for args in (['--year', '2026'], ['--demo', '--api-key', 'disabled']):
+            with patch.dict(os.environ, WEREAD_API_KEY='disabled'), patch('sys.argv', ['report', *args]), \
+                    patch('sys.stderr'), patch('src.weread_client.urlopen') as send, self.assertRaises(SystemExit) as err:
+                main()
+            self.assertEqual(err.exception.code, 2)
+            send.assert_not_called()
+
+    def test_daily_missing_and_zero_are_distinct(self):
+        from src.sources import load_daily_reports
+        for i, detail in enumerate(['累计阅读时长：2小时', '阅读时长：未知', '阅读时长：25小时', '阅读时长：0分钟'], 1):
+            (self.root / f'{i}.md').write_text(f'date: 2026-0{i}-01\n{detail}', encoding='utf8')
+        data = load_daily_reports(self.root)
+        self.assertEqual(data['days_tracked'], 1)
+        self.assertTrue(data['partial_hours'])
+        self.assertEqual(data['monthly_hours'][:4], [None, None, None, 0])
+
     def test_default_personal_output_is_outside_working_tree_and_private(self):
         work = self.root / 'work'
         work.mkdir()

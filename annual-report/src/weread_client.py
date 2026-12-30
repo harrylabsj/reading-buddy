@@ -7,17 +7,12 @@ from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from .models import Book, Day, Note
+from .sources import load
 
 URL = 'https://i.weread.qq.com/api/agent/gateway'
 MAX_RESPONSE_BYTES = 25 * 1024 * 1024
 MAX_PAGES = 50
 DEFAULT_TZ = timezone(timedelta(hours=8))
-
-
-def load(path):
-    with open(path, encoding='utf-8-sig') as f:
-        data = json.load(f)
-    return [Book.parse(r) for r in (data['books'] if isinstance(data, dict) else data)]
 
 
 def stamp(seconds, tz=DEFAULT_TZ):

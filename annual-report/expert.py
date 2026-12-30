@@ -1,0 +1,71 @@
+"""Private, stdin-only bridge for the packaged local expert. Never import a gateway."""
+import json
+import sys
+from pathlib import Path
+
+
+def deny_network(event, args):
+    if event.startswith('socket.'):
+        raise PermissionError('年鉴禁止网络访问')
+
+
+sys.addaudithook(deny_network)
+from generate_report import generate
+from src.sources import daily_summary, load, load_daily_reports, load_obsidian, snapshot_books
+
+
+def run(req):
+    year = req['year']
+    bookmarks = req.get('bookmarks', [])
+    synced = None
+    daily = None
+    if 'obsidian' in req:
+        books = load_obsidian(req['obsidian'], year, req.get('progressSnapshot'))
+        source = '指定的本地笔记'
+        if 'progressSnapshot' in req:
+            source += ' · 指定进度快照（按书名匹配）'
+    elif 'input' in req:
+        books = load(req['input'])
+        source = '指定的本地阅读 JSON'
+    else:
+        books = snapshot_books(req['profile'], year, bookmarks)
+        synced = req.get('syncedAt')
+        source = req['source'] + (f' · 快照 {synced[:10]}' if synced else '')
+        if bookmarks:
+            source += f' · 含 {len(bookmarks)} 条所选共读判断'
+        daily = daily_summary({
+            day: dict(date=day, mins=seconds / 60, goal=seconds >= 3600,
+                      cum_hours=0, cum_fin=0, cum_notes=0)
+            for day, seconds in req['days'].items() if 0 <= seconds <= 86400
+        })
+    if 'dailyDir' in req:
+        # A reader-supplied daily series takes precedence; never add overlapping hours.
+        imported = load_daily_reports(req['dailyDir'], year)
+        if not imported:
+            raise ValueError('日报目录没有当年的有效数据')
+        daily = imported
+        source += ' · 指定日报'
+    if daily:
+        source += f' · 日统计 {daily["days_tracked"]} 天'
+        source += '（部分覆盖）' if daily['partial_hours'] else '（全年覆盖）'
+    books = [b for b in books if b.active and year - 4 <= b.year <= year]
+    active = [b for b in books if b.year == year]
+    if not active and not daily:
+        return dict(state='empty', year=year, syncedAt=synced,
+                    hint='当前来源没有该年有效阅读记录。可指定本地备份、笔记或日报，或选择共读书签。')
+    if not active:
+        source += ' · 未提供同期书目'
+    if not daily:
+        measured = {d.date for b in active for d in b.days if d.minutes is not None}
+        source += f' · 分书时长覆盖 {len(measured)} 天' if measured else ' · 时长未记录'
+    source += ' · 仅统计本地可核实记录，不代表全年或读完数'
+    extra = json.loads(Path(req['insights']).read_text('utf-8-sig')) if 'insights' in req else None
+    result = generate(books, year, req['out'], source, insights=extra, daily=daily,
+                      template=req['template'], theme=req['theme'])
+    return dict(state='ready', year=year, syncedAt=synced, coverage=source,
+                books=result['stats']['total_books'], notes=result['stats']['total_notes'],
+                hours=result['rhythm']['total_hours'], template=result['template'])
+
+
+if __name__ == '__main__':
+    print(json.dumps(run(json.loads(sys.stdin.buffer.read())), allow_nan=False))

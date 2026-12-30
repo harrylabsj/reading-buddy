@@ -21,6 +21,7 @@
 | `cross --input <JSON 文件> [--output <路径.md>]` | 跨书对照与主题阅读路线导出 |
 | `action <list\|preview\|add\|show\|check\|finish\|pause\|resume\|remove> [--input <JSON 文件>]` | 把书中想法变成可跟踪的短期实践 |
 | `quotes <list\|show\|add\|remove> [--input <JSON 文件>]` | 管理个人收藏金句库 |
+| `annual yearbook --input <JSON 文件> [--output <新目录>]` | 默认年报：当前本机缓存，无需书签 |
 | `annual <catalog\|report> --input <JSON 文件> [--output <路径.html>]` | 生成选材目录、年度报告与私藏分享卡 |
 | `coach <today\|show\|preview\|create\|check\|reflect\|pause\|resume\|clear> [--input <JSON 文件>]` | 管理多周私人阅读教练计划 |
 | `history` / `restore-history <标识>` | 查看旧版空间；确认归属和目标后恢复 |
@@ -42,3 +43,9 @@
 2. 读者选定或明确限定范围后，保持周期不变，按需传 `--bookmark-ids <版本ID,版本ID>`、`--card-ids <卡片ID>` 或 `--note-ids <笔记ID>`，可组合。用书签版本 id，不能用整本书的 key。只有明确同意跨期比较，才传所选书签目录的 `--prior-ids <priorId>`，这条材料标为“此前”。每次共 20 条以内，正文共享 12000 字符预算，truncated 时说明节选，必要时分批。
 3. 按书展示判断、原句、后来读到的证据和下一问。只有一条时保留这一条，没改变看法时不要假定有变化。卡片与书签表达相同的内容合并讲述，保留独有信息和出处。区分手工摘录、划线、个人想法和 AI 整理。没有统计时不写零时长，缺材料时请读者贴一句。
 4. 读者要本地复盘报告时，沿用相同周期和选项，追加 `--output <新的.html路径>`，需要打开时加 `--open`。交付路径。仅含选定材料的报告不包括完整工作台。若要保存读者确认的 AI 改写稿，另用 `save-card`，kind 与所选周期一致，origin 为 workbuddy。不把以前的复盘当作新卡片再次复盘。
+
+## 离线年鉴
+
+`{"year":2026}` 默认读取当前空间。只使用读者指定的本机路径：`backup`（个人读书搭子备份，只读）、`input`（本地阅读 JSON）、`obsidian`（微信读书 Markdown 目录）三选一，替代当前空间。仅配合 `obsidian` 可加 `progressSnapshot`（读者另选的本地进度快照，按书名匹配，同名版本需核对）。当前空间或备份可用 `bookmarkIds` 加入读者选定的同年判断。可另传 `dailyDir`（当年逐日日报目录，替代而非叠加时长）、`insights`（本地语义标注 JSON）。目录只读该层 .md。不要扫描整个笔记库。
+
+可选 `template` 为 auto、deep、steady、story、light，`theme` 为 watercolor、magazine、starry。默认写入本机独立私有目录，包含交互 HTML、Markdown 总报告、第二大脑、认知分身提示词及次年第一季度阅读计划。`annual report` 不传 ids 时也走年鉴；传 ids 时才是书签版，输出为单个新 HTML 文件。

@@ -6,8 +6,7 @@ import sys
 from tempfile import NamedTemporaryFile
 from pathlib import Path
 from src.insights import apply_insights, validate_extensions
-from src.weread_client import Gateway, load
-from src.sources import load_obsidian, load_daily_reports, load_snapshot
+from src.sources import load_obsidian, load_daily_reports, load_snapshot, load
 from src.demo_data import demo
 from src.analyzer import analyze
 from src.render_markdown import assets, markdown
@@ -81,12 +80,11 @@ def generate(books, year, out, source='本地记录 · 离线分析，书城未�
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
+    mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--demo', action='store_true', help='使用模拟记录')
     mode.add_argument('--input', type=Path, help='本地 JSON 文件')
     mode.add_argument('--obsidian', type=Path, help='Obsidian 微信读书笔记目录（如 Hbrain/raw/微信读书）')
     mode.add_argument('--snapshot', type=Path, help='ReadingBuddy 本地快照 JSON 文件')
-    mode.add_argument('--api-key', help='微信读书密钥，建议使用环境变量')
     parser.add_argument('--daily-dir', type=Path, help='可选：逐日微信读书日报目录（用于月度心律曲线与累计里程碑）')
     parser.add_argument('--progress-snapshot', type=Path, help='可选：配合 --obsidian 补全阅读进度的快照文件')
     parser.add_argument('--year', type=int, default=2026, help='年鉴年份')
@@ -114,18 +112,8 @@ def main():
                      insights=extra, daily=daily, template=args.template, theme=args.theme)
         elif args.input:
             generate(load(args.input), args.year, args.out, insights=extra, daily=daily, template=args.template, theme=args.theme)
-        else:
-            if args.api_key:
-                print('安全提示：请优先通过 WEREAD_API_KEY 环境变量传递密钥，避免命令历史或进程表暴露。', file=sys.stderr)
-            key = args.api_key or os.getenv('WEREAD_API_KEY')
-            if not key:
-                parser.error('请选择 --demo、--obsidian、--snapshot、--input 或设置 WEREAD_API_KEY')
-            api = Gateway(key)
-            generate(api.fetch(args.year), args.year, args.out,
-                     '微信读书 · 进度为最近快照，专辑仅计最后收听日，阅读入口不保证全文权限',
-                     api.lookup, extra, daily=daily, template=args.template, theme=args.theme)
     except (ValueError, KeyError, TypeError, AttributeError, OSError) as e:
-        parser.error(f'请检查数据格式、目录或微信读书连接。{e}')
+        parser.error(f'请检查本地数据格式和目录。{e}')
     print('已生成年度网页、Markdown 和三份资产：', args.out.resolve())
 
 

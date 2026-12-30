@@ -55,7 +55,7 @@ export function periodRange(today, period = 'weekly', { start, end } = {}) {
 export const inRange = (day, range) => validDate(day) && day >= range.start && day <= range.end;
 
 // Only persist measured days, never prorate period totals. A later correction may be zero.
-function collectDays(...snapshots) {
+export function collectDays(...snapshots) {
   const rows = {};
   function add(date, seconds, fetchedAt) {
     if (!validDate(date) || !Number.isFinite(seconds) || seconds < 0) return;

@@ -32,6 +32,12 @@ def markdown(r,a):
         out.extend([f'## {i:02} {r["titles"][i-1]}',*texts])
     section(1,r['lead'],*r['close'],'深读浓度（深读书目占比） '+r['rate'],
             *[f'**{name} · {len(group)} 本** '+ '、'.join(group) for name,group in zip(LAYERS,r['layers'])])
+    rhythm = r['rhythm']
+    hours = rhythm['total_hours']
+    out.extend(['### 月度阅读心律', '时长未记录' if hours is None else
+                f'实测小计 {hours} 小时。' + ' / '.join(
+                    f'{m} 月：{h}h' if h is not None else f'{m} 月：未记录'
+                    for m, h in enumerate(rhythm['monthly_hours'], 1))])
     section(2,*[f'- 《{t}》 {p}% {c} · {tag} · {comment}' for t,p,c,tag,comment in r['exhibits']])
     out.extend(['### 3 分钟前情提要',*r['recap']] if r['recap'] else ['没有待续的书签。'])
     section(3,'### 兴趣潮汐河流图 · 1 至 12 月投入权重',*[s['name']+' · '+' / '.join(map(str,s['values'])) for s in r['rivers']],

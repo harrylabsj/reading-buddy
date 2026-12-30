@@ -21,8 +21,10 @@ const required=[
   '.codebuddy-plugin/plugin.json',
   'agents/reading-buddy-expert.md',
   'avatars/reading-buddy.png',
-  'skills/reading-buddy/SKILL.md',
-  'skills/reading-buddy/scripts/reading-buddy.mjs'
+  'skills/reading-buddy-local/SKILL.md',
+  'skills/reading-buddy-local/scripts/yearbook/expert.py',
+  'skills/reading-buddy-local/scripts/weread.mjs',
+  'skills/reading-buddy-local/scripts/reading-buddy.mjs'
 ];
 for(const file of required){
   const path=join(out,file);
@@ -38,11 +40,11 @@ const files=[];
 function walk(dir){for(const name of readdirSync(dir)){const path=join(dir,name);const stat=lstatSync(path);if(stat.isSymbolicLink())throw Error(`专家包不允许符号链接：${relative(out,path)}`);if(stat.isDirectory())walk(path);else files.push(path);}}
 walk(out);
 for(const file of files){
-  if(/\.(mjs|md|json)$/u.test(file)){
+  if(/\.(mjs|md|json|py|js|css)$/u.test(file)){
     const text=readFileSync(file,'utf8');
     if(/wrk-[A-Za-z0-9_-]{8,}/.test(text))throw Error(`专家包疑似包含凭证：${relative(out,file)}`);
     if(text.includes(root))throw Error(`专家包包含本机绝对路径：${relative(out,file)}`);
-    if(file.endsWith('.md')&&/auth\s+(import|revoke)|WEREAD_API_KEY|credentials\.json/u.test(text))
+    if(file.endsWith('.md')&&/auth\s+(import|revoke)|WEREAD_API_KEY\s*=|credentials\.json/u.test(text))
       throw Error(`专家文档使用了旧的凭证入口：${relative(out,file)}`);
   }
 }

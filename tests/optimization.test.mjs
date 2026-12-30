@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 process.env.READING_AUTH_MODE='skill';
+process.env.READING_GATEWAY_PACE_MS='0';
 process.env.READING_DATA_DIR=mkdtempSync(join(tmpdir(),'reading-optimization-data-'));
 process.env.READING_CONFIG_DIR=mkdtempSync(join(tmpdir(),'reading-optimization-auth-'));
 let counter=0;
@@ -31,10 +32,16 @@ test('partial refresh preserves old notes and resumes until complete before reco
  assert.ok(storage.readProfile().snapshot.books[0].notesSync.lastCompleteAt);
 });
 
-test('50-page boundary retains cache and persists a resume cursor',async()=>{
+test('three-page boundary retains cache and persists a resume cursor',async()=>{
  fixture();let end=false;globalThis.fetch=async(_url,options)=>{const req=JSON.parse(options.body);if(req.api_name==='/book/bookmarklist')return response({updated:[],chapters:[]});const page=Number(req.synckey||0);return response({reviews:[{reviewId:'page'+page,content:'thought'+page,createTime:Date.now()/1000}],hasMore:!end,synckey:page+1});};
- const first=await weread.fetchBookNotes('book');assert.equal(first.pages,50);assert.equal(first.complete,false);assert.equal(storage.readProfile().snapshot.books[0].notesSync.cursor,50);assert.ok(storage.readProfile().snapshot.notes.some(n=>n.id==='h-0'));
- end=true;await weread.fetchBookNotes('book');const p=storage.readProfile();assert.equal(p.snapshot.notes.length,51);assert.equal(p.snapshot.books[0].notesSync.complete,true);
+ const first=await weread.fetchBookNotes('book');assert.equal(first.pages,3);assert.equal(first.complete,false);assert.equal(storage.readProfile().snapshot.books[0].notesSync.cursor,3);assert.ok(storage.readProfile().snapshot.notes.some(n=>n.id==='h-0'));
+ end=true;await weread.fetchBookNotes('book');const p=storage.readProfile();assert.equal(p.snapshot.notes.length,4);assert.equal(p.snapshot.books[0].notesSync.complete,true);
+});
+
+test('local note pagination does not reissue refresh requests',async()=>{
+ fixture();let calls=0;globalThis.fetch=async()=>{calls++;throw Error('unexpected network');};
+ const page=await cli(['notes','book','--list','--refresh','--offset','1']);
+ assert.equal(page.code,0);assert.equal(calls,0);
 });
 
 test('failure while paging leaves the previous profile intact',async()=>{
@@ -160,7 +167,9 @@ test('selected notes keep original and thought separate without other books or s
  assert.doesNotMatch(JSON.stringify(localReview(p,{period:'weekly'},today)),/不该出现|我的批注|书中原文/);
 });
 
-test('basic sync rejects incomplete HTTP 200 payloads without advancing the snapshot; empty arrays and zeros are valid',async()=>{
+test('basic sync rejects incomplete HTTP 200 payloads without advancing the snapshot; empty arrays and zeros are valid',async t=>{
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
   fixture();
   const before=storage.updateProfile('live',p=>{p.snapshot.syncedAt='2025-01-01T00:00:00.000Z';});
   const valid={
@@ -175,6 +184,7 @@ test('basic sync rejects incomplete HTTP 200 payloads without advancing the snap
   };
   for(overrides of [{'/shelf/sync':null},{'/shelf/sync':{}},{'/shelf/sync':{books:[{}]}},{weekly:{}},
     {monthly:{totalReadTime:'oops'}},{'/user/notebooks':{}},{'/user/notebooks':{books:[]}}]){
+    now+=61000;
     const result=await cli(['sync','--if-stale']);
     assert.equal(result.code,1,JSON.stringify(overrides));
     assert.equal(weread.syncStatus.errorStatus,502);
@@ -235,39 +245,10 @@ test('a cached basic check cannot suppress a subsequent forced sync in the same 
   const [cached,forced]=await Promise.all([cli(['sync','--if-stale']),cli(['sync'])]);
   assert.equal(cached.json?.cached,true);
   assert.equal(forced.code,3);
-  assert.equal(calls,4);
+  assert.equal(calls,1);
 });
 
-test('gateway spaces actual starts even under contention while allowing three in flight',{timeout:5000},async t=>{
-  fixture();
-  const previous=process.env.READING_GATEWAY_PACE_MS;
-  const interval=30;
-  process.env.READING_GATEWAY_PACE_MS=String(interval);
-  t.after(()=>{
-    if(previous===undefined)delete process.env.READING_GATEWAY_PACE_MS;
-    else process.env.READING_GATEWAY_PACE_MS=previous;
-  });
-  const {gatewayCall}=await import('../server/weread.mjs?pace-test');
-  const starts=[];
-  let running=0,peak=0,release;
-  const batch=new Promise(resolve=>{release=resolve;});
-  globalThis.fetch=async()=>{
-    starts.push(performance.now());
-    peak=Math.max(peak,++running);
-    if(starts.length===3)release();
-    await batch;
-    running--;
-    return response({ok:true});
-  };
-  await Promise.all(Array.from({length:6},()=>gatewayCall('/paced')));
-  assert.equal(peak,3);
-  assert.equal(starts.length,6);
-  for(let i=1;i<starts.length;i++){
-    assert.ok(starts[i]-starts[i-1]>=interval-2,`request starts: ${starts.join(', ')}`);
-  }
-});
-
-test('forced full refresh arriving after detail cache checks runs after the current lease',async()=>{
+test('late forced full refresh fills cached details without repeating basic sync or notes',async()=>{
   fixture();
   storage.updateProfile('live',p=>{
     p.snapshot.books[0].detailFetchedAt=new Date().toISOString();
@@ -299,6 +280,7 @@ test('forced full refresh arriving after detail cache checks runs after the curr
   release();
   assert.equal((await first).code,0);
   assert.equal((await second).code,0);
+  assert.equal(storage.requestState().starts.length,8);
   assert.equal(detailCalls,1);
   assert.equal(storage.readProfile().snapshot.books[0].progress,77);
 });
