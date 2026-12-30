@@ -41,20 +41,21 @@ function activityText({entryCount,recordDays}) {
 
 function bookmarkPanel(profile,offlineExpert,activity) {
  const books = listBookmarks(profile.bookmarkEntries ?? []);
- if (!books.length) return offlineExpert ? '' : '<section class="panel"><h2>共读书签</h2><p class="muted">在对话里贴一段摘录，留下你想下次接着聊的问题。</p></section>';
+ if (!books.length) return offlineExpert ? '' : '<section class="panel"><h2>读书讨论</h2><p class="muted">在对话里贴一段摘录，留下你想下次接着聊的问题。</p></section>';
  const rows = books.map(entry => {
-   const evidence = entry.source.kind === 'manual'
+   const evidence = entry.discussion?.reasoning ? '当时的思路：'+entry.discussion.reasoning : entry.source.kind === 'manual'
      ? '手工摘录：' + entry.source.excerpt
      : [entry.source.chapter, entry.source.quote && '划线：' + entry.source.quote,
         entry.source.thought && '笔记想法：' + entry.source.thought,
         entry.source.truncated && '此处仅保留节选'].filter(Boolean).join(' · ');
    return `<details class="card-row"><summary>《${esc(entry.title)}》 · ${esc(entry.question)}</summary>
 <p class="reading-count">${activityText(activity.get(entry.key))}</p>
-<p class="note-quote">我的判断：${esc(entry.judgment)}</p><p class="muted">${esc(evidence)}</p>
+<p class="note-quote">我的判断：${esc(entry.judgment)}</p>${evidence?'<p class="muted">'+esc(evidence)+'</p>':''}
+${entry.discussion?.assistant?'<p class="muted">AI 提出的角度：'+esc(entry.discussion.assistant)+'</p>':''}
 ${comparisonPanel(entry,offlineExpert)}
 <p>下次接着想：${esc(entry.nextQuestion)}</p><p class="note-meta">在对话中说“接着聊《${esc(entry.title)}》”，可回看之前的判断。</p></details>`;
  });
- return `<section class="panel"><h2>共读书签</h2>${rows.join('')}</section>`;
+ return `<section class="panel"><h2>读书讨论</h2>${rows.join('')}</section>`;
 }
 
 // 下次见面的议程：把工作台从“一次性报告”变成“带着问题回来”。全部服务端渲染，快照只读。
@@ -75,10 +76,10 @@ function agendaPanel(profile,{goal,weekly,validWeekly,activity}){
 <p class="muted small">我的判断：${esc(latest.judgment.length>90?latest.judgment.slice(0,90)+'…':latest.judgment)}</p>
 <p style="margin-top:10px">下次接着想：<strong style="color:#965b29;font-weight:500">${esc(latest.nextQuestion)}</strong></p>
 <p class="reading-count">${activityText(progress)} · 回到对话说“接着聊《${esc(latest.title)}》”，带回你新读到的依据。</p>`
-   :`<p class="muted">还没有共读书签。回到对话，贴一段你刚划下的话，读书搭子会问你一个问题、记下你的判断，并留一个“下次接着想”。</p>
+   :`<p class="muted">从你最近读到的一个问题聊起。经你同意，我会记住你的想法，下次接着聊。</p>
 <p class="note-meta">这一步不需要连接微信读书，摘录就是全部材料。</p>`;
  const steps=[
-  {done:(profile.bookmarkEntries??[]).length>0,label:'贴一段摘录，建立第一个共读书签'},
+  {done:(profile.bookmarkEntries??[]).length>0,label:'聊聊最近读到的一个问题'},
   {done:progress?.recordDays>1,label:'另一天接着读这本书，再记一条想法'},
   {done:!!profile.snapshot,label:'连接微信读书，同步书架与阅读统计'},
   {done:(profile.cards??[]).some(c=>c.kind==='card'),label:'从笔记里选一条，生成第一张读书卡片'},
@@ -111,8 +112,8 @@ function readingActions(latest,hasNotes) {
  const prompts=latest?[
    ['复制续聊提问','接着聊'+title],
    ['复制观点变化提问','我对'+title+'的看法变了吗？先让我选两条共读记录。'],
-   ['复制每周一问','用'+title+'的共读书签给我出一道每周一问。'],
-   ['复制书评提问','帮我选一个书评论点。先让我选择'+title+'的共读书签或读书笔记，再核对出处。']
+   ['复制每周一问','用'+title+'的读书讨论给我出一道每周一问。'],
+   ['复制书评提问','帮我选一个书评论点。先让我选择'+title+'的读书讨论或读书笔记，再核对出处。']
  ]:[
    ['复制共读提问','陪我读一句，留个下次接着聊的问题。'],
    hasNotes?['复制书评提问','帮我选一个书评论点。先让我选书和笔记，再核对出处。']:['复制示例提问','看虚构示例']
@@ -156,7 +157,7 @@ function actionPanel(profile,today){
 
 function practicePanel(profile,today){
  const p=practiceSummary(profile,today);
- const status=!p.total?'还没有复习计划。选一条共读书签，说“加入智能复习”。':
+ const status=!p.total?'还没有复习计划。选一条讨论记录，说“加入智能复习”。':
    p.due?'今天有 '+p.due+' 条待复习。先回忆，再看上次的想法。':
    p.next?'下一次复习 · '+p.next:p.paused?'暂时没有待复习的内容。':'这组复习已完成。';
  return `<section class="panel"><h2>智能复习</h2><p class="note-quote">${esc(status)}</p>
@@ -166,7 +167,7 @@ function practicePanel(profile,today){
 
 function portraitPanel(profile) {
  const p=portrait(profile);
- if(p.state==='empty')return '<section class="panel"><h2>阅读画像</h2><p>说“建立我的阅读画像”，自己选书签和讨论方式。预览后再决定是否保存。</p></section>';
+ if(p.state==='empty')return '<section class="panel"><h2>阅读画像</h2><p>说“建立我的阅读画像”，自己选讨论记录和讨论方式。预览后再决定是否保存。</p></section>';
  const {genres,topics,ids}=p.selection;
  const books=p.books.slice(0,5).map(b=>'<li>《'+esc(b.title)+'》 · '+b.ids.length+' 条</li>').join('');
  return `<section class="panel"><h2>我的阅读画像</h2>
@@ -175,7 +176,7 @@ ${genres.length?'<p>偏爱类型　'+esc(genres.join('、'))+'</p>':''}
 ${topics.length?'<p>关注话题　'+esc(topics.join('、'))+'</p>':''}
 <p>已选 ${ids.length} 条记录，涉及 ${p.books.length} 本书，有 ${p.recurring.length} 个重复问题。</p>
 ${books?'<ul>'+books+'</ul>':''}<p class="note-quote">${esc(p.suggestion)}</p>
-<p class="muted">只统计选中的书签。回到对话可修改或删除画像，旧报告不会同步改变。</p></section>`;
+<p class="muted">只统计选中的讨论记录。回到对话可修改或删除画像，旧报告不会同步改变。</p></section>`;
 }
 
 function localAgenda(profile,week,activity) {
@@ -185,8 +186,10 @@ function localAgenda(profile,week,activity) {
 <p class="reading-count">${activityText(activity.get(latest.key))}</p>
 <p class="muted">上次的判断　${esc(latest.judgment)}</p>
 <p class="note-quote">下次接着想　${esc(latest.nextQuestion)}</p>
-<p>带一句新摘录来续聊，或选两次记录，看看自己的想法有没有变。</p>`
-   : `<h2>贴一句开始</h2><p>把刚划下的一句话发给读书搭子，聊聊为什么选它。愿意时，再把想法存成第一条书签。</p>
+
+${latest.discussion?.reasoning?'<p>当时的思路　'+esc(latest.discussion.reasoning)+'</p>':''}
+<p>回到对话说“接着聊”，也可以问“我的想法后来有什么变化？”</p>`
+   : `<h2>贴一句开始</h2><p>把刚划下的一句话发给读书搭子，聊聊为什么选它。如果你希望下次接着聊，可以说“以后记住我们聊过的书”。</p>
 <p class="muted">还没有摘录？在对话里说“看虚构示例”。有旧版资料时，可以选择自己的读书搭子备份或历史空间。</p>`;
  return `<section class="panel agenda local-reading">${question}
 ${readingActions(latest,!!profile.snapshot?.notes.length)}
@@ -198,7 +201,7 @@ function localReviewPanel(review) {
  const {kind,range,bookmarkCatalog,cardCatalog,noteCatalog,summary}=review;
  const counts=new Map();
  for(const b of bookmarkCatalog)counts.set(b.title,(counts.get(b.title)||0)+1);
- const titles=[...counts].map(([title,n])=>'《'+title+'》 '+n+' 条书签');
+ const titles=[...counts].map(([title,n])=>'《'+title+'》 '+n+' 条讨论记录');
  const names=[...new Set(noteCatalog.map(n=>n.title))].map(t=>'《'+t+'》');
  const catalog=[titles.join('、'),cardCatalog.length?'卡片　'+cardCatalog.map(c=>c.title).join('、'):'',
    names.length?'笔记　'+names.join('、'):''].filter(Boolean);
@@ -232,7 +235,7 @@ footer{margin-top:30px;border-top:1px solid #ded6c9;padding-top:16px}
 </style></head><body><main><small>读书搭子　/　${mode==='demo'?'虚构示例':'选定材料'}</small>
 <h1>${esc(review.title)}</h1><small>${esc(dates)}</small>
 ${rows.join('\n')}
-<footer>本次选材　${review.bookmarkIds.length} 条本期书签 · ${review.priorIds.length} 条此前书签 · ${review.cardIds.length} 张卡片 · ${review.noteIds.length} 条笔记<br>本机只读报告 · 相同内容合并展示</footer>
+<footer>本次选材　${review.bookmarkIds.length} 条本期讨论记录 · ${review.priorIds.length} 条此前讨论记录 · ${review.cardIds.length} 张卡片 · ${review.noteIds.length} 条笔记<br>本机只读报告 · 相同内容合并展示</footer>
 </main></body></html>`;
 }
 
@@ -401,7 +404,7 @@ ${primary?`<div class="hero">${heroImageUri?`<img class="hero-background" src="$
 <button class="load-more" id="shelf-more" hidden>再看 60 本</button>
 </section>
 <section class="page" id="page-notes">
-<div class="intro"><h1>读过的，慢慢变成自己的</h1><p>已载入 ${(snapshot?.notes||[]).length} 条划线与想法${snapshot?.totals?.notes!=null?` · 笔记总数 ${esc(snapshot.totals.notes)}（含书签数量）`:''}</p></div>
+<div class="intro"><h1>读过的，慢慢变成自己的</h1><p>已载入 ${(snapshot?.notes||[]).length} 条划线与想法${snapshot?.totals?.notes!=null?` · 笔记总数 ${esc(snapshot.totals.notes)}（含微信读书书签数量）`:''}</p></div>
 <div class="toolbar"><label class="search">搜索 <input id="notes-search" placeholder="笔记内容" aria-label="搜索笔记"></label><select id="notes-book" aria-label="按书籍筛选"></select></div>
 <p class="count-caption" id="notes-count"></p>
 <div class="note-list" id="notes-list"></div>
@@ -419,7 +422,7 @@ ${primary?`<div class="hero">${heroImageUri?`<img class="hero-background" src="$
 <p class="muted small" style="margin-top:20px">高赞来自本次取得的公开内容。推荐理由关注具体观点，不代表对作者本人的评价。点击“查看原始想法”在微信读书中继续了解对方。</p>
 </section>
 <section class="page" id="page-review">
-<div class="intro"><h1>每一页，都算数</h1><p>${offlineExpert?'从本期的书签、卡片和笔记里，选出值得再想一次的内容。':'只呈现已核对的完成日期与已载入笔记，缺口保持空白。'}</p></div>
+<div class="intro"><h1>每一页，都算数</h1><p>${offlineExpert?'从本期的讨论记录、卡片和笔记里，选出值得再想一次的内容。':'只呈现已核对的完成日期与已载入笔记，缺口保持空白。'}</p></div>
 <div class="toolbar"><div class="tabs" id="review-tabs">${periods.map(period=>`<button data-period="${period}"${period==='weekly'?' class="active"':''}>${reviewLabels[period]}回顾</button>`).join('')}</div></div>
 ${reviews.map(localReviewPanel).join('')}
 <div class="panel" id="rv-stats"><div class="review-stats">

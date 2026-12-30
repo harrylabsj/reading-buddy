@@ -52,8 +52,8 @@ function gather(profile, selection) {
     const latestBookmarks = new Map(dedupeBookmarkEntries(profile.bookmarkEntries).map(b => [b.id, b]));
     const bookmarks = bookmarkIds.map(id => {
       const b = latestBookmarks.get(id);
-      if (!b || b.key !== key) throw fail('所选共读书签不在当前账户的指定书籍中。');
-      return {id:b.id, title:b.title, origin:'共读书签', chapter:b.source.chapter ?? '',
+      if (!b || b.key !== key) throw fail('所选读书讨论不在当前账户的指定书籍中。');
+      return {id:b.id, title:b.title, origin:'读书讨论', chapter:b.source.chapter ?? '',
         quote:b.source.kind === 'manual' ? b.source.excerpt : b.source.quote,
         thought:b.judgment, date:dayKey(new Date(b.savedAt), profile.settings.timeZone), sourceTruncated:b.source.truncated};
     });

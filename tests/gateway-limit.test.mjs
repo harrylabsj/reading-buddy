@@ -82,7 +82,7 @@ test('both HTTP and business restrictions stop the batch, retain longer Retry-Af
     [new Response(null, { status: 503, headers: { 'Retry-After': '7200' } }), 2 * hour],
     [Response.json({ errcode: '429' }), hour],
     [Response.json({ errcode: -1, errmsg: '请求过于频繁，CANARY' }), hour],
-    [Response.json({ errcode: -2, message: '账号封禁 CANARY', upgrade_info: { latest_version: '1.0.8' } }), 24 * hour],
+    [Response.json({ errcode: -2, message: '操作太频繁 CANARY', upgrade_info: { latest_version: '1.0.8' } }), hour],
   ].entries()) {
     process.env.WEREAD_API_KEY = 'wrk-LimitSignal' + i;
     let calls = 0;

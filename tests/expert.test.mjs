@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {expertVersion,connectorVersion,coreVersion} from '../server/versions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,12 +46,12 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
     zh:'打开本地读书工作台',
     en:'Open my local reading workspace'
   });
-  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['微信读书','共读书签','书评写作']);
+  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['微信读书','接着聊','书评写作']);
   assert.deepEqual(manifest.quickPrompts[2],{
     zh:'我的2026年度报告',
     en:'My 2026 annual reading report'
   });
-  assert.match(manifest.displayDescription.zh,/^从一个问题开始，.*私人阅读教练.*跨书对照.*本机书签.*实践与成长/);
+  assert.match(manifest.displayDescription.zh,/^连接微信读书.*经你同意.*本机记住.*接着聊/);
   const chinese=(manifest.displayDescription.zh.match(/[\u3400-\u9fff]/gu)||[]).length;
   assert.ok(chinese>=40&&chinese<=50,'中文市场简介须为 40—50 字');
   assert.ok(statSync(join(out,'avatars','reading-buddy.png')).size<=500*1024);
@@ -59,6 +60,10 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   const skill=readFileSync(join(out,'skills/reading-buddy-local/SKILL.md'),'utf8');
   assert.ok(skill.includes('version: '+manifest.version));
   for(const text of [agent,skill])assert.match(text,/微信读书 API \*\*零请求\*\*/);
+  for(const guide of [agent,skill]){
+    for(const token of ['-2038','confirm-unblocked --confirmed','--task-id','weread.mjs doctor','cacheAvailable=true','--weread-cache','sync --confirm-online','notes <bookId> --confirm-online'])
+      assert.ok(guide.includes(token),'专家必须保留直连、缓存和单书增量入口 '+token);
+  }
   const bundle=readFileSync(join(out,'skills/reading-buddy-local/scripts/reading-buddy.mjs'),'utf8');
   for (const text of [agent,skill]) assert.match(text,/annual yearbook --input/);
   assert.match(agent,/我的2026年度报告.*annual yearbook/);
@@ -323,7 +328,7 @@ test('archive: independent workspace, scoped weekly report and demo separation w
   assert.doesNotMatch(JSON.stringify(index),/她回来|新房客|新证据|PRIVATE_|NO_RECURSIVE|动机/);
   const workspace=run(['workspace']);
   const visible=readFileSync(workspace.path,'utf8').split('<script>')[0];
-  assert.match(visible,/《门灯》 2 条书签/);
+  assert.match(visible,/《门灯》 2 条讨论记录/);
   assert.match(visible,/从门灯读到的善意/);
   assert.match(visible,/已记录 2 条想法/);
   assert.match(visible,/复制续聊提问/);
@@ -681,7 +686,7 @@ test('annual: private story follows linked revisions in local time; detachable c
   assert.match(single,new RegExp('长'.repeat(500)));
   const cross=report([b,a]);
   assert.match(cross,/带进了 2 本书/);
-  assert.doesNotMatch(cross,/两条相连的书签/);
+  assert.doesNotMatch(cross,/两条相连的讨论记录/);
 });
 
 test('packaged expert emits complete JSON for a large saved card',t=>{
@@ -751,14 +756,22 @@ test('bundled direct entry requires consent, caches basic data, resumes one page
     assert.ok(r.stdout||r.stderr,String(r.error));
     return JSON.parse(r.stdout||r.stderr);
   }
-  assert.equal(run('doctor').authorizationVerified,false);
+  const initial=run('doctor');
+  assert.equal(initial.authorizationVerified,false);
+  assert.equal(initial.onlineSupported,true);
+  assert.equal(initial.cacheAvailable,false);
   assert.equal(run('sync').ok,false);
   assert.equal(run('sync','--confirm-online','--force').ok,false);
   assert.equal(calls().length,0);
-  const sync=()=>run('sync','--confirm-online');
-  const notes=()=>run('notes','b1','--confirm-online');
+  const sync=()=>run('sync','--confirm-online','--task-id',initial.taskId);
+  const notes=()=>run('notes','b1','--confirm-online','--task-id',initial.taskId);
   const first=sync();
   assert.equal(first.cached,false,JSON.stringify(first));
+  const cachedAccount=run('doctor');
+  assert.equal(cachedAccount.cacheAvailable,true);
+  assert.equal(cachedAccount.syncedAt,first.syncedAt);
+  assert.equal(cachedAccount.authorizationVerified,false);
+  assert.equal(calls().length,4,'检查可用快照不得发起请求');
   assert.equal(sync().cached,true);
   assert.equal(run('books').total,0);
   assert.equal(run('--weread-cache','books').total,1);
@@ -792,13 +805,14 @@ test('bundled direct entry requires consent, caches basic data, resumes one page
     assert.equal(run('--weread-cache','books').total,0);
     const before=calls().length;
     const stopped=sync();
-    assert.ok(Date.parse(stopped.retryAt)-Date.now()>=(status===429?7200:86400)*1000-1000);
+    assert.ok(Date.parse(stopped.retryAt)-Date.now()>=7200*1000-1000);
     assert.equal(sync().ok,false);
     assert.equal(calls().length,before+1);
   }
   env.WEREAD_API_KEY='';
   assert.equal(sync().ok,false);
   assert.equal(run('doctor').configured,false);
+  assert.equal(run('doctor').cacheAvailable,false);
   assert.equal(calls().length,9);
 });
 
@@ -906,4 +920,266 @@ test('yearbook: explicit JSON, scoped Markdown and daily reports, no scanning or
   run(cmd,{year,input:'https://invalid.test/books.json'},2);
   run(cmd,{year,input:join(dir,'outside.md')},2);
   run(cmd,{year,online:true},2);
+});
+
+test('discussion consent, scoped recall, attribution, retries and revocation survive new expert processes',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reading-memory-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const bin=join(out,'skills/reading-buddy-local/scripts/reading-buddy.mjs');
+  const env={...process.env,READING_CONFIG_DIR:dir,READING_DATA_DIR:join(dir,'data'),
+    WEREAD_API_KEY:'wrk-MemoryFixtureA',READING_OFFLINE_GUARD:'1',
+    NODE_OPTIONS:'--import='+pathToFileURL(join(root,'tests/offline-guard.mjs')).href};
+  const run=(args,input,success=true)=>{
+    const r=spawnSync(process.execPath,[bin,...args],{env,encoding:'utf8',input:JSON.stringify(input)});
+    assert.equal(r.status===0,success,r.stderr||r.stdout);
+    return JSON.parse(r.stdout||r.stderr);
+  };
+  const mem=(...args)=>run(['memory',...args]);
+  const save=(revision,input,ok=true)=>run(['memory','remember','--revision',revision,'--input','-'],input,ok);
+  const turn={title:'道德经',question:'不争就是退让吗？',reader:'我还在想。',reasoning:'退让和放弃可能不同。',assistant:'可以从竞争的目标来区分。',parent:null};
+  assert.equal(mem('status').enabled,false);
+  run(['memory','enable'],undefined,false);
+  run(['memory','enable','--consent','--mode','demo'],undefined,false);
+  save('invalid',turn,false);
+  assert.equal(mem('continue').state,'empty');
+  const {revision}=mem('enable','--consent');
+  const first=save(revision,turn);
+  assert.equal(save(revision,turn).id,first.id);
+  const recalled=mem('continue');
+  assert.equal(recalled.reader,turn.reader);
+  assert.equal(recalled.assistant,turn.assistant);
+  assert.equal(recalled.reasoning,turn.reasoning);
+  assert.equal(recalled.nextQuestion,turn.question);
+  assert.equal(recalled.source,undefined);
+  save(revision,{...turn,reader:'过期写入'},false);
+  const next=save(revision,{...turn,parent:first.id,reader:'不争可以是选择目标。'});
+  assert.equal(run(['bookmark-resume',first.key]).total,2);
+  const history=run(['journey',first.key,'--bookmark-ids',[first.id,next.id].join(',')]);
+  assert.match(history.markdown,/我的思路/);
+  assert.match(history.markdown,/AI 提出的角度/);
+  assert.doesNotMatch(history.markdown,/手工摘录|划线/);
+  const quote=join(dir,'quote.json');
+  writeFileSync(quote,JSON.stringify({ids:[first.id]}));
+  run(['quotes','add','--input',quote],undefined,false);
+  const old=join(dir,'old.json');
+  writeFileSync(old,JSON.stringify({title:'论语',parent:null,excerpt:'学而时习之',question:'怎样学？',judgment:'要实践。',nextQuestion:'如何实践？'}));
+  run(['bookmark-save','--input',old]);
+  assert.equal(mem('continue').title,'论语');
+  assert.equal(mem('continue','--query','道德经').id,next.id);
+  assert.equal(mem('continue','--query','道德').state,'empty');
+  assert.equal(mem('pause').enabled,false);
+  save(revision,{...turn,parent:next.id},false);
+  const resumed=mem('enable','--consent');
+  assert.notEqual(resumed.revision,revision);
+  save(revision,{...turn,parent:next.id},false);
+  const backup=join(dir,'export.json');
+  run(['backup','export',backup]);
+  assert.ok(!readFileSync(backup,'utf8').includes(resumed.revision));
+  assert.equal(run(['--weread-cache','memory','status']).enabled,false);
+  assert.equal(run(['--weread-cache','memory','continue']).state,'empty');
+  run(['--weread-cache','backup','import',backup]);
+  assert.equal(run(['--weread-cache','memory','status']).enabled,false);
+  assert.equal(run(['--weread-cache','memory','continue','--key',first.key]).id,next.id);
+  env.WEREAD_API_KEY='wrk-MemoryFixtureB';
+  assert.equal(run(['--weread-cache','memory','continue']).state,'empty');
+});
+
+test('installed expert warns on -2038, stays locked across restarts, then applies recovery budgets without probing',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reading-safety-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const scripts=join(out,'skills/reading-buddy-local/scripts');
+  const mock=join(dir,'transport.mjs'),log=join(dir,'calls');
+  writeFileSync(log,'');
+  writeFileSync(mock,`
+    import {appendFileSync} from 'node:fs';
+    let now=Number(process.env.FAKE_NOW);
+    Date.now=()=>now;
+    globalThis.setTimeout=(fn,ms)=>{now+=ms;queueMicrotask(fn);};
+    globalThis.fetch=async()=>{
+      appendFileSync(process.env.CALLS,now+'\\n');
+      switch(process.env.REPLY){
+        case 'network': throw Error('private fixture');
+        case 'plain': return new Response('bad parameters',{status:499});
+        case 'nested': return Response.json({data:{errcode:'-2038',errmsg:'private fixture'}});
+        case 'text': return new Response('该账号已被限制使用微信读书 API',{status:499});
+        case 'denied': return Response.json({errcode:-2038},{status:403,headers:{'Retry-After':'9000'}});
+        case '403': return new Response(null,{status:403});
+        case '401': return new Response(null,{status:401});
+        case '429': return new Response(null,{status:429});
+        case 'block': return Response.json({errcode:-2038,errmsg:'private fixture'},{status:499});
+        default: return Response.json({errcode:0,totalReadTime:60,books:[],totalBookCount:0,totalNoteCount:0});
+      }
+    };`);
+  const env={...process.env,READING_CONFIG_DIR:dir,READING_DATA_DIR:dir,READING_GATEWAY_PACE_MS:'0',
+    CALLS:log,NODE_OPTIONS:'--import='+pathToFileURL(mock).href};
+  delete env.CODEBUDDY_TURN_ID;
+  let now=Date.now(),user=0;
+  const day=86400000,hour=3600000;
+  const fresh=()=>{env.WEREAD_API_KEY='wrk-SafetyFixture'+(++user);env.REPLY='success';};
+  const calls=()=>readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(Number);
+  function run(...args){
+    env.FAKE_NOW=String(now);
+    const r=spawnSync(process.execPath,[join(scripts,'weread.mjs'),...args],{env,encoding:'utf8',timeout:6000});
+    assert.doesNotMatch(r.stdout+r.stderr,/private fixture|wrk-/);
+    const result=JSON.parse(r.stdout||r.stderr);
+    assert.equal(result.ok,r.status===0);
+    return result;
+  }
+  const doctor=()=>run('doctor'), sync=()=>run('sync','--confirm-online','--task-id','same-task');
+  const confirm=()=>run('confirm-unblocked','--confirmed');
+  for(const reply of ['nested','text','denied','block']){
+    fresh();env.REPLY=reply;
+    const n=calls().length;
+    const first=sync();
+    assert.equal(first.restricted,true,JSON.stringify(first));
+    assert.match(first.message,/-2038.*停止联网.*确认解封/);
+    assert.equal(first.retryAt,null);
+    assert.equal(run('confirm-unblocked').ok,false);
+    assert.equal(doctor().requiresConfirmation,true);
+    if(reply==='denied'){
+      assert.equal(Date.parse(confirm().retryAt),now+9000000);
+      assert.equal(sync().ok,false);
+    }else{
+      now+=10*day;
+      assert.match(doctor().warning,/-2038/);
+      assert.equal(sync().restricted,true);
+    }
+    assert.equal(calls().length,n+1);
+  }
+  const n=calls().length;
+  const recovery=confirm();
+  assert.equal(Date.parse(recovery.recoveryUntil),now+3*day);
+  assert.equal(confirm().ok,false);
+  assert.equal(calls().length,n);
+  env.REPLY='success';
+  assert.equal(sync().ok,true);
+  assert.deepEqual(calls().slice(-4),[now,now+5000,now+10000,now+15000]);
+  now+=3*day;
+  assert.equal(doctor().recoveryUntil,null);
+  fresh();
+  assert.equal(sync().ok,true);
+  assert.deepEqual(calls().slice(-4),[now,now+2000,now+4000,now+6000]);
+  // Simulate the last slot in each independent rolling window. The next
+  // subrequest must be rejected before it reaches the transport.
+  const digest=(value,size)=>createHash('sha256').update(value).digest('hex').slice(0,size);
+  const stateFile=()=>join(dir,'request-state-'+digest(env.WEREAD_API_KEY,20)+'.json');
+  for(const recovering of [false,true]){
+    for(const [index,cap] of (recovering?[6,20,60]:[12,60,180]).entries()){
+      fresh();
+      const span=[60000,hour,day][index];
+      const starts=Array.from({length:cap-1},(_,i)=>now-span+1000+Math.floor(i*(span-1000)/(cap-1)));
+      writeFileSync(stateFile(),JSON.stringify({retryAfter:0,starts,recoveryUntil:recovering?now+day:0}));
+      const before=calls().length;
+      const stop=sync();
+      assert.equal(Date.parse(stop.retryAt),now+1000,JSON.stringify(stop));
+      assert.equal(calls().length,before+1);
+    }
+  }
+  fresh();
+  const almostDone=now+6000;
+  writeFileSync(stateFile(),JSON.stringify({retryAfter:0,starts:[50,40,30,20,10].map(seconds=>now-seconds*1000),recoveryUntil:almostDone}));
+  assert.equal(Date.parse(sync().retryAt),almostDone);
+  now=almostDone;
+  assert.equal(doctor().recoveryUntil,null);
+  assert.equal(sync().ok,true);
+  fresh();
+  const tasks=Array.from({length:11},(_,i)=>({id:digest('same-task',32),at:now-hour+i}));
+  writeFileSync(stateFile(),JSON.stringify({retryAfter:0,starts:[],tasks}));
+  const beforeTask=calls().length;
+  assert.match(sync().message,/12 次请求上限/);
+  now+=2*hour;
+  assert.match(sync().message,/12 次请求上限/);
+  assert.equal(calls().length,beforeTask+1);
+  assert.equal(run('sync','--confirm-online','--task-id','new-task').ok,true);
+  fresh();
+  writeFileSync(stateFile(),JSON.stringify({retryAfter:0,starts:Array.from({length:12},(_,i)=>now-140000+i*3000)}));
+  const beforeRotate=calls().length;
+  assert.equal(run('sync','--confirm-online','--task-id',doctor().taskId).ok,false);
+  assert.equal(calls().length,beforeRotate);
+  fresh();
+  env.CODEBUDDY_TURN_ID='host-turn';
+  writeFileSync(stateFile(),JSON.stringify({retryAfter:0,starts:[],tasks:Array.from({length:12},()=>({id:digest('host-turn',32),at:now-hour}))}));
+  assert.match(run('sync','--confirm-online','--task-id',doctor().taskId).message,/12 次请求上限/);
+  assert.equal(calls().length,beforeRotate);
+  delete env.CODEBUDDY_TURN_ID;
+  for(const reply of ['plain','network']){
+    fresh();env.REPLY=reply;
+    const before=calls().length;
+    for(let i=0;i<3;i++){
+      now+=10000;
+      const result=sync();
+      assert.equal(result.restricted,false);
+      if(i===2)assert.equal(Date.parse(result.retryAt),now+hour/2);
+      else assert.equal(result.retryAt,null);
+    }
+    assert.equal(sync().ok,false);
+    assert.equal(calls().length,before+3);
+  }
+  for(const reply of ['401','403','429']){
+    fresh();env.REPLY=reply;
+    const before=calls().length;
+    const result=sync();
+    if(reply==='401')assert.match(result.message,/授权失效/);
+    else assert.equal(Date.parse(result.retryAt),now+hour);
+    assert.equal(calls().length,before+1);
+  }
+});
+
+test('annual sync is one opt-in call and a cache-only report cannot backfill missing years',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reading-year-cache-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const scripts=join(out,'skills/reading-buddy-local/scripts'), mock=join(dir,'wire.mjs'),log=join(dir,'calls');
+  writeFileSync(log,'');
+  writeFileSync(mock,`
+    import {appendFileSync} from 'node:fs';
+    globalThis.fetch=async(url,init)=>{
+      const p=JSON.parse(init.body);
+      appendFileSync(process.env.CALLS,JSON.stringify(p)+'\\n');
+      if(process.env.DENY==='1')throw Error('unexpected network');
+      return Response.json({baseTime:p.baseTime,totalReadTime:7200,readDays:5,readTimes:{[p.baseTime]:1800},private:'never-cache'});
+    };`);
+  const env={...process.env,READING_CONFIG_DIR:dir,READING_DATA_DIR:dir,WEREAD_API_KEY:'wrk-AnnualFixtureA',
+    CALLS:log,NODE_OPTIONS:'--import='+pathToFileURL(mock).href};
+  delete env.CODEBUDDY_TURN_ID;
+  function run(...args){
+    const local=args[0]==='--weread-cache';
+    const r=spawnSync(process.execPath,[join(scripts,local?'reading-buddy.mjs':'weread.mjs'),...args],{env,encoding:'utf8',timeout:10000});
+    assert.doesNotMatch(r.stdout+r.stderr,/wrk-|never-cache/);
+    return JSON.parse(r.stdout||r.stderr);
+  }
+  const report=year=>{
+    writeFileSync(join(dir,'req.json'),JSON.stringify({year}));
+    return run('--weread-cache','annual','yearbook','--input',join(dir,'req.json'));
+  };
+  const task=run('doctor').taskId;
+  assert.equal(report(2024).state,'empty');
+  assert.equal(run('sync-year','2024','--confirm-online').ok,false);
+  assert.equal(run('sync-year','2024','--task-id',task).ok,false);
+  assert.equal(run('sync-year','9999','--confirm-online','--task-id',task).ok,false);
+  assert.equal(readFileSync(log,'utf8'),'');
+  const sync=()=>run('sync-year','2024','--confirm-online','--task-id',task);
+  const first=sync();
+  assert.equal(first.cached,false,JSON.stringify(first));
+  assert.equal(first.monthly[0],1800);
+  assert.equal(first.monthly[1],null);
+  env.DENY='1';
+  assert.equal(sync().cached,true);
+  assert.deepEqual(run('doctor').annualYears,[2024]);
+  const result=report(2024);
+  assert.equal(result.state,'ready',JSON.stringify(result));
+  const catalog=run('--weread-cache','annual','catalog','--input',join(dir,'req.json'));
+  assert.equal(catalog.cache.available,true);
+  assert.equal(catalog.cache.annualSyncedAt,first.syncedAt);
+  assert.equal(result.hours,2);
+  assert.match(result.coverage,/有效阅读 5 天/);
+  assert.match(readFileSync(result.files[1],'utf8'),/1 月：0.5h/);
+  assert.equal(report(2023).state,'empty');
+  const file=join(dir,readdirSync(dir).find(n=>/^profile-[a-f0-9]{20}\.json$/.test(n)));
+  assert.doesNotMatch(readFileSync(file,'utf8'),/never-cache/);
+  env.WEREAD_API_KEY='wrk-AnnualFixtureB';
+  assert.equal(report(2024).state,'empty');
+  const call=JSON.parse(readFileSync(log,'utf8'));
+  assert.equal(call.mode,'annually');
+  assert.equal(call.api_name,'/readdata/detail');
+  assert.equal(call.baseTime,Date.parse('2024-01-01T00:00:00+08:00')/1000);
 });

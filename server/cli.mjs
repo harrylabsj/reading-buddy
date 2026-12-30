@@ -87,9 +87,9 @@ const USAGE=`读书搭子 Skill 命令（stdout 始终输出 JSON；错误以 JS
                                         默认仅统计和目录；指定 ID 才读取所选正文
   save-card --title t --body b|--body-file <文件> [--kind ${cardKinds.join('|')}] [--note-ids id,id] [--id 既有卡片]
                                         保存已确认的卡片或复盘（仅本机）
-  bookmarks [--query 书名] [--offset n]   查看书签目录、记录条数和有记录的天数
+  bookmarks [--query 书名] [--offset n]   查看讨论记录目录、记录条数和有记录的天数
   book-review --input <JSON文件> [--output <书评.md>]  选材料、核对论点、预览或导出书评
-  bookmark-resume <key> [--offset n]     恢复指定书签，按新到旧取两次讨论
+  bookmark-resume <key> [--offset n]     恢复指定讨论记录，按新到旧取两次讨论
   bookmark-save --input <json文件>       保存一次已确认的判断和依据，支持无授权摘录
   backup export|import <路径>           导出/校验并合并导入备份（0600 私有权限）
   report <输出.html> [--open]           从本机快照生成并可打开只读 HTML 阅读报告
@@ -145,6 +145,7 @@ const SPECS={
   'bookmark-save':{flags:['mode','input'],pos:[0,0]},
   backup:{flags:['mode'],pos:[2,2]},
   ...(offlineExpert?{
+    memory:{flags:['input','revision','consent','query','key'],pos:[1,1]},
     cross:{flags:['mode','input','output'],pos:[0,0]},
     action:{flags:['mode','input'],pos:[1,1]},
     annual:{flags:['mode','input','output'],pos:[1,1]},
@@ -161,7 +162,7 @@ const SPECS={
   workspace:{flags:['mode','sync','force','open'],pos:[0,1]},
   auth:{flags:['mode'],pos:[1,3]},
 };
-const BOOLEAN_FLAGS=new Set(['confirm-online','help','refresh','restart','list','if-stale','open','sync','force']);
+const BOOLEAN_FLAGS=new Set(['consent','confirm-online','help','refresh','restart','list','if-stale','open','sync','force']);
 
 function parseArgs(argv){
   const args=Object.assign(Object.create(null),{_:[]});
@@ -205,7 +206,7 @@ function canonicalPath(p){const resolved=resolve(p);let probe=resolved;const tai
 // 报告/备份导出不得覆盖凭证文件或任一模式（live/demo）的受管数据文件。
 function ensureSafeOutput(target){
   const t=canonicalPath(target);
-  if(dirname(t)===canonicalPath(dataDir)&&/^(profile-|request-state-|skill-version-|gateway-log-|before-import-)/.test(basename(t)))throw badArgs('输出路径与受保护的凭证或数据文件冲突，请换一个路径。');
+  if(dirname(t)===canonicalPath(dataDir)&&/^(discussion-consent-|profile-|request-state-|skill-version-|gateway-log-|before-import-)/.test(basename(t)))throw badArgs('输出路径与受保护的凭证或数据文件冲突，请换一个路径。');
   for(const protectedPath of managedDataPaths())
     if(t===canonicalPath(protectedPath))throw badArgs('输出路径与受保护的凭证或数据文件冲突，请换一个路径。');
   return resolve(target);}
@@ -252,7 +253,7 @@ export async function runCli(argv,io={}){
     if(isTrue(args.force)&&!isTrue(args.sync))return failOut(2,'--force 需要同时指定 --sync。');
     const send=value=>{out(JSON.stringify(value,null,2));return 0;};
     // 缺少凭证时给出可操作提示；凭证文件损坏时明确说明（不回显内容）。
-    const connectionHint='在线读取请使用 WorkBuddy 的「读书搭子」连接器。也可继续使用本机摘录和书签。';
+    const connectionHint='在线读取请使用 WorkBuddy 的「读书搭子」连接器。也可继续使用本机摘录和讨论记录。';
     const localHint='贴一句摘录开始共读，或提供已有读书搭子备份。也可以说“看虚构示例”。';
     const setupHint=offlineExpert?localHint:connector?connectionHint:'先用 auth import <文件> 导入本机凭证，或设置 WEREAD_API_KEY 环境变量。';
     const authRequired=()=>failOut(3,offlineExpert?'离线入口使用已有阅读材料。明确要求联网时请用同包 weread.mjs。':connector?'尚未连接微信读书。':credentialProblem()||'尚未配置微信读书凭证。',{hint:setupHint});
@@ -487,8 +488,12 @@ export async function runCli(argv,io={}){
       }
       const profile=readProfile(mode);
       const data=annual(profile,rest[0],input);
-      if(rest[0]==='catalog')data.cache={available:!!profile.snapshot,syncedAt:profile.snapshot?.syncedAt??null,
-        hint:'这是书签目录，不代表阅读缓存。年度认知年鉴请用 annual yearbook，无需书签。'};
+      if(rest[0]==='catalog'){
+        const stats=profile.annualStats?.find(row=>row.year===input.year);
+        data.cache={available:!!profile.snapshot||!!stats,syncedAt:profile.snapshot?.syncedAt??null,
+          annualSyncedAt:stats?.syncedAt??null,
+          hint:'这是讨论记录目录，不代表阅读缓存。年度认知年鉴请用 annual yearbook，无需讨论记录。'};
+      }
       if(args.output===undefined){
         if(JSON.stringify(data).length>24000)throw badArgs('请缩小选材范围，或使用 --output 在本机导出。');
         return send({ok:true,...data});
@@ -555,6 +560,14 @@ export async function runCli(argv,io={}){
       exportPrivate(target,result.markdown,true);
       return send({ok:true,path:target});
     }
+    if(offlineExpert&&cmd==='memory'){
+      const {discussion}=await import('./discussion.mjs');
+      const input=()=>{
+        if(args.input!=='-')return inputJson();
+        try{return JSON.parse(readFileSync(0,'utf8'));}catch{throw badArgs('请提供有效的讨论 JSON。');}
+      };
+      return send({ok:true,...discussion(rest[0],args,input)});
+    }
     if(cmd==='bookmark-continue'){
       const {bookmarkEntries,settings,portrait:reader} = readProfile(mode);
       const books = listBookmarks(bookmarkEntries);
@@ -565,9 +578,9 @@ export async function runCli(argv,io={}){
           return send({ok:true,state:'choose',books:choices,nextOffset:books.length>20?20:null});
         }
       }
-      const {key,id,title,savedAt,judgment,nextQuestion} = rest.length
+      const {key,id,title,savedAt,judgment,nextQuestion,discussion} = rest.length
         ? bookmarkHistory(bookmarkEntries,rest[0])[0] : books[0];
-      const opening='上次读《'+title+'》时，你说：“'+judgment+'”\n\n'+nextQuestion;
+      const opening=discussion?'上次读《'+title+'》时，你在想：'+judgment+'\n\n'+nextQuestion:'上次读《'+title+'》时，你说：“'+judgment+'”\n\n'+nextQuestion;
       const preference=reader?.selection?.style;
       const coaching=preference && preference!=='neutral'?styles[preference]:undefined;
       return send({ok:true,state:'resume',key,id,title,savedAt,timeZone:settings.timeZone,judgment,nextQuestion,opening,coaching});
@@ -580,7 +593,7 @@ export async function runCli(argv,io={}){
       return send({ok:true,...activity,total:history.length,entries:history.slice(offset,offset+2),nextOffset:offset+2<history.length?offset+2:null});
     }
     if(cmd==='bookmark-save'){
-      if(!args.input&&!providedInput) return failOut(2,'请提供已确认的共读书签。');
+      if(!args.input&&!providedInput) return failOut(2,'请提供已确认的读书讨论。');
       const input = inputJson();
       let saved,activity;
       storage.updateProfile(mode, profile => {
@@ -613,7 +626,7 @@ export async function runCli(argv,io={}){
         if(syncStatus.error&&!readProfile(mode).snapshot)return failOut(exitFor({status:syncStatus.errorStatus}),syncStatus.error,{retryAt:syncStatus.retryAt});
       }
       const p=readProfile(mode);
-      if(!offlineExpert&&cmd==='workspace'&&mode==='live'&&!p.snapshot&&!p.cards.length&&!p.readerDiscoveries.length&&!p.bookmarkEntries.length)return failOut(getKey()?1:3,'本机尚无个人阅读数据。',{hint:'可先贴一段摘录建立共读书签，或用 --mode demo 体验。'});
+      if(!offlineExpert&&cmd==='workspace'&&mode==='live'&&!p.snapshot&&!p.cards.length&&!p.readerDiscoveries.length&&!p.bookmarkEntries.length)return failOut(getKey()?1:3,'本机尚无个人阅读数据。',{hint:'可先贴一段摘录建立读书讨论，或用 --mode demo 体验。'});
       const html=buildReport(p,{mode,offlineExpert,syncError});
       const target=writePrivate(prepareOutput(output),html);
       const opened=isTrue(args.open)?await (io.openFile||openLocalReport)(target):false;

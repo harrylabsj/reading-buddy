@@ -32,6 +32,8 @@ export function readingJourney(profile,key,ids=[],offset=0){
     const quote=s.kind==='manual'?s.excerpt:s.quote;
     lines.push('## '+date(row)+' · '+(selected.length===1?'当时':index===0?'起初':row===last?'最近一次选材':'后来'),
       '**共读问题**　'+literal(row.question),'**我的判断**　'+literal(row.judgment));
+    if(row.discussion?.reasoning) lines.push('**我的思路**　'+literal(row.discussion.reasoning));
+    if(row.discussion?.assistant) lines.push('**AI 提出的角度**　'+literal(row.discussion.assistant));
     if(quote) lines.push('**'+label+'**　'+literal(quote));
     if(s.thought) lines.push('**我的批注**　'+literal(s.thought));
     if(s.truncated) lines.push('此处仅为节选。');

@@ -96,13 +96,17 @@ const requestStatePath=identity=>join(dataDir,`request-state-${identity}.json`);
 export function acquireGatewayLease(identity){
  return acquireLease(requestStatePath(identity)+'.lock','本账户已有微信读书请求，已停止重复操作，请使用本机记录。');
 }
+// Optional fields preserve pre-2.4 cooldown files. Never drop an unreadable lock.
+const validStamp=t=>Number.isSafeInteger(t)&&t>=0&&t<=8.64e15;
 export function requestState(identity=accountId()){
  try{
-  const {retryAfter,starts=[]}=JSON.parse(readFileSync(requestStatePath(identity),'utf8'));
-  // Earlier versions saved just retryAfter. Never silently reset unreadable limits.
-  if(Number.isFinite(new Date(retryAfter).getTime())&&Number.isFinite(retryAfter)&&Array.isArray(starts)&&
-     starts.every((t,i)=>Number.isSafeInteger(t)&&t>=0&&(!i||t>=starts[i-1])))return {retryAfter,starts};
- }catch(e){if(e.code==='ENOENT')return {retryAfter:0,starts:[]};}
+  const raw=JSON.parse(readFileSync(requestStatePath(identity),'utf8'));
+  const {retryAfter,starts=[],restricted=false,recoveryUntil=0,failures=0,tasks=[]}=raw;
+  if(validStamp(retryAfter)&&Array.isArray(starts)&&starts.every((t,i)=>validStamp(t)&&(!i||t>=starts[i-1]))&&
+     typeof restricted==='boolean'&&validStamp(recoveryUntil)&&Number.isInteger(failures)&&failures>=0&&failures<=2&&
+     Array.isArray(tasks)&&tasks.every(t=>typeof t.id==='string'&&/^[a-f0-9]{32}$/.test(t.id)&&validStamp(t.at)))
+    return {retryAfter,starts,restricted,recoveryUntil,failures,tasks};
+ }catch(e){if(e.code==='ENOENT')return {retryAfter:0,starts:[],restricted:false,recoveryUntil:0,failures:0,tasks:[]};}
  throw Object.assign(Error('本机请求保护记录不可用，已暂停联网，请使用已有快照。'),{status:503});
 }
 // Only the gateway lease holder writes this file. Readers see an atomic snapshot.
@@ -171,4 +175,26 @@ export function profileHistory(){return readdirSync(dataDir).filter(name=>/^prof
 }).filter(row=>!row.current);}
 export function historicalProfile(identity){if(!/^([a-f0-9]{20}|unconnected)$/.test(identity))throw Object.assign(Error('请选择 auth history 列出的历史账户标识。'),{status:400});const path=join(dataDir,`profile-${identity}.json`);if(!existsSync(path))throw Object.assign(Error('未找到指定历史数据。'),{status:404});try{return profileSchema.parse(JSON.parse(readFileSync(path,'utf8')));}catch{throw Object.assign(Error('历史数据文件无法读取或格式不完整，原文件未修改。'),{status:400});}}
 export function hasProfileHistory(){return readdirSync(dataDir).some(name=>/^profile-([a-f0-9]{20}|unconnected)\.json$/.test(name)&&name!==`profile-${accountId()}.json`);}
-export function managedDataPaths(){return [credentialPath(),profileFile('live'),profileFile('demo'),...readdirSync(dataDir).filter(name=>/^(profile-|request-state-|skill-version-|gateway-log-)/.test(name)).map(name=>join(dataDir,name))];}
+export function managedDataPaths(){return [credentialPath(),profileFile('live'),profileFile('demo'),...readdirSync(dataDir).filter(name=>/^(discussion-consent-|profile-|request-state-|skill-version-|gateway-log-)/.test(name)).map(name=>join(dataDir,name))];}
+
+// Consent is local to this installation and reading space, never part of a backup.
+// Serialize pause and capture so a queued save cannot outlive a revocation.
+export function withDiscussionConsent(fn){
+ const path=join(dataDir,`discussion-consent-${accountId()}.json`);
+ return locked(path,()=>{
+  let state={enabled:false,revision:null};
+  try{
+   const stored=JSON.parse(readFileSync(path,'utf8'));
+   if(typeof stored.enabled!=='boolean'||!(/^[a-f0-9]{32}$/).test(stored.revision))throw Error();
+   state={enabled:stored.enabled,revision:stored.revision};
+  }catch(e){
+   if(e.code!=='ENOENT')state={enabled:false,revision:null,unreadable:true};
+  }
+  return fn(state,enabled=>{
+   if(state.enabled===enabled&&!state.unreadable&&state.revision)return state;
+   const changed={enabled,revision:randomBytes(16).toString('hex')};
+   writeJson(path,changed);
+   return changed;
+  });
+ });
+}

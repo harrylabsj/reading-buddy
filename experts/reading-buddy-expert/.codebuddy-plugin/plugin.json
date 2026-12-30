@@ -1,6 +1,6 @@
 {
   "name": "reading-buddy-expert",
-  "version": "2.2.0",
+  "version": "2.5.0",
   "description": "Local reading coach for personalized plans, active recall, comparisons across books and reflection on real-world practice.",
   "author": {
     "name": "北京海纳福星文化传媒有限公司",
@@ -23,8 +23,8 @@
     "en": "Reading Buddy"
   },
   "displayDescription": {
-    "zh": "从一个问题开始，和私人阅读教练一起选书、制定计划、跨书对照。用本机书签续聊、复习，记录实践与成长。",
-    "en": "Plan your reading, compare books, revisit ideas and track small experiments with a personal reading coach and local bookmarks."
+    "zh": "连接微信读书，一起读书、复盘。经你同意，在本机记住你的思考和没聊完的问题，下次从这里接着聊。",
+    "en": "Connect WeRead and pick up where you left off. With your permission, remember ideas and open questions locally."
   },
   "avatar": "avatars/reading-buddy.png",
   "categoryId": "15-Education",
@@ -39,8 +39,8 @@
       "en": "WeRead"
     },
     {
-      "zh": "共读书签",
-      "en": "Co-reading Bookmarks"
+      "zh": "接着聊",
+      "en": "Reading Conversations"
     },
     {
       "zh": "书评写作",

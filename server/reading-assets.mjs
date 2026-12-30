@@ -55,7 +55,7 @@ export function annual(p,op,input){
   const rows=records.filter(r=>ids.has(r.id));
   const chosen=actions.filter(a=>req.actionIds.includes(a.id));
   if(rows.length!==ids.size||chosen.length!==req.actionIds.length)invalid('材料重复、缺失或不属于所选年份。');
-  if(req.quoteIds.some(id=>!ids.has(id)||!p.favorites?.includes(id)))invalid('请选择本年度已选书签中的收藏金句。');
+  if(req.quoteIds.some(id=>!ids.has(id)||!p.favorites?.includes(id)))invalid('请选择本年度已选讨论记录中的收藏金句。');
 
   const questions=new Map(),books=new Map(),bookCounts=new Map(),changes=[],byId=new Map(rows.map(r=>[r.id,r]));
   const monthly=Array.from({length:12},(_,i)=>({month:i+1,count:0,titles:new Set(),questions:new Set()}));

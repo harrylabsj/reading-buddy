@@ -44,7 +44,7 @@ function prepare(req, current) {
     if (req[key]) req[key] = checkedPath(req[key], key === 'dailyDir' || key === 'obsidian');
   }
   if (req.input || req.obsidian) {
-    if (req.bookmarkIds.length) invalid('不向外部书单自动合并当前空间书签。');
+    if (req.bookmarkIds.length) invalid('不向外部书单自动合并当前空间讨论记录。');
     return;
   }
   let p;
@@ -67,10 +67,12 @@ function prepare(req, current) {
       date: dayKey(new Date(savedAt), p.settings.timeZone),
     }),
   );
-  if (req.bookmarks.some((b) => !b.date.startsWith(year))) invalid('请仅选择当前来源及当年的共读书签。');
+  if (req.bookmarks.some((b) => !b.date.startsWith(year))) invalid('请仅选择当前来源及当年的读书讨论。');
   req.source = req.backup ? '本地备份' : '当前空间本地缓存';
   delete req.backup;
   req.syncedAt = snap?.syncedAt ?? null;
+  // Never read a network module or mix the current account into an explicit import.
+  if (!req.dailyDir) req.annualStat = p.annualStats?.find((row) => row.year === req.year);
   req.days = Object.fromEntries(
     Object.entries(collectDays(snap))
       .filter(([d]) => d.startsWith(year))

@@ -63,7 +63,10 @@ const bookSchema = z.object({ id: z.string().min(1).max(120), title: z.string().
 export const noteSchema = z.object({ id: z.string().min(1).max(200), bookId: z.string().max(120), title: z.string().max(1000), chapter: z.string().max(1000), quote: z.string().max(50000), thought: z.string().max(50000), date: z.string().max(40), chapterUid:z.number().int().nonnegative().optional(), range:z.string().max(80).optional(), type: z.enum(['highlight', 'thought']), deepLink: z.string().max(3000).nullable() });
 export const settingsSchema = z.object({ goal: z.number().int().min(5).max(600), timeZone: z.string().refine(v => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }), primaryBookId: z.string().max(120).nullable() });
 export const cardSchema = z.object({ id: z.string().min(1).max(100), title: z.string().min(1).max(200), body: z.string().min(1).max(100000), createdAt: iso, updatedAt: iso, kind: z.enum(['card','weekly','monthly']), reviewPeriod:z.enum(reviewPeriods).optional(), noteIds: z.array(z.string().max(200)).max(100), origin: z.enum(['local', 'workbuddy']) });
-export const profileSchema = z.object({ schema: z.literal(1), portrait:portraitSchema.optional(), practice:practiceSchema.optional(), actions:actionsSchema.optional(), coach:coachSchema.optional(), favorites:z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(), mode: z.enum(['live', 'demo']), settings: settingsSchema,
+const annualStat=z.object({year:z.number().int().min(2015).max(9998),syncedAt:iso,
+  totalSeconds:z.number().nonnegative(),readDays:z.number().int().min(0).max(366).nullable(),
+  monthly:z.array(z.number().nonnegative().nullable()).length(12)});
+export const profileSchema = z.object({ schema: z.literal(1), annualStats:z.array(annualStat).max(200).optional(), portrait:portraitSchema.optional(), practice:practiceSchema.optional(), actions:actionsSchema.optional(), coach:coachSchema.optional(), favorites:z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(), mode: z.enum(['live', 'demo']), settings: settingsSchema,
   snapshot: z.object({ syncedAt: iso, syncScope:z.enum(['basic','full']).optional(), books: z.array(bookSchema).max(20000), notes: z.array(noteSchema).max(100000), weekly: periodSchema, monthly: periodSchema, dailyHistory: historySchema.optional(), totals: z.object({ notebookBooks: nullableNumber, notes: nullableNumber, ebooks: nullableNumber, albums: nullableNumber, articles: nullableNumber }), warnings: z.array(z.string().max(500)).max(30) }).nullable(),
   bookmarkEntries:z.array(bookmarkEntrySchema).max(10000).default([]), readerDiscoveries:z.array(readerSessionSchema).max(10).default([]), cards: z.array(cardSchema).max(10000), reflections: z.array(z.object({ noteId: z.string().max(200), text: z.string().max(10000), updatedAt: iso })).max(50000) });
 export function newProfile(mode = 'live') { return { schema: 1, mode, settings: { goal: 30, timeZone: 'Asia/Shanghai', primaryBookId: null }, snapshot: null, bookmarkEntries:[], readerDiscoveries:[], cards: [], reflections: [] }; }
@@ -86,7 +89,7 @@ export function validateBackup(raw, expectedMode) {
   if(parsed.practice){
     const present=new Set(parsed.bookmarkEntries.map(b=>b.id));
     if(parsed.practice.items.some(x=>!present.has(x.id)))
-      throw Object.assign(new Error('复习计划引用的书签不在这份备份中。'),{status:400});
+      throw Object.assign(new Error('复习计划引用的讨论记录不在这份备份中。'),{status:400});
     // A restored file must never authorize reminders on the destination.
     parsed.practice.reminders=false;
     parsed.practice.lastNotice=null;
@@ -94,7 +97,7 @@ export function validateBackup(raw, expectedMode) {
   if(parsed.portrait?.selection){
     const present=new Set(parsed.bookmarkEntries.map(b=>b.id));
     if(parsed.portrait.selection.ids.some(id=>!present.has(id)))
-      throw Object.assign(new Error('画像引用的书签不在这份备份中。'),{status:400});
+      throw Object.assign(new Error('画像引用的讨论记录不在这份备份中。'),{status:400});
   }
   if (parsed.snapshot) {
     for (const b of parsed.snapshot.books) { b.deepLink = safeLink(b.deepLink); b.cover = parsed.mode === 'demo' && (b.cover === '/assets/demo-book.jpg' || b.cover === '/assets/demo-book.png') ? b.cover : safeCover(b.cover); }
@@ -166,6 +169,7 @@ export function mergeBackup(current, incoming) {
     ...(current.actions || !incoming.actions ? {} : {actions:incoming.actions}),
     ...(current.practice || !incoming.practice ? {} : {practice:incoming.practice}),
     ...(current.portrait || !incoming.portrait ? {} : {portrait:incoming.portrait}),
+    ...(incoming.annualStats?{annualStats:merge(current.annualStats??[],incoming.annualStats,'year','syncedAt')}:{}),
     snapshot: mergeSnapshots(current.snapshot, snapshot),
     bookmarkEntries:merge(current.bookmarkEntries||[],incoming.bookmarkEntries||[],'id','savedAt'),
     readerDiscoveries:merge(current.readerDiscoveries||[],incoming.readerDiscoveries||[],'id','fetchedAt').sort((a,b)=>b.fetchedAt.localeCompare(a.fetchedAt)).slice(0,10),

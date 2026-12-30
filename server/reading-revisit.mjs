@@ -5,7 +5,7 @@ import {bookmarkHistory,dedupeBookmarkEntries,listBookmarks} from './bookmarks.m
 function invalid(message){ throw Object.assign(new Error(message),{status:400}); }
 
 export function revisit(profile,key,ids=[],kind='question',now=new Date()){
-  if(!key && !ids.length) invalid('请先指定一本书或选定书签记录。');
+  if(!key && !ids.length) invalid('请先指定一本书或选定讨论记录。');
   if(!['question','random','latest'].includes(kind)) invalid('请选择 question、random 或 latest。');
   const zone=profile.settings.timeZone;
   let rows=key?bookmarkHistory(profile.bookmarkEntries,key):dedupeBookmarkEntries(profile.bookmarkEntries);
