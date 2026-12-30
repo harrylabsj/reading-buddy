@@ -1,0 +1,207 @@
+import { createHash } from 'node:crypto';
+import { dayKey, safeLink } from './domain.mjs';
+import { dedupeBookmarkEntries } from './bookmarks.mjs';
+import { collectDays, validDate } from './review-period.mjs';
+import { states } from './study-schema.mjs';
+export const digest = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
+
+// The connector owns snapshot. Imported material is additive and survives refreshes.
+export function studySources(p) {
+  const zone = p.settings.timeZone,
+    s = p.study;
+  function date(stamp) {
+    if (!stamp) return '';
+    if (validDate(stamp)) return stamp;
+    if (typeof stamp === 'string' && !/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(stamp)) return '';
+    const d = new Date(typeof stamp === 'number' && stamp < 1e12 ? stamp * 1000 : stamp);
+    return Number.isFinite(+d) ? dayKey(d, zone) : '';
+  }
+  const books = new Map(),
+    notes = [],
+    days = collectDays(p.snapshot);
+  function addBook(id, title, extra = {}) {
+    if (!books.has(id))
+      books.set(id, {
+        id,
+        ref: digest('book', id),
+        title,
+        author: '',
+        progress: null,
+        done: false,
+        lastDate: '',
+        ...extra,
+      });
+    return books.get(id);
+  }
+  for (const b of p.snapshot?.books ?? [])
+    addBook(b.id, b.title, {
+      author: b.author,
+      cover: b.cover,
+      progress: b.progress,
+      done: b.done,
+      highlightCount: b.highlightCount,
+      reviewCount: b.reviewCount,
+      weeklySeconds: b.weeklySeconds,
+      lastDate: date(b.lastRead),
+      lastRead: b.lastRead,
+      finishDate: date(b.finishDate),
+      deepLink: safeLink(b.deepLink),
+    });
+  for (const b of s?.books ?? []) {
+    const book = addBook(b.id, b.title, { ...b, lastDate: b.lastDate ?? '', done: !!b.finishDate });
+    for (const key of ['author', 'category', 'publisher', 'lastDate', 'finishDate', 'annual'])
+      if (!book[key] && b[key]) book[key] = b[key];
+    if (book.progress == null) book.progress = b.progress;
+    if (book.finishDate) book.done = true;
+  }
+  const seen = new Set();
+  function addNote(n, local) {
+    const b = books.get(n.bookId) ?? addBook(n.bookId, n.title ?? '未标注书名');
+    const d = date(n.date),
+      content = digest(n.bookId, d, n.chapter, n.quote, n.thought);
+    if (local && seen.has(content)) return;
+    seen.add(content);
+    notes.push({
+      id: n.id,
+      ref: digest(local ? 'md' : 'note', n.bookId, n.id, content),
+      bookId: n.bookId,
+      title: n.title ?? b.title,
+      chapter: n.chapter,
+      quote: n.quote,
+      thought: n.thought,
+      date: d,
+      chapterUid: n.chapterUid,
+      range: n.range,
+      type: n.type ?? (n.thought ? 'thought' : 'highlight'),
+      deepLink: safeLink(n.deepLink),
+      source: local ? n.source : '本地笔记',
+      kind: n.review ? '书评' : '笔记',
+    });
+  }
+  for (const n of p.snapshot?.notes ?? []) addNote(n, false);
+  for (const n of s?.notes ?? []) addNote(n, true);
+  for (const d of s?.days ?? []) days[d.date] ??= { seconds: d.seconds, source: 'Markdown' };
+  return { books, notes, days, addBook, date };
+}
+
+export function studyData(p, cover = () => null) {
+  const { books, notes, days, addBook, date } = studySources(p);
+  const records = [],
+    byNote = new Map(notes.map((n) => [n.id, n])),
+    byDiscussion = new Map();
+  const favorite = new Set(p.favorites),
+    star = new Set(p.study?.star);
+  for (const b of dedupeBookmarkEntries(p.bookmarkEntries)) {
+    const id = b.key.startsWith('weread-') ? b.key.slice(7) : 'discussion:' + b.key;
+    const book = addBook(id, b.title),
+      n = byNote.get(b.source.noteId);
+    const row = {
+      kind: '共读',
+      ref: b.id,
+      bookId: book.id,
+      title: b.title,
+      date: date(b.savedAt),
+      question: b.question,
+      thought: b.judgment,
+      next: b.nextQuestion,
+      reason: b.discussion?.reasoning,
+      ai: b.discussion?.assistant,
+      quote: b.source.excerpt || b.source.quote,
+      chapter: b.source.chapter,
+      source:
+        b.source.kind === 'discussion' ? '讨论摘要' : b.source.kind === 'manual' ? '手工摘录' : '选定笔记',
+      star: favorite.has(b.id),
+      compare: b.comparison?.difference,
+    };
+    if (n && n.bookId === id) {
+      row.linked = n.ref;
+      row.deepLink = n.deepLink;
+      n.discussed = true;
+    }
+    byDiscussion.set(row.ref, row);
+    records.push(row);
+  }
+  for (const a of p.actions ?? []) {
+    const b = byDiscussion.get(a.sourceId);
+    if (!b) continue;
+    const add = (d, body, tag) =>
+      records.push({
+        kind: '实践',
+        ref: digest(a.id, d, body, tag),
+        linked: b.ref,
+        bookId: b.bookId,
+        title: b.title,
+        date: d,
+        thought: body,
+        source: tag,
+      });
+    add(a.start, a.task + ' · ' + a.measure, '实践计划');
+    for (const l of a.logs) add(l.date, l.note, l.done ? '已实践' : '未实践');
+    if (a.outcome) add(a.outcome.date, a.outcome.reflection, '实践复盘');
+  }
+  for (const r of p.reflections ?? []) {
+    const n = byNote.get(r.noteId);
+    if (n)
+      records.push({
+        kind: '回顾',
+        ref: digest('reflection', r),
+        bookId: n.bookId,
+        title: n.title,
+        linked: n.ref,
+        date: date(r.updatedAt),
+        thought: r.text,
+        source: '个人回顾',
+      });
+  }
+  for (const c of p.cards ?? []) {
+    const ids = [...new Set((c.noteIds ?? []).map((id) => byNote.get(id)?.bookId).filter(Boolean))];
+    records.push({
+      kind: c.kind === 'card' ? '卡片' : '复盘',
+      ref: digest('card', c.id, c.updatedAt, c.body),
+      title: c.title,
+      bookId: ids.length === 1 ? ids[0] : undefined,
+      bookIds: ids,
+      date: date(c.updatedAt),
+      body: c.body,
+      source: c.origin === 'workbuddy' ? '已保存 · WorkBuddy 草稿' : '已保存 · 本机',
+    });
+  }
+  for (const n of notes.concat(records)) if (star.has(n.ref)) n.star = true;
+  return {
+    books: [...books.values()].map((b) => ({ ...b, cover: cover(b.cover) })),
+    notes,
+    days,
+    records,
+    states,
+    zone: p.settings.timeZone,
+    annual: p.annualStats ?? [],
+    topics: p.study?.topics ?? [],
+    excluded: p.study?.exclude ?? [],
+    ten: p.study?.ten ?? {},
+    portraitRefs: p.portrait?.selection?.ids ?? [],
+    due: (p.practice?.items ?? []).filter((i) => !i.paused && i.due).map(({ id, due }) => ({ id, due })),
+    plans: (p.actions ?? [])
+      .filter((a) => a.status === 'active')
+      .map(({ task, start, end, sourceId }) => ({ task, start, end, sourceId })),
+  };
+}
+
+// Ephemeral review projection, never written back to the connector snapshot.
+export function reviewProfile(profile, data) {
+  if (!profile.study?.books.length && !profile.study?.days.length && !profile.study?.notes.length)
+    return profile;
+  const sources = data ?? studySources(profile);
+  const originals = new Map((profile.snapshot?.books ?? []).map((book) => [book.id, book]));
+  return {
+    ...profile,
+    snapshot: {
+      ...profile.snapshot,
+      notes: sources.notes,
+      books: [...sources.books.values()].map((b) => {
+        const { cover, ref, ...book } = b;
+        return { ...originals.get(b.id), ...book };
+      }),
+      dailyHistory: sources.days,
+    },
+  };
+}

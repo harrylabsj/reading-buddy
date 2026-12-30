@@ -7,7 +7,7 @@ import {getKey,readProfile,updateProfile,accountId,acquireSyncLease,learnedSkill
 import {normalizePeriod,normalizeShelf,finite,safeLink,safeCover,dayKey,safeSlice} from './domain.mjs';
 const gateway='https://i.weread.qq.com/api/agent/gateway';
 // A protocol hint can change the wire version, not the request/response schema.
-const directExpert=typeof __READING_DIRECT_EXPERT__!=='undefined'&&__READING_DIRECT_EXPERT__;
+const directExpert=typeof __READING_DIRECT_EXPERT__!=='undefined'?__READING_DIRECT_EXPERT__:process.env.READING_AUTH_MODE==='expert-direct';
 export const WEREAD_SKILL_VERSION=directExpert?'1.0.7':'1.0.5';
 const officialSkillUrl='https://cdn.weread.qq.com/skills/weread-skills.zip';
 export const activeSkillVersion=(identity=accountId())=>newerProtocol(WEREAD_SKILL_VERSION,learnedSkillVersion(identity));
@@ -40,9 +40,14 @@ async function onlineGatewayCall(apiName,params={},credential=getKey(),{incremen
     recordGatewayFailure('network',identity);
     throw new ReaderError('暂时无法连接微信读书，已保留上次成功数据。',502);
    }
-   checkResponse(res);
-   try{d=await res.json();}catch{d=null;}
-   checkResponse(res,d);
+   // Inspect the business error before HTTP fallback, including 403/429 bodies.
+   let raw;
+   try{
+    if(typeof res.text==='function'){raw=await res.text();d=JSON.parse(raw);}
+    else d=await res.json();
+   }catch{d=null;}
+   // Only inspect plain error text, never scan user book content for error codes.
+   checkResponse(res,!res.ok&&typeof (d??raw)==='string'?{errmsg:d??raw}:d);
    if(res.status===401||Number(d?.errcode)===401){recordGatewayFailure('auth',identity);throw new ReaderError(process.env.READING_AUTH_MODE==='workbuddy'
     ?'微信读书授权失效，请在 WorkBuddy 连接器设置中重新连接。'
     :'微信读书授权失效，请重新配置授权。',401);}
@@ -62,6 +67,12 @@ async function onlineGatewayCall(apiName,params={},credential=getKey(),{incremen
     throw Object.assign(new ReaderError(`微信读书网关协议不兼容，已暂停操作（内置 ${WEREAD_SKILL_VERSION}，本次请求 ${sentVersion}，${reason}）。${retry}。${protocolHint(process.env.READING_AUTH_MODE)}`,409),{upgradeInfo});
    }
    if(d.errcode&&d.errcode!=='0'){recordGatewayFailure('api',identity);throw new ReaderError(`微信读书未能完成请求（错误码 ${Number(d.errcode)||'未知'}）。`,502);}
+   if(directExpert){
+    const schema=apiName==='/readdata/detail'?periodResponse:apiName==='/shelf/sync'?shelfResponse:apiName==='/user/notebooks'?notebookResponse:null;
+    if((schema&&!schema.safeParse(d).success)||(apiName==='/book/bookmarklist'&&!Array.isArray(d.updated))||
+       (apiName==='/review/list/mine'&&(!Array.isArray(d.reviews)||d.reviews.length>20)))
+      throw new ReaderError('微信读书响应格式异常，保留上次成功数据。',502);
+   }
    if(sentVersion!==WEREAD_SKILL_VERSION && learnedSkillVersion(identity)!==sentVersion)
      persistLearnedSkillVersion(sentVersion,identity);
    return d;
@@ -241,4 +252,35 @@ async function performSync(job){
  }catch(e){syncStatus.error=e.message;syncStatus.errorStatus=e?.status??null;syncStatus.upgradeInfo=e.upgradeInfo||null;syncStatus.retryAt=e.retryAt||null;syncStatus.stage='同步未完成';}
  finally{syncJob=null;syncStatus.running=false;unlock?.();}
  return {...syncStatus};
+}
+
+// Explicit standalone operation. The offline yearbook never calls this function.
+export async function syncYear(year) {
+ const identity=accountId(), key=getKey();
+ const today=dayKey(new Date(),'Asia/Shanghai');
+ if(!Number.isInteger(year)||year<2015||year>Number(today.slice(0,4)))
+   throw new ReaderError('请指定微信读书启用以来且不晚于今年的年份。');
+ return withLease(false,identity,async()=>{
+   const prior=readProfile().annualStats?.find(s=>s.year===year);
+   if(prior&&fresh(prior.syncedAt,86400000))return {cached:true,...prior};
+   const baseTime=Math.floor(Date.parse(year+'-01-01T00:00:00+08:00')/1000);
+   const raw=await gatewayCall('/readdata/detail',{mode:'annually',baseTime},key);
+   const bad=()=>{throw new ReaderError('年度统计年份或数据格式不符，保留原有缓存。',502);};
+   const date=stamp=>{
+     if(!Number.isSafeInteger(stamp)||stamp<baseTime||stamp>=Date.parse((year+1)+'-01-01T00:00:00+08:00')/1000)bad();
+     return dayKey(new Date(stamp*1000),'Asia/Shanghai');
+   };
+   if(raw.baseTime!==undefined&&date(raw.baseTime)!==year+'-01-01')bad();
+   const monthly=Array(12).fill(null);
+   for(const [stamp,seconds] of Object.entries(raw.readTimes??{})){
+     const day=date(Number(stamp)),index=Number(day.slice(5,7))-1;
+     if(!day.endsWith('-01')||monthly[index]!==null)bad();
+     monthly[index]=seconds;
+   }
+   const entry={year,syncedAt:new Date().toISOString(),totalSeconds:raw.totalReadTime,
+     readDays:raw.readDays??null,monthly};
+   if(accountId()!==identity)throw new ReaderError('账号已变化，未保存本次结果。',409);
+   updateProfile('live',p=>{p.annualStats=[...(p.annualStats??[]).filter(s=>s.year!==year),entry];});
+   return {cached:false,...entry};
+ });
 }

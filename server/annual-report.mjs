@@ -43,8 +43,8 @@ function memory({topic,heading,first,last,pair}){
     ${note(first,topic.count>1?'前一笔':'我的想法')}
     ${topic.count>1?`<details class="second"><summary><span>猜猜我后来写了什么？</span><span>收起后一笔</span></summary>${note(last,'后一笔')}</details>`:''}
     ${topic.titles.length>1?`<p class="source">这个问题出现过的书：${books(topic.titles)}</p>`:''}
-    ${pair?'<p class="source">两条相连的书签，保留了两次原话。再读一遍，你会改掉哪个词？</p>':''}
-    <a class="continue" href="#shelf">翻到这一年的书签 ↓</a>
+    ${pair?'<p class="source">两条相连的讨论记录，记录了你当时的想法。再读一遍，你会改掉哪个词？</p>':''}
+    <a class="continue" href="#shelf">翻到这一年的讨论记录 ↓</a>
   </section>`;
 }
 
@@ -57,9 +57,9 @@ function shelf({year,count,bookTitles,map,entries,highlights,trials,changes,insi
   const next=insights.openLoops[0];
   return `<section class="shelf" id="shelf">
     <div class="archive">
-      <small class="rubric">${year}　/　书签索引</small>
-      <h2>${count} 条书签里，<br>有 ${map.length} 个问题。</h2>
-      <p class="source">只收录这次选的 ${bookTitles.length} 本书，按书签日期排列。书目不代表读完的数量。</p>
+      <small class="rubric">${year}　/　讨论记录索引</small>
+      <h2>${count} 条讨论记录里，<br>有 ${map.length} 个问题。</h2>
+      <p class="source">只收录这次选的 ${bookTitles.length} 本书，按讨论记录日期排列。书目不代表读完的数量。</p>
       ${fold(`按月份翻阅　${active.length}`,months)}
       ${section('问题与书目',map,t=>aside(`${t.count} 条　/　${books(t.titles)}`,t.question))}
       ${section('其他前后对照',other,c=>`<article><small>${book(c.title)} · ${esc(c.question)}</small><p>${day(c.beforeDate)}　${esc(c.before)}</p><p>${day(c.date)}　${esc(c.after)}</p></article>`)}
@@ -69,7 +69,7 @@ function shelf({year,count,bookTitles,map,entries,highlights,trials,changes,insi
     <div class="next">
       <small class="rubric">写给 ${year+1}　/　留一页空白</small>
       <h2>${next?esc(next.question):'明年，换个角度再读一次？'}</h2>
-      ${next?`<p class="source">${day(next.date)}　${book(next.title)} · 书签里的下一问</p>`:''}
+      ${next?`<p class="source">${day(next.date)}　${book(next.title)} · 讨论记录里的下一问</p>`:''}
       ${insights.openLoops.length>1?section('其他待续问题',insights.openLoops.slice(1),x=>aside(`${day(x.date)}　${book(x.title)}`,x.question)):''}
       ${fold('读书搭子建议',`<p>${esc(suggestion)}</p>`)}
     </div>

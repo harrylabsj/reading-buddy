@@ -1,0 +1,44 @@
+{
+  "mcpServers": {
+    "reading-buddy-weread": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "./reading-weread.mjs"
+      ],
+      "env": {
+        "READING_BUDDY_WR_TOKEN": "${READING_BUDDY_WR_TOKEN}"
+      },
+      "x-workbuddy": {
+        "displayName": {
+          "zh": "读书搭子 · 微信读书",
+          "en": "Reading Buddy · WeRead"
+        },
+        "description": {
+          "zh": "整理书架、划线和笔记。只有你要求同步时才访问微信读书。",
+          "en": "On-demand WeRead sync. Reports use local data only."
+        },
+        "icon": "./avatars/reading-buddy.png",
+        "auth": {
+          "type": "token",
+          "tokenSchema": {
+            "title": "连接微信读书",
+            "description": "① 打开下方微信读书官网　② 登录并复制 API Key　③ 回到这里粘贴，点「保存并连接」。",
+            "docUrl": "https://weread.qq.com/r/weread-skills",
+            "docLabel": "打开微信读书官网，获取 API Key",
+            "fields": [
+              {
+                "key": "READING_BUDDY_WR_TOKEN",
+                "type": "password",
+                "label": "微信读书 API Key",
+                "required": false,
+                "placeholder": "在这里粘贴 API Key",
+                "description": "请勿发到聊天里。仅离线使用可取消，再点「本轮不再提示」。"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

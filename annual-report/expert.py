@@ -48,17 +48,32 @@ def run(req):
     if daily:
         source += f' · 日统计 {daily["days_tracked"]} 天'
         source += '（部分覆盖）' if daily['partial_hours'] else '（全年覆盖）'
+    annual = req.get('annualStat')
+    if annual:
+        if annual['year'] != year:
+            raise ValueError('缓存年份不匹配')
+        months = annual['monthly']
+        peak = max(range(12), key=lambda i: months[i] or 0)
+        daily = dict(daily or {})
+        daily.update(source='annual_cache', total_hours=round(annual['totalSeconds']/3600, 1),
+                     monthly_hours=[None if sec is None else round(sec/3600, 1) for sec in months],
+                     peak_month=peak+1 if months[peak] else None,
+                     peak_hours=round((months[peak] or 0)/3600, 1),
+                     partial_hours=False, range=str(year), days_tracked=len(req['days']))
+        source += f" · 微信读书年度统计缓存 {annual['syncedAt'][:10]}（含听书）"
+        if annual['readDays'] is not None:
+            source += f" · 有效阅读 {annual['readDays']} 天"
     books = [b for b in books if b.active and year - 4 <= b.year <= year]
     active = [b for b in books if b.year == year]
     if not active and not daily:
         return dict(state='empty', year=year, syncedAt=synced,
-                    hint='当前来源没有该年有效阅读记录。可指定本地备份、笔记或日报，或选择共读书签。')
+                    hint='当前来源没有该年有效阅读记录。可指定本地备份、笔记或日报，或选择读书讨论。')
     if not active:
         source += ' · 未提供同期书目'
     if not daily:
         measured = {d.date for b in active for d in b.days if d.minutes is not None}
         source += f' · 分书时长覆盖 {len(measured)} 天' if measured else ' · 时长未记录'
-    source += ' · 仅统计本地可核实记录，不代表全年或读完数'
+    source += ' · 书目和笔记仅含本地记录，不代表读完数' if annual else ' · 仅统计本地可核实记录，不代表全年或读完数'
     extra = json.loads(Path(req['insights']).read_text('utf-8-sig')) if 'insights' in req else None
     result = generate(books, year, req['out'], source, insights=extra, daily=daily,
                       template=req['template'], theme=req['theme'])

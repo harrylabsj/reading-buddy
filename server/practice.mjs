@@ -34,7 +34,7 @@ export function practice(profile,op,args={},now=new Date()){
   if(op==='list')return {today,...summary(),items:items.map(x=>({...x,title:records.get(x.id)?.title}))};
   if(op==='add'){
     const {ids,days}=enrollment.parse(args.input);
-    if(ids.some(id=>!records.has(id)))fail('请只选择当前空间已有的书签。');
+    if(ids.some(id=>!records.has(id)))fail('请只选择当前空间已有的讨论记录。');
     const added=ids.filter(id=>!items.some(x=>x.id===id));
     if(items.length+added.length>500)fail('复习计划最多保留 500 条，请先移除已完成的条目。');
     for(const id of added)items.push({id,days:[...days],step:0,due:today,paused:false,revision:randomUUID(),retries:0});
@@ -62,7 +62,7 @@ export function practice(profile,op,args={},now=new Date()){
     if(!items.some(pending))state.reminders=false;
     return commit();
   }
-  if(!records.has(item.id))fail('找不到对应书签，请先移除这条复习条目。');
+  if(!records.has(item.id))fail('找不到对应讨论记录，请先移除这条复习条目。');
   const row=records.get(item.id);
   if(op==='next'){
     return {state:'prompt',id:item.id,revision:item.revision,title:row.title,

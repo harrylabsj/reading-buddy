@@ -21,7 +21,7 @@ function describe(profile,s){
   const wanted=new Set(s.ids);
   const rows=dedupeBookmarkEntries(profile.bookmarkEntries).filter(b=>wanted.has(b.id))
     .sort((a,b)=>(Date.parse(a.savedAt)-Date.parse(b.savedAt))||(a.id<b.id?-1:a.id>b.id?1:0));
-  if(rows.length!==wanted.size) invalid('部分书签不在当前空间，请重新选择。');
+  if(rows.length!==wanted.size) invalid('部分讨论记录不在当前空间，请重新选择。');
   const books=new Map(), questions=new Map();
   for(const row of rows){
     if(!books.has(row.key)) books.set(row.key,{key:row.key,title:row.title,ids:[],comparisons:[]});
@@ -58,7 +58,7 @@ export function portrait(profile,action='show',input,revision){
     return {state:'cleared',revision:profile.portrait.revision};
   }
   const s=selection.parse(input);
-  if(!s.ids.length&&!s.genres.length&&!s.topics.length&&s.style==='neutral')invalid('请选择书签或填写阅读偏好。');
+  if(!s.ids.length&&!s.genres.length&&!s.topics.length&&s.style==='neutral')invalid('请选择讨论记录或填写阅读偏好。');
   const result=describe(profile,s);
   if(action==='preview')return {state:'preview',revision:previous,...result};
   profile.portrait={revision:randomUUID(),selection:s};

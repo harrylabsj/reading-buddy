@@ -63,8 +63,8 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
     else if (stats.source==='daily') parts.push('已记录的有效阅读天数　'+stats.recordedReadDays+' 天');
   }
   if (!count && finished.length) parts.push('已核对的读完记录　'+finished.slice(0,30).map(b=>'《'+safeSlice(b.title,200)+'》').join('、'));
-  const summary = '共读书签 '+bookmarks.length+' 条 · 读书卡片 '+cards.length+' 张 · 笔记 '+notes.length+' 条';
-  const hint = total ? '请选出想回顾的书签、读书卡片或笔记。' : label+'还没有可选材料。贴一句你读过的话，就可以开始回顾。';
+  const summary = '读书讨论 '+bookmarks.length+' 条 · 读书卡片 '+cards.length+' 张 · 笔记 '+notes.length+' 条';
+  const hint = total ? '请选出想回顾的讨论记录、读书卡片或笔记。' : label+'还没有可选材料。贴一句你读过的话，就可以开始回顾。';
   let remaining = 12000, truncated = false;
   const take = (text, limit=800) => {
     if (!text) return '';
@@ -88,6 +88,8 @@ export function localReview(profile, input, today = dayKey(new Date(), profile.s
       const {source,judgment} = entry;
       const when = prior.includes(entry) ? '此前' : rows.length === 1 ? '我的判断' : i === 0 ? '起初' : '后来';
       lines.push(when+'（'+date(entry.savedAt)+'）　'+take(judgment,1500));
+      if(entry.discussion?.reasoning) lines.push('我的思路　'+take(entry.discussion.reasoning));
+      if(entry.discussion?.assistant) lines.push('AI 提出的角度　'+take(entry.discussion.assistant));
       seen.add(normalize(judgment));
       const quote = source.kind === 'manual' ? source.excerpt : source.quote;
       if (quote) {

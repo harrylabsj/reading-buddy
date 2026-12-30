@@ -19,7 +19,7 @@ const allowedOptions = new Set([
 export function registerReadingTask(server) {
   server.registerTool('reading_buddy_task', {
     title: '读书搭子任务',
-    description: '使用 WorkBuddy 已连接的微信读书账户，在本机同步并整理指定阅读材料。版本、授权或升级问题先用 doctor 离线自检（未连接也可查运行版本）；网关协议不是市场版本，更新后在原任务复查。按用户选择使用阅读命令；结构化内容传 input。notes 默认只返回目录，正文只读取明确选定的 note-ids。写入书签、卡片、回顾、推荐理由、导出书评或恢复历史须 confirmed=true。仅在用户要求联网时同步、刷新或获取公开想法。',
+    description: '使用 WorkBuddy 已连接的微信读书账户，在本机同步并整理指定阅读材料。版本、授权或升级问题先用 doctor 离线自检（未连接也可查运行版本）；网关协议不是市场版本，更新后在原任务复查。按用户选择使用阅读命令；结构化内容传 input。notes 默认只返回目录，正文只读取明确选定的 note-ids。写入讨论记录、卡片、回顾、推荐理由、导出书评或恢复历史须 confirmed=true。仅在用户要求联网时同步、刷新或获取公开想法。',
     inputSchema: {
       command: z.enum(commands),
       mode: z.enum(['live', 'demo']).default('live'),

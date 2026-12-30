@@ -293,7 +293,7 @@ def snapshot_books(profile, year, bookmarks=()):
         bid = row['key'].removeprefix('weread-')
         shelf.setdefault(bid, {'title': row['title']})
         notes_by_book[bid][year].append(Note(row['date'], thought=row['judgment'],
-                                             chapter='共读书签 · ' + row['question']))
+                                             chapter='读书讨论 · ' + row['question']))
     books = []
     for bid, b in shelf.items():
         groups = notes_by_book[bid]

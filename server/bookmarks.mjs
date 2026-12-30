@@ -20,7 +20,9 @@ export const bookmarkEntrySchema = z.object({
   savedAt: z.string().datetime(),
   ...fields,
   comparison: comparisonRecord.optional(),
+  discussion: z.object({reasoning:text(1500).optional(),assistant:text(800).optional()}).optional(),
   source: z.discriminatedUnion('kind', [
+    z.object({ kind:z.literal('discussion'), quote:z.literal('') }),
     z.object({ kind: z.literal('manual'), excerpt: text(2000) }),
     z.object({
       kind: z.literal('note'), noteId: text(200), chapter: z.string().max(1000),
@@ -80,22 +82,23 @@ export function bookmarkActivity(entries, timeZone = 'Asia/Shanghai') {
 
 export function bookmarkHistory(entries, key) {
   const history = dedupeBookmarkEntries(entries).filter(entry => entry.key === key).sort(newest);
-  if (!history.length) throw fail('当前空间没有这本书的共读书签。', 404);
+  if (!history.length) throw fail('当前空间没有这本书的读书讨论。', 404);
   return history;
 }
 
 // Called inside updateProfile so parent validation and appending share one file lock.
-export function appendBookmark(profile, raw) {
+export function appendBookmark(profile, raw, discussion) {
   const input = inputSchema.parse(raw);
   if (Boolean(input.title) === Boolean(input.bookId))
     throw fail('请提供书名或已选书架书籍的 ID，两者选一。');
-  if (Boolean(input.excerpt) === Boolean(input.noteId) || (input.noteId && !input.bookId))
+  if (!discussion && (Boolean(input.excerpt) === Boolean(input.noteId) || (input.noteId && !input.bookId)))
     throw fail('请提供手工摘录，或指定书架书籍及该书的一条笔记。');
 
   const key = input.bookId ? 'weread-' + input.bookId : 'manual-' + digest(input.title.normalize('NFC'));
   const { parent, question, judgment, nextQuestion } = input;
   const identity = [key, parent, question, judgment, nextQuestion, input.noteId ?? null, input.excerpt ?? null];
   if (input.comparison) identity.push(input.comparison);
+  if (discussion) identity.push(discussion);
   const id = digest(identity);
   const priorSave = profile.bookmarkEntries.find(entry => entry.id === id);
   if (priorSave) return priorSave;
@@ -106,7 +109,7 @@ export function appendBookmark(profile, raw) {
     if (entry.key === key && (!latest || newest(entry, latest) < 0)) latest = entry;
   }
   if ((latest?.id ?? null) !== parent)
-    throw fail('书签已有其他进展。请先恢复最新判断，再确认要追加的内容。', 409);
+    throw fail('讨论记录已有其他进展。请先恢复最新判断，再确认要追加的内容。', 409);
   const book = input.bookId && profile.snapshot?.books.find(b => b.id === input.bookId);
   const result = input.comparison && compareReading(profile, input.comparison);
   if (result && result.status !== 'compared') throw fail('请选择一条已经核对的不同读法。');
@@ -115,7 +118,7 @@ export function appendBookmark(profile, raw) {
     throw fail('对读来自另一本书，请核对书名或书籍 ID。');
   const title = input.title ?? book?.title ?? latest?.title ?? comparison?.title;
   if (!title) throw fail('当前书架中没有这本书。', 404);
-  let source = { kind: 'manual', excerpt: input.excerpt };
+  let source = discussion ? {kind:'discussion',quote:''} : { kind: 'manual', excerpt: input.excerpt };
   if (input.noteId) {
     const note = profile.snapshot?.notes.find(n => n.id === input.noteId && n.bookId === input.bookId);
     if (!note) throw fail('当前书籍中没有选定的笔记。', 404);
@@ -134,10 +137,10 @@ export function appendBookmark(profile, raw) {
     const passage = source.kind === 'note' ? source.quote : source.excerpt;
     if (!passage.includes(comparison.anchor) ||
         !(passage.includes(input.comparison.excerpt) || input.comparison.excerpt.includes(passage)))
-      throw fail('此书签的摘录与对读原文不一致。');
+      throw fail('此讨论记录的摘录与对读原文不一致。');
   }
   const savedAt = new Date(Math.max(Date.now(), latest ? Date.parse(latest.savedAt) + 1 : 0)).toISOString();
-  const entry = bookmarkEntrySchema.parse({ id, parent, key, title, question, judgment, nextQuestion, source, savedAt, comparison });
+  const entry = bookmarkEntrySchema.parse({ id, parent, key, title, question, judgment, nextQuestion, source, savedAt, comparison, discussion });
   profile.bookmarkEntries.push(entry);
   return entry;
 }

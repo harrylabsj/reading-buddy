@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { dayKey, validateBackup } from './domain.mjs';
-import { collectDays } from './review-period.mjs';
+import { studySources } from './study.mjs';
 import { uniqueIds, invalid, selectRows } from './cross-read.mjs';
 
 const localPath = z
@@ -44,7 +44,7 @@ function prepare(req, current) {
     if (req[key]) req[key] = checkedPath(req[key], key === 'dailyDir' || key === 'obsidian');
   }
   if (req.input || req.obsidian) {
-    if (req.bookmarkIds.length) invalid('不向外部书单自动合并当前空间书签。');
+    if (req.bookmarkIds.length) invalid('不向外部书单自动合并当前空间讨论记录。');
     return;
   }
   let p;
@@ -57,6 +57,7 @@ function prepare(req, current) {
   } else p = current();
   if (p.mode !== 'live') invalid('私人年鉴不混入示例。');
   const snap = p.snapshot;
+  const sources = studySources(p);
   const year = `${req.year}-`;
   req.bookmarks = (req.bookmarkIds.length ? selectRows(p, req.bookmarkIds) : []).map(
     ({ key, title, question, judgment, savedAt }) => ({
@@ -67,19 +68,21 @@ function prepare(req, current) {
       date: dayKey(new Date(savedAt), p.settings.timeZone),
     }),
   );
-  if (req.bookmarks.some((b) => !b.date.startsWith(year))) invalid('请仅选择当前来源及当年的共读书签。');
+  if (req.bookmarks.some((b) => !b.date.startsWith(year))) invalid('请仅选择当前来源及当年的读书讨论。');
   req.source = req.backup ? '本地备份' : '当前空间本地缓存';
   delete req.backup;
   req.syncedAt = snap?.syncedAt ?? null;
+  // Never read a network module or mix the current account into an explicit import.
+  if (!req.dailyDir) req.annualStat = p.annualStats?.find((row) => row.year === req.year);
   req.days = Object.fromEntries(
-    Object.entries(collectDays(snap))
+    Object.entries(sources.days)
       .filter(([d]) => d.startsWith(year))
       .map(([d, row]) => [d, row.seconds]),
   );
   req.profile = {
     settings: { timeZone: p.settings.timeZone },
     snapshot: {
-      books: (snap?.books ?? []).map(
+      books: [...sources.books.values()].map(
         ({ id, title, author, progress, lastRead, highlightCount, reviewCount, weeklySeconds }) => ({
           id,
           title,
@@ -92,7 +95,7 @@ function prepare(req, current) {
         }),
       ),
       // Older notes supply only dates for the cross-year trend, never their text.
-      notes: (snap?.notes ?? [])
+      notes: sources.notes
         .filter((n) => Number(n.date.slice(0, 4)) >= req.year - 4 && Number(n.date.slice(0, 4)) <= req.year)
         .map(({ bookId, title, date, chapter, quote, thought }) =>
           date.startsWith(year) ? { bookId, title, date, chapter, quote, thought } : { bookId, title, date },
