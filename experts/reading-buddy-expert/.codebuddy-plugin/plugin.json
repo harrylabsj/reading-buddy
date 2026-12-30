@@ -1,6 +1,6 @@
 {
   "name": "reading-buddy-expert",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "Local reading coach for personalized plans, active recall, comparisons across books and reflection on real-world practice.",
   "author": {
     "name": "北京海纳福星文化传媒有限公司",
@@ -60,5 +60,8 @@
       "zh": "我的2026年度报告",
       "en": "My 2026 annual reading report"
     }
-  ]
+  ],
+  "dependencies": {
+    "mcpServers": "./.mcp.json"
+  }
 }

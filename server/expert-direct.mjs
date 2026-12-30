@@ -4,7 +4,7 @@ process.env.READING_AUTH_MODE = 'expert-direct';
 import { randomUUID } from 'node:crypto';
 const { protectionStatus, confirmRecovery, setExpertTask } = await import('./gateway-limit.mjs');
 const { getKey, readProfile, accountId } = await import('./storage.mjs');
-const { syncAll, syncYear, fetchBookNotes, WEREAD_SKILL_VERSION } = await import('./weread.mjs');
+const { gatewayCall, syncAll, syncYear, fetchBookNotes, WEREAD_SKILL_VERSION } = await import('./weread.mjs');
 const { expertVersion } = await import('./versions.mjs');
 
 async function run(args) {
@@ -44,19 +44,26 @@ async function run(args) {
     args = args.slice(0, -2);
   }
   const annual = cmd === 'sync-year' && args.length === 3 && /^\d{4}$/.test(book);
+  const verify = cmd === 'verify' && args.length === 2;
   const basic = cmd === 'sync' && args.length === 2;
   const notes = cmd === 'notes' && args.length === 3 && /^[a-zA-Z0-9_-]{1,120}$/.test(book);
-  if ((!basic && !notes && !annual) || args.at(-1) !== '--confirm-online')
+  if ((!verify && !basic && !notes && !annual) || args.at(-1) !== '--confirm-online')
     throw new Error(
       '请使用 doctor 自检。联网操作 sync、notes <bookId> 或 sync-year <年份> 须明确授权，并附 --confirm-online --task-id <taskId>。',
     );
   if (!configured)
-    throw new Error('未配置有效的微信读书授权。请在本机运行环境私下配置，切勿发送密钥。可继续离线阅读。');
+    throw new Error('微信读书尚未连接。可继续离线阅读。');
   const status = protectionStatus(accountId());
   if (status.restricted) throw Object.assign(Error(status.warning), { status: 423 });
   const turn = process.env.CODEBUDDY_TURN_ID?.trim();
   if (!turn && !task) throw new Error('缺少任务编号，未联网。请使用本轮首次 doctor 返回的 taskId。');
   setExpertTask(turn || task);
+  if (verify) {
+    // One authenticated, schema-checked response. Never return the statistics
+    // to the model, refresh a profile or perform an automatic retry.
+    await gatewayCall('/readdata/detail', {mode:'weekly'});
+    return {authorizationVerified:true,version:expertVersion};
+  }
   if (annual) return syncYear(Number(book));
   if (basic) {
     const result = await syncAll({ scope: 'basic', force: false });

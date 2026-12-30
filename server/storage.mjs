@@ -22,9 +22,10 @@ export const credentialPath=()=>join(configDir,'credentials.json');
 function storedKey(){try{const raw=JSON.parse(readFileSync(credentialPath(),'utf8'));return typeof raw.key==='string'&&keyPattern.test(raw.key)?raw.key:'';}catch{return '';}}
 let saved=null;if(!managed&&!skillMode&&!offlineSkill&&!directExpert)try{saved=JSON.parse(readFileSync(join(dataDir,'connection.json'),'utf8'));}catch{}
 const fingerprint=key=>createHash('sha256').update(key).digest('hex').slice(0,20);
-const expertKey=()=>keyPattern.test(process.env.WEREAD_API_KEY||'')?process.env.WEREAD_API_KEY:'';
+const expertKey=()=>keyPattern.test(process.env.READING_BUDDY_WR_TOKEN||'')?process.env.READING_BUDDY_WR_TOKEN:'';
 const selectedCache=offlineSkill&&process.argv[2]==='--weread-cache';
-const cacheId=selectedCache&&expertKey()?fingerprint(expertKey()):null;
+const cacheId=!selectedCache?null:expertKey()?fingerprint(expertKey()):
+  /^[0-9a-f]{20}$/.test(process.env.READING_BUDDY_CACHE_ID||'')?process.env.READING_BUDDY_CACHE_ID:null;
 let key=directExpert?expertKey():managed?(process.env.WEREAD_API_KEY||''):(skillMode||offlineSkill?'':(saved?.disabled?'':saved?.key||process.env.WEREAD_API_KEY||''));
 // Skill 模式：优先环境变量，其次本机私有凭证文件（0600，绝不随备份/报告导出）。
 export const getKey=()=>skillMode?(process.env.WEREAD_API_KEY||storedKey()):key;

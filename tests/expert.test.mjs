@@ -61,7 +61,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   assert.ok(skill.includes('version: '+manifest.version));
   for(const text of [agent,skill])assert.match(text,/微信读书 API \*\*零请求\*\*/);
   for(const guide of [agent,skill]){
-    for(const token of ['-2038','confirm-unblocked --confirmed','--task-id','weread.mjs doctor','cacheAvailable=true','--weread-cache','sync --confirm-online','notes <bookId> --confirm-online'])
+    for(const token of ['-2038','reading_weread_confirm_recovery','taskId','reading_weread_status','cacheAvailable=true','reading_weread_cache','reading_weread_sync','reading_weread_notes','reading_weread_sync_year'])
       assert.ok(guide.includes(token),'专家必须保留直连、缓存和单书增量入口 '+token);
   }
   const bundle=readFileSync(join(out,'skills/reading-buddy-local/scripts/reading-buddy.mjs'),'utf8');
@@ -69,8 +69,8 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   assert.match(agent,/我的2026年度报告.*annual yearbook/);
   assert.equal(/sync-incremental|READING_ALLOW_INCREMENTAL|scripts\/weread\.mjs/.test(bundle),false);
   assert.equal(bundle.includes('/api/agent/gateway'),false,'离线专家不打包微信读书网关入口');
-  assert.equal(manifest.dependencies,undefined);
-  assert.equal(existsSync(join(out,'.mcp.json')),false);
+  assert.deepEqual(manifest.dependencies,{mcpServers:'./.mcp.json'});
+  assert.ok(existsSync(join(out,'.mcp.json')));
   assert.doesNotMatch(agent,/reading_buddy_task|连接器/);
   for(const file of ['agents/reading-buddy-expert.md','skills/reading-buddy-local/SKILL.md',
     'skills/reading-buddy-local/references/security.md','skills/reading-buddy-local/references/commands.md']){
@@ -734,7 +734,7 @@ test('bundled direct entry requires consent, caches basic data, resumes one page
       const p=JSON.parse(init.body);
       appendFileSync(process.env.CALLS,JSON.stringify(p)+'\\n');
       assert.equal(url,'https://i.weread.qq.com/api/agent/gateway');
-      assert.equal(init.headers.Authorization,'Bearer '+process.env.WEREAD_API_KEY);
+      assert.equal(init.headers.Authorization,'Bearer '+process.env.READING_BUDDY_WR_TOKEN);
       assert.equal(p.skill_version,'1.0.7');
       if(process.env.BLOCK)return new Response('{}',{status:Number(process.env.BLOCK),headers:{'Retry-After':'7200'}});
       const data={
@@ -747,7 +747,7 @@ test('bundled direct entry requires consent, caches basic data, resumes one page
       return Response.json(data[p.api_name]);
     };`);
   const env={...process.env,READING_CONFIG_DIR:dir,READING_DATA_DIR:dir,CALLS:log,BLOCK:'',
-    WEREAD_API_KEY:'wrk-TestDirectFixture',NODE_OPTIONS:'--import='+pathToFileURL(mock).href};
+    READING_BUDDY_WR_TOKEN:'wrk-TestDirectFixture',NODE_OPTIONS:'--import='+pathToFileURL(mock).href};
   const calls=()=>readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));
   function run(...args){
     const local=args[0]==='--weread-cache'||args[0]==='books';
@@ -800,7 +800,7 @@ test('bundled direct entry requires consent, caches basic data, resumes one page
   assert.equal(calls().at(-1).synckey,123);
   assert.equal(calls().at(-1).count,20);
   for(const status of [429,403]){
-    env.WEREAD_API_KEY='wrk-TestDirectFixture'+status;
+    env.READING_BUDDY_WR_TOKEN='wrk-TestDirectFixture'+status;
     env.BLOCK=String(status);
     assert.equal(run('--weread-cache','books').total,0);
     const before=calls().length;
@@ -809,7 +809,7 @@ test('bundled direct entry requires consent, caches basic data, resumes one page
     assert.equal(sync().ok,false);
     assert.equal(calls().length,before+1);
   }
-  env.WEREAD_API_KEY='';
+  env.READING_BUDDY_WR_TOKEN='';
   assert.equal(sync().ok,false);
   assert.equal(run('doctor').configured,false);
   assert.equal(run('doctor').cacheAvailable,false);
@@ -927,7 +927,7 @@ test('discussion consent, scoped recall, attribution, retries and revocation sur
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const bin=join(out,'skills/reading-buddy-local/scripts/reading-buddy.mjs');
   const env={...process.env,READING_CONFIG_DIR:dir,READING_DATA_DIR:join(dir,'data'),
-    WEREAD_API_KEY:'wrk-MemoryFixtureA',READING_OFFLINE_GUARD:'1',
+    READING_BUDDY_WR_TOKEN:'wrk-MemoryFixtureA',READING_OFFLINE_GUARD:'1',
     NODE_OPTIONS:'--import='+pathToFileURL(join(root,'tests/offline-guard.mjs')).href};
   const run=(args,input,success=true)=>{
     const r=spawnSync(process.execPath,[bin,...args],{env,encoding:'utf8',input:JSON.stringify(input)});
@@ -980,7 +980,7 @@ test('discussion consent, scoped recall, attribution, retries and revocation sur
   run(['--weread-cache','backup','import',backup]);
   assert.equal(run(['--weread-cache','memory','status']).enabled,false);
   assert.equal(run(['--weread-cache','memory','continue','--key',first.key]).id,next.id);
-  env.WEREAD_API_KEY='wrk-MemoryFixtureB';
+  env.READING_BUDDY_WR_TOKEN='wrk-MemoryFixtureB';
   assert.equal(run(['--weread-cache','memory','continue']).state,'empty');
 });
 
@@ -1015,7 +1015,7 @@ test('installed expert warns on -2038, stays locked across restarts, then applie
   delete env.CODEBUDDY_TURN_ID;
   let now=Date.now(),user=0;
   const day=86400000,hour=3600000;
-  const fresh=()=>{env.WEREAD_API_KEY='wrk-SafetyFixture'+(++user);env.REPLY='success';};
+  const fresh=()=>{env.READING_BUDDY_WR_TOKEN='wrk-SafetyFixture'+(++user);env.REPLY='success';};
   const calls=()=>readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(Number);
   function run(...args){
     env.FAKE_NOW=String(now);
@@ -1062,7 +1062,7 @@ test('installed expert warns on -2038, stays locked across restarts, then applie
   // Simulate the last slot in each independent rolling window. The next
   // subrequest must be rejected before it reaches the transport.
   const digest=(value,size)=>createHash('sha256').update(value).digest('hex').slice(0,size);
-  const stateFile=()=>join(dir,'request-state-'+digest(env.WEREAD_API_KEY,20)+'.json');
+  const stateFile=()=>join(dir,'request-state-'+digest(env.READING_BUDDY_WR_TOKEN,20)+'.json');
   for(const recovering of [false,true]){
     for(const [index,cap] of (recovering?[6,20,60]:[12,60,180]).entries()){
       fresh();
@@ -1138,7 +1138,7 @@ test('annual sync is one opt-in call and a cache-only report cannot backfill mis
       if(process.env.DENY==='1')throw Error('unexpected network');
       return Response.json({baseTime:p.baseTime,totalReadTime:7200,readDays:5,readTimes:{[p.baseTime]:1800},private:'never-cache'});
     };`);
-  const env={...process.env,READING_CONFIG_DIR:dir,READING_DATA_DIR:dir,WEREAD_API_KEY:'wrk-AnnualFixtureA',
+  const env={...process.env,READING_CONFIG_DIR:dir,READING_DATA_DIR:dir,READING_BUDDY_WR_TOKEN:'wrk-AnnualFixtureA',
     CALLS:log,NODE_OPTIONS:'--import='+pathToFileURL(mock).href};
   delete env.CODEBUDDY_TURN_ID;
   function run(...args){
@@ -1176,10 +1176,85 @@ test('annual sync is one opt-in call and a cache-only report cannot backfill mis
   assert.equal(report(2023).state,'empty');
   const file=join(dir,readdirSync(dir).find(n=>/^profile-[a-f0-9]{20}\.json$/.test(n)));
   assert.doesNotMatch(readFileSync(file,'utf8'),/never-cache/);
-  env.WEREAD_API_KEY='wrk-AnnualFixtureB';
+  env.READING_BUDDY_WR_TOKEN='wrk-AnnualFixtureB';
   assert.equal(report(2024).state,'empty');
   const call=JSON.parse(readFileSync(log,'utf8'));
   assert.equal(call.mode,'annually');
   assert.equal(call.api_name,'/readdata/detail');
   assert.equal(call.baseTime,Date.parse('2024-01-01T00:00:00+08:00')/1000);
+});
+
+test('expert archive declares a private token form, routes sync through bundled MCP and keeps reports offline',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reading-package-form-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const zip=join(root,'dist/expert/reading-buddy-expert-'+expertVersion+'.zip');
+  assert.equal(spawnSync('unzip',['-q',zip,'-d',dir]).status,0);
+  const base=join(dir,'plugins/marketplaces/my-experts/plugins/reading-buddy-expert');
+  mkdirSync(join(base,'..'),{recursive:true});
+  const {renameSync}=await import('node:fs');
+  renameSync(join(dir,'reading-buddy-expert'),base);
+  const plugin=JSON.parse(readFileSync(join(base,'.codebuddy-plugin/plugin.json'),'utf8'));
+  const {mcpServers}=JSON.parse(readFileSync(join(base,plugin.dependencies.mcpServers),'utf8'));
+  assert.deepEqual(Object.keys(mcpServers),['reading-buddy-weread']);
+  const m=mcpServers['reading-buddy-weread'];
+  const form=m['x-workbuddy'].auth;
+  assert.equal(form.type,'token');
+  const [field]=form.tokenSchema.fields;
+  assert.equal(field.type,'password');
+  assert.equal(field.required,false);
+  assert.equal(form.tokenSchema.docUrl,'https://weread.qq.com/r/weread-skills');
+  assert.match(form.tokenSchema.description,/①.*微信读书官网.*②.*登录并复制.*③.*粘贴.*连接/);
+  assert.match(field.description,/请勿发到聊天里.*离线.*本轮不再提示/);
+  assert.match(field.placeholder,/粘贴/);
+  assert.deepEqual(m.env,{[field.key]:'${'+field.key+'}'});
+  for(const name of ['README.md','agents/reading-buddy-expert.md','skills/reading-buddy-local/SKILL.md']){
+    assert.doesNotMatch(readFileSync(join(base,name),'utf8'),/私下配置|API\s*Key|WEREAD_API_KEY|READING_BUDDY_WR_TOKEN|scripts\/weread\.mjs/i);
+  }
+  const mock=join(dir,'fake.mjs'),calls=join(dir,'calls');
+  writeFileSync(calls,'');
+  writeFileSync(mock,`
+    import {appendFileSync} from 'node:fs';
+    globalThis.fetch=async(url,init)=>{
+      appendFileSync(process.env.CALLS,'x');
+      const p=JSON.parse(init.body);
+      if(url!=='https://i.weread.qq.com/api/agent/gateway'||init.headers.Authorization!=='Bearer wrk-IsolatedFormFixture'||!['annually','weekly'].includes(p.mode))throw Error('unexpected request');
+      return Response.json({baseTime:p.baseTime,totalReadTime:10800,readDays:2});
+    };`);
+  const secret='wrk-IsolatedFormFixture';
+  for(const value of ['','${READING_BUDDY_WR_TOKEN}',secret,'']){
+    const c=new Client({name:'reading-acceptance',version:'1.0.0'});
+    const tr=new StdioClientTransport({command:process.execPath,args:m.args,cwd:'/',
+      env:{WORKBUDDY_CONFIG_DIR:dir,[field.key]:value,WEREAD_API_KEY:'wrk-DoNotUseLegacy',READING_CONFIG_DIR:dir,READING_DATA_DIR:dir,CALLS:calls,NODE_OPTIONS:'--import='+pathToFileURL(mock).href}});
+    try{
+      await c.connect(tr);
+      const listed=await c.listTools();
+      assert.equal(listed.tools.length,7);
+      for(const tool of listed.tools)assert.doesNotMatch(JSON.stringify(tool.inputSchema),/secret|token|apiKey|password/i);
+      const call=async(name,args={})=>{
+        const response=await c.callTool({name:'reading_weread_'+name,arguments:args});
+        assert.doesNotMatch(JSON.stringify(response),/wrk-|READING_BUDDY_WR_TOKEN|WEREAD_API_KEY/);
+        return response.isError?{ok:false}:JSON.parse(response.content[0].text);
+      };
+      const info=await call('status');
+      assert.equal(info.configured,value===secret);
+      const year={year:2025,taskId:info.taskId,confirmed:true};
+      assert.equal((await call('sync_year',{...year,confirmed:false})).ok,false);
+      if(value!==secret){
+        assert.equal((await call('sync_year',year)).ok,false);
+        assert.equal((await call('cache',{command:'books'})).ok,false);
+        continue;
+      }
+      const verify=await call('verify',{taskId:info.taskId,confirmed:true});
+      assert.deepEqual(verify,{ok:true,authorizationVerified:true,version:expertVersion});
+      assert.equal(readFileSync(calls,'utf8'),'x');
+      assert.equal((await call('sync_year',year)).totalSeconds,10800);
+      assert.equal((await call('sync_year',year)).cached,true);
+      assert.equal((await call('cache',{command:'sync'})).ok,false);
+      assert.equal((await call('cache',{command:'notes',args:['b1','--refresh']})).ok,false);
+      const report=await call('cache',{command:'annual',args:['yearbook'],input:{year:2025}});
+      assert.equal(report.hours,3,JSON.stringify(report));
+      assert.equal(report.files.length,5);
+    }finally{await c.close();}
+  }
+  assert.equal(readFileSync(calls,'utf8'),'xx');
 });

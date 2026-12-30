@@ -29,7 +29,7 @@
 
 ## 讨论记录规则
 
-在当前资料空间执行 `node scripts/reading-buddy.mjs memory status`。使用微信读书缓存时，每条命令在 memory 前加 `--weread-cache`，离线空间不加。授权不跨空间，不联网。enabled=false 且 revision 为空表示尚未选择，unreadable 时不得写入或假设已授权。enabled=false 且 revision 非空表示已拒绝或暂停。开启用 `memory enable --consent`，暂停用 `memory pause`。询问是否开启时按实际状态回答。
+在当前资料空间执行 `node scripts/reading-buddy.mjs memory status`。使用微信读书缓存时，使用 reading_weread_cache，command 为 memory，args 为操作和选项，input 为讨论对象，无需传入文件。手工空间使用离线命令。授权不跨空间，不联网。enabled=false 且 revision 为空表示尚未选择，unreadable 时不得写入或假设已授权。enabled=false 且 revision 非空表示已拒绝或暂停。开启用 `memory enable --consent`，暂停用 `memory pause`。询问是否开启时按实际状态回答。
 
 开启后先用 `memory continue --query 道德经` 精确查找。已有记录沿用其 key 所对应的书和 id 作为 parent；weread- 前缀后面的书籍 ID 传 bookId，手工书传 title。新书优先使用已选书架的 bookId，否则用明确书名，二者只传一个。只有阅读主题时可用读者明确说出的主题作 title，续聊时不要冒充书名。新讨论 parent 为 null。同名歧义先澄清。明确提到“上次”但未指定书时用 `memory continue`，它只返回最近的一次，不展示无关材料。
 

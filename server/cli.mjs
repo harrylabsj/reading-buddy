@@ -34,6 +34,8 @@ import {noteCatalog,noteExcerpts} from './selection.mjs';
 const storage=await import('./storage.mjs');
 if(offlineExpert){
   delete process.env.WEREAD_API_KEY;
+  delete process.env.READING_BUDDY_WR_TOKEN;
+  delete process.env.READING_BUDDY_CACHE_ID;
   if(process.argv[2]==='--weread-cache'){
     if(storage.accountId()==='unconnected'){
       console.error('未选择有效的微信读书账户，未打开其他空间。');
@@ -195,7 +197,7 @@ function readTextFileArg(value,flag){if(value===undefined||value===true)throw ba
   let text;try{text=readFileSync(resolve(String(value)),'utf8');}catch(e){throw badArgs(`${flag} 指定的本机文件无法读取，请检查路径与权限。`);}
   return text;}
 function readJsonInputArg(value){if(value===true||value===undefined)return {};let parsed;
-  try{parsed=JSON.parse(readFileSync(resolve(String(value)),'utf8'));}catch(e){throw badArgs('--input 文件必须是有效的 JSON。');}
+  try{parsed=JSON.parse(readFileSync(offlineExpert&&value==='-'?0:resolve(String(value)),'utf8'));}catch(e){throw badArgs('--input 文件必须是有效的 JSON。');}
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw badArgs('--input 文件必须是 JSON 对象。');return parsed;}
 // 规范化路径：对已存在的祖先目录做 realpath（处理 macOS /var → /private/var 与符号链接），
 // 再拼回不存在的尾部，确保同一文件的不同拼写被识别为同一路径。

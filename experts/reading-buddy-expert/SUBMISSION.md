@@ -9,16 +9,16 @@
 
 当前候选物由项目根目录的 `npm run package:expert` 生成：
 
-- `dist/expert/reading-buddy-expert-2.5.0.zip`
-- `dist/expert/reading-buddy-expert-2.5.0.zip.sha256`
+- `dist/expert/reading-buddy-expert-2.5.1.zip`
+- `dist/expert/reading-buddy-expert-2.5.1.zip.sha256`
 
-## v2.5.0 本地候选验收
+## v2.5.1 本地候选验收
 
 用模拟网关返回 HTTP 499 + -2038、HTTP 200 嵌套 -2038 和无业务码 499。验收自然语言醒目提示，重启后禁止请求、正常离线阅读、明确确认才解除、保护期与任务限额。禁止用真实账号触发风控。
 
 在本机新空间验证未授权不写入、一次同意后连续两轮无需确认、没有摘录仍可记住理由、另开任务直接接着聊、临时跳过与暂停后停止写入。核对同名书歧义、旧版讨论、备份恢复及微信读书账户隔离。
 
-离线入口本身不联网，另用同包 weread.mjs doctor 核对直连能力，需验收 WorkBuddy 运行环境能安全注入微信读书授权。验收时 `doctor` 应返回 `channel:expert`、`onlineSupported:false`；不声明外部依赖或根目录 MCP 配置。下方旧版联网记录不是本版承诺。
+v2.5.0 驳回结论为“未声明授权”。新包通过 dependencies.mcpServers 引用根目录 .mcp.json。已实测密码表单注入、同包启动、跳过后离线讨论、移除测试连接、一次真实授权验证及再次召唤免配置，详见 workbuddy/PUBLISHING.md。
 
 核查私人阅读教练的选材、隐私边界和本机结果。
 
@@ -53,7 +53,7 @@
 
 提交审核、公开发布、上传灵感案例属于外部变更，需单独执行；本清单不构成发布完成声明。
 
-以下旧版记录只供追溯，当前独立包以 v2.5.0 的验收项为准。
+以下旧版记录只供追溯，当前独立包以 v2.5.1 的验收项为准。
 
 ## v0.9.2 留存与网关韧性
 

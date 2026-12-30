@@ -1,0 +1,140 @@
+// The host owns the form. No credential is accepted through MCP tool arguments.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { expertVersion } from './versions.mjs';
+
+const token = process.env.READING_BUDDY_WR_TOKEN || '';
+delete process.env.READING_BUDDY_WR_TOKEN;
+delete process.env.WEREAD_API_KEY;
+const configured = /^wrk-[A-Za-z0-9_-]{8,}$/.test(token);
+const directory = new URL('./skills/reading-buddy-local/scripts/', import.meta.url);
+const server = new McpServer({ name: 'reading-buddy-weread', version: expertVersion });
+const reply = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], isError: !value.ok });
+const fail = (message) => reply({ ok: false, message });
+
+// Fixed entry points only. Never expose raw child errors, environment or file paths as diagnostics.
+function invoke(args, local = false, input) {
+  if (!configured && (local || args[0] !== 'doctor')) return fail('微信读书尚未连接。可继续离线阅读。');
+  const env = { ...process.env };
+  delete env.READING_BUDDY_CACHE_ID;
+  if (local) env.READING_BUDDY_CACHE_ID = createHash('sha256').update(token).digest('hex').slice(0, 20);
+  else if (configured) env.READING_BUDDY_WR_TOKEN = token;
+  const file = fileURLToPath(new URL(local ? 'reading-buddy.mjs' : 'weread.mjs', directory));
+  const child = spawnSync(process.execPath, [file, ...args], {
+    shell: false,
+    env,
+    encoding: 'utf8',
+    timeout: 125000,
+    input: input === undefined ? '' : JSON.stringify(input),
+    maxBuffer: 2 * 1024 * 1024,
+  });
+  if (child.error) return fail('本机操作未完成，请保留已有记录，不要自动重试。');
+  try {
+    const output = child.status === 0 ? child.stdout : child.stderr;
+    if (configured && output.includes(token)) return fail('输出包含敏感信息，已拦截。');
+    return reply(JSON.parse(output));
+  } catch {
+    return fail('本机操作没有返回有效结果。请勿重复请求。');
+  }
+}
+function tool(name, description, shape, run) {
+  server.registerTool(name, { description, inputSchema: z.object(shape).strict() }, run);
+}
+tool('reading_weread_status', '本机连接与缓存自检。零联网，不验证凭证有效性。', {}, () => invoke(['doctor']));
+const permission = { confirmed: z.literal(true), taskId: z.string().uuid() };
+const confirmed = ({ taskId }) => ['--confirm-online', '--task-id', taskId];
+tool(
+  'reading_weread_verify',
+  '仅在用户明确要求联网验证授权时调用一次，不返回阅读内容。不用于召唤、日常自检、同步或年报。',
+  permission,
+  (p) => invoke(['verify', ...confirmed(p)]),
+);
+tool(
+  'reading_weread_sync',
+  '仅在明确要求更新书架、周月统计及笔记目录时使用，年报禁止调用。',
+  permission,
+  (p) => invoke(['sync', ...confirmed(p)]),
+);
+tool(
+  'reading_weread_notes',
+  '明确要求刷新指定书时合并一批笔记，禁止遍历。',
+  { ...permission, bookId: z.string().regex(/^[a-zA-Z0-9_-]{1,120}$/) },
+  (p) => invoke(['notes', p.bookId, ...confirmed(p)]),
+);
+tool(
+  'reading_weread_sync_year',
+  '仅应单独明确要求同步一年统计，禁止因生成年报调用。',
+  { ...permission, year: z.number().int().min(2015).max(9998) },
+  (p) => invoke(['sync-year', String(p.year), ...confirmed(p)]),
+);
+tool(
+  'reading_weread_confirm_recovery',
+  '仅限用户本人明确确认微信读书已解除限制。不会联网。',
+  { confirmed: z.literal(true) },
+  () => invoke(['confirm-unblocked', '--confirmed']),
+);
+const commands = [
+  'books',
+  'book',
+  'notes',
+  'review',
+  'annual',
+  'memory',
+  'bookmarks',
+  'bookmark-continue',
+  'bookmark-resume',
+  'bookmark-save',
+  'journey',
+  'workspace',
+  'revisit',
+  'portrait',
+  'practice',
+  'cross',
+  'quotes',
+  'action',
+  'coach',
+  'weekly-plan',
+  'reading-compare',
+  'book-review',
+  'draft',
+  'save-card',
+];
+tool(
+  'reading_weread_cache',
+  '对当前授权账户运行离线阅读命令。args 为后续参数，结构化输入用 input。禁止联网。',
+  {
+    command: z.enum(commands),
+    args: z.array(z.string().max(1000)).max(30).default([]),
+    input: z.record(z.string(), z.unknown()).optional(),
+  },
+  ({ command, args, input }) => {
+    if (command === 'workspace' && args.length === 1 && args[0] === '--open')
+      return invoke(['--weread-cache', command, '--open'], true);
+    if (
+      args.some((a) =>
+        /^--(?:input|output|open|mode|refresh|sync|force|restart|reflection-file|body-file|weread-cache)(?:=|$)/.test(
+          a,
+        ),
+      )
+    )
+      return fail('不支持该缓存参数。');
+    if (command === 'workspace' && args.length) return fail('只支持默认私有工作台。');
+    if (
+      input &&
+      ['backup', 'input', 'dailyDir', 'obsidian', 'progressSnapshot', 'insights'].some((k) =>
+        Object.hasOwn(input, k),
+      )
+    )
+      return fail('此入口只用于当前账户。');
+    return invoke(
+      ['--weread-cache', command, ...args, ...(input === undefined ? [] : ['--input', '-'])],
+      true,
+      input,
+    );
+  },
+);
+await server.connect(new StdioServerTransport());
