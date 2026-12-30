@@ -23,8 +23,8 @@
     "en": "Reading Buddy"
   },
   "displayDescription": {
-    "zh": "连接微信读书，一起读书、复盘。经你同意，在本机记住你的思考和没聊完的问题，下次从这里接着聊。",
-    "en": "Connect WeRead and pick up where you left off. With your permission, remember ideas and open questions locally."
+    "zh": "连接微信读书，懂你读过的书，记得你的每一次思考。整理划线和笔记，生成年度报告，陪你一起阅读和成长。",
+    "en": "Connect WeRead to revisit the books you’ve read and remember your reflections. Organize highlights and notes, create an annual reading report, and grow as you read."
   },
   "avatar": "avatars/reading-buddy.png",
   "categoryId": "15-Education",
@@ -39,12 +39,12 @@
       "en": "WeRead"
     },
     {
-      "zh": "接着聊",
-      "en": "Reading Conversations"
+      "zh": "读书笔记",
+      "en": "Reading Notes"
     },
     {
-      "zh": "书评写作",
-      "en": "Book Review Writing"
+      "zh": "年度阅读报告",
+      "en": "Annual Reading Report"
     }
   ],
   "quickPrompts": [

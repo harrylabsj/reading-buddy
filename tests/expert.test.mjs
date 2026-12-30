@@ -46,12 +46,12 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
     zh:'打开本地读书工作台',
     en:'Open my local reading workspace'
   });
-  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['微信读书','接着聊','书评写作']);
+  assert.deepEqual(manifest.tags.map(tag=>tag.zh),['微信读书','读书笔记','年度阅读报告']);
   assert.deepEqual(manifest.quickPrompts[2],{
     zh:'我的2026年度报告',
     en:'My 2026 annual reading report'
   });
-  assert.match(manifest.displayDescription.zh,/^连接微信读书.*经你同意.*本机记住.*接着聊/);
+  assert.equal(manifest.displayDescription.zh,'连接微信读书，懂你读过的书，记得你的每一次思考。整理划线和笔记，生成年度报告，陪你一起阅读和成长。');
   const chinese=(manifest.displayDescription.zh.match(/[\u3400-\u9fff]/gu)||[]).length;
   assert.ok(chinese>=40&&chinese<=50,'中文市场简介须为 40—50 字');
   assert.ok(statSync(join(out,'avatars','reading-buddy.png')).size<=500*1024);
