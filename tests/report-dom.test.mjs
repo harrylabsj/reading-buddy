@@ -1052,6 +1052,60 @@ test('studio: single idea, no personal thoughts and manual selection across diff
   assert.equal(get('handoff').hidden, true);
 });
 
+test('studio: thinking page surfaces reader questions, deep thoughts, book clusters and semantic cross-book prompts without cliché templates', () => {
+  const p = syntheticProfile(),
+    s = p.snapshot,
+    seed = s.notes[1];
+  s.notes = [
+    {
+      ...seed,
+      id: 'q1',
+      bookId: 'xt',
+      title: '乡土中国',
+      date: '2026-12-20',
+      thought: '熟人社会的信任机制，搬到陌生人城市里为什么会失效？这值得再想想。',
+    },
+    {
+      ...seed,
+      id: 'd1',
+      bookId: 'xt',
+      title: '乡土中国',
+      date: '2026-12-21',
+      thought:
+        '其实礼治并不是没有规则，而是把规则内化成了日常习惯，所以一旦环境剧烈变化，习惯本身反而会成为阻力，让人难以迅速适应新秩序。',
+    },
+    {
+      ...seed,
+      id: 'c3',
+      bookId: 'xt',
+      title: '乡土中国',
+      date: '2026-12-22',
+      thought: '差序格局下，每个人的边界都是流动的。',
+    },
+    {
+      ...seed,
+      id: 'x2',
+      bookId: 'cx',
+      title: '潮汐表',
+      date: '2026-12-23',
+      thought: '有些地方虽然安静，但边界感很清晰。',
+    },
+  ];
+  const { get } = openStudyPage(p, 'topics'),
+    box = get('topics');
+  assert.match(box.textContent, /留下的问号.*写得最认真.*同书脉络.*跨书碰撞/s);
+  assert.match(box.textContent, /熟人社会的信任机制，搬到陌生人城市里为什么会失效？/);
+  assert.match(box.textContent, /和搭子顺着问下去/);
+  assert.doesNotMatch(box.textContent, /写下「.*」时，我想的是同一件事吗/);
+  clickText(box, '写得最认真');
+  assert.match(box.textContent, /请搭子找反例与深挖/);
+  clickText(box, '同书脉络');
+  assert.match(box.textContent, /《乡土中国》里的反复琢磨.*梳理这本书的思考脉络/s);
+  clickText(box, '跨书碰撞');
+  assert.match(box.textContent, /让搭子挖跨书真问题/);
+  assert.doesNotMatch(box.textContent, /「地方」/);
+});
+
 test('studio: notes lists ten dated entries only, prioritizes reader words, links full source and back', () => {
   const p = syntheticProfile(),
     s = p.snapshot,

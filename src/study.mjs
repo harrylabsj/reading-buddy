@@ -2253,7 +2253,53 @@ export function mountStudy(D, $, el, go, safe, readers) {
     .sort((a, b) => b.date.localeCompare(a.date));
   const trails = D.thinking.trails;
   let trailIndex = 0,
-    customIdeas = null;
+    customIdeas = null,
+    thinkLens = null;
+  const thinkCursor = { 问号: 0, 长思考: 0, 同书脉络: 0, 跨书碰撞: 0 };
+  const deepCue = /但是|其实|不过|所以|本质|意味着|如果|为什么|反而|然而|难道|或许|相比/;
+  const extractQuestion = (text) => {
+    const parts = String(text || '')
+      .trim()
+      .split(/[。！!\n]+/)
+      .map((s) => s.trim())
+      .filter((s) => /[？?]/.test(s) && s.length >= 6);
+    if (!parts.length) return '';
+    return brief(parts[0], 72).text;
+  };
+  const questionIdeas = ideas.filter((n) => extractQuestion(n.thought)).slice(0, 60);
+  const deepIdeas = ideas
+    .filter((n) => {
+      const t = n.thought.trim();
+      return t.length >= 60 || (t.length >= 28 && deepCue.test(t));
+    })
+    .sort((a, b) => {
+      const score = (n) => Math.min(n.thought.trim().length, 240) + (deepCue.test(n.thought) ? 40 : 0);
+      return score(b) - score(a) || String(b.date || '').localeCompare(String(a.date || ''));
+    })
+    .slice(0, 60);
+  const bookClusters = [
+    ...group(
+      ideas.filter((n) => n.bookId),
+      (n) => n.bookId,
+    ),
+  ]
+    .filter(([, rows]) => rows.length >= 3)
+    .map(([bookId, rows]) => {
+      const ordered = [...rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+      const picks =
+        ordered.length <= 3
+          ? ordered
+          : [ordered[0], ordered[Math.floor(ordered.length / 2)], ordered[ordered.length - 1]];
+      return {
+        bookId,
+        title: byId.get(bookId)?.title || ordered[0].title,
+        total: ordered.length,
+        latest: ordered[ordered.length - 1].date || '',
+        picks,
+      };
+    })
+    .sort((a, b) => b.total - a.total || b.latest.localeCompare(a.latest))
+    .slice(0, 20);
   function thinkingView() {
     const box = clear($('topics'));
     heading(box, '思考');
@@ -2261,36 +2307,136 @@ export function mountStudy(D, $, el, go, safe, readers) {
       .filter((t) => !t.auto && t.now)
       .sort((a, b) => b.date.localeCompare(a.date));
     if (ideas.length) {
-      const trail = customIdeas ? null : trails[trailIndex];
-      const ids = customIdeas ?? trail?.refs ?? [ideas[trailIndex].ref];
+      const lenses = [];
+      if (questionIdeas.length) lenses.push('问号');
+      if (deepIdeas.length) lenses.push('长思考');
+      if (bookClusters.length) lenses.push('同书脉络');
+      if (trails.length || ideas.length > 1) lenses.push('跨书碰撞');
+      if (!thinkLens || !lenses.includes(thinkLens)) thinkLens = lenses[0] || null;
+      const lensLabels = {
+        问号: '留下的问号',
+        长思考: '写得最认真',
+        同书脉络: '同书脉络',
+        跨书碰撞: '跨书碰撞',
+      };
       const card = sheet(box, '', 'thought-trail');
+      if (!customIdeas && lenses.length > 1) {
+        tabs(
+          card,
+          lenses.map((k) => lensLabels[k]),
+          lensLabels[thinkLens],
+          (label) => {
+            thinkLens = lenses.find((k) => lensLabels[k] === label) || lenses[0];
+            go('topics');
+          },
+        );
+      }
       const head = add(card, 'div', 'between');
-      line(head, trail ? `跨书线索 · ${ids.length} 本书` : customIdeas ? '我选的想法' : '从一句想法开始');
-      if (customIdeas || (trails.length || ideas.length) > 1)
+      let ids = [],
+        headline = '',
+        kicker = '',
+        highlightPhrase = '',
+        canCycle = false,
+        cycleLabel = '换一条',
+        primaryAction = null,
+        refineSubject = '';
+      if (customIdeas) {
+        ids = customIdeas;
+        kicker = '我选的想法';
+        headline =
+          ids.length === 1
+            ? `《${refs.get(ids[0])?.title || ''}》的一条想法`
+            : `已选 ${ids.length} 条想法放在一起读`;
+        refineSubject = `这 ${ids.length} 条个人想法`;
+        canCycle = true;
+        cycleLabel = '回到推荐';
+      } else if (thinkLens === '问号' && questionIdeas.length) {
+        const cur = questionIdeas[thinkCursor.问号 % questionIdeas.length];
+        ids = [cur.ref];
+        kicker = `你自己留下的问号 · ${cur.date || '日期未记录'} · 《${cur.title}》`;
+        headline = extractQuestion(cur.thought);
+        canCycle = questionIdeas.length > 1;
+        cycleLabel = '换一个问号';
+        refineSubject = `这 1 条个人想法`;
+        primaryAction = {
+          label: '和搭子顺着问下去',
+          prompt: `我在《${cur.title}》${cur.date ? `（${cur.date}）` : ''}里给自己留过一个问题，想和你顺着这个问题继续往下聊，先帮我拆解一下。`,
+        };
+      } else if (thinkLens === '长思考' && deepIdeas.length) {
+        const cur = deepIdeas[thinkCursor.长思考 % deepIdeas.length];
+        ids = [cur.ref];
+        kicker = `写得最认真的想法 · ${cur.date || '日期未记录'} · ${cur.thought.trim().length} 字`;
+        headline = `《${cur.title}》 · 回看当时这段认真写下的想法`;
+        canCycle = deepIdeas.length > 1;
+        cycleLabel = '换一段想法';
+        refineSubject = `这 1 条个人想法`;
+        primaryAction = {
+          label: '请搭子找反例与深挖',
+          prompt: `帮我深挖我在《${cur.title}》${cur.date ? `（${cur.date}）` : ''}里写下的这段想法：先提炼我的核心判断，再给一个有说服力的反例或不同视角。`,
+        };
+      } else if (thinkLens === '同书脉络' && bookClusters.length) {
+        const cluster = bookClusters[thinkCursor.同书脉络 % bookClusters.length];
+        ids = cluster.picks.map((n) => n.ref);
+        kicker = `同书脉络 · 共留下 ${cluster.total} 条想法`;
+        headline = `《${cluster.title}》里的反复琢磨`;
+        canCycle = bookClusters.length > 1;
+        cycleLabel = '换一本书';
+        refineSubject = `这 ${ids.length} 条个人想法`;
+        primaryAction = {
+          label: '梳理这本书的思考脉络',
+          prompt: `帮我梳理我在《${cluster.title}》里不同时间写下的这 ${ids.length} 条想法，看看我的关注点和判断有没有变化，先给一句「AI 提炼 · 待我确认」。`,
+        };
+      } else if (thinkLens === '跨书碰撞' && trails.length) {
+        const trail = trails[trailIndex % trails.length];
+        ids = trail.refs;
+        highlightPhrase = trail.phrase;
+        kicker = `跨书线索 · ${ids.length} 本书`;
+        headline = `这 ${ids.length} 本书里，你都提到了「${trail.phrase}」`;
+        canCycle = trails.length > 1;
+        cycleLabel = '换一组';
+        refineSubject = `关于「${trail.phrase}」的 ${ids.length} 条个人想法`;
+        primaryAction = {
+          label: '让搭子挖跨书真问题',
+          prompt: `帮我从我最近写的个人想法里，挖一个底层逻辑相通或互相矛盾的跨书真问题（不要只按相同词语匹配），先给一句「AI 提炼 · 待我确认」。`,
+        };
+      } else {
+        const cur = ideas[trailIndex % ideas.length];
+        ids = [cur.ref];
+        kicker = '从一句想法开始';
+        headline = `《${cur.title}》 · ${cur.date || '日期未记录'}`;
+        canCycle = ideas.length > 1;
+        cycleLabel = '换一句';
+        refineSubject = `这 1 条个人想法`;
+        if (ideas.length > 1) {
+          primaryAction = {
+            label: '让搭子挖跨书真问题',
+            prompt: `帮我从我最近写的个人想法里，挖一个底层逻辑相通或互相矛盾的跨书真问题（不要只按相同词语匹配），先给一句「AI 提炼 · 待我确认」。`,
+          };
+        }
+      }
+      line(head, kicker);
+      if (canCycle)
         button(
           head,
-          customIdeas ? '回到推荐' : trail ? '换一组' : '换一句',
+          cycleLabel,
           () => {
-            if (!customIdeas) trailIndex = (trailIndex + 1) % (trails.length || ideas.length);
-            customIdeas = null;
+            if (customIdeas) customIdeas = null;
+            else if (thinkLens === '跨书碰撞' && trails.length) trailIndex = (trailIndex + 1) % trails.length;
+            else if (thinkLens && thinkLens in thinkCursor) thinkCursor[thinkLens] += 1;
+            else trailIndex = (trailIndex + 1) % ideas.length;
             go('topics');
           },
           'book-link',
         );
-      title(
-        card,
-        trail
-          ? `写下「${trail.phrase}」时，我想的是同一件事吗？`
-          : ids.length === 1
-            ? '这句话，今天还成立吗？'
-            : '这些想法之间，有什么联系？',
-      );
+      title(card, headline);
       for (const id of ids) {
-        const n = refs.get(id),
-          text = n.thought.trim();
-        const offset = trail ? Math.max(0, text.indexOf(trail.phrase) - 50) : 0;
+        const n = refs.get(id);
+        if (!n) continue;
+        const text = n.thought.trim();
+        const maxLen = ids.length === 1 ? 220 : 140;
+        const offset = highlightPhrase ? Math.max(0, text.indexOf(highlightPhrase) - 50) : 0;
         const start = offset && /[\uDC00-\uDFFF]/.test(text[offset]) ? offset - 1 : offset;
-        const excerpt = text.slice(start, start + 140).replace(/[\uD800-\uDBFF]$/, '');
+        const excerpt = text.slice(start, start + maxLen).replace(/[\uD800-\uDBFF]$/, '');
         const leaf = button(card, '', () => showSource(n, 'topics'), 'thought-leaf');
         add(leaf, 'small', '', `${n.date || '日期未记录'}　《${n.title}》`);
         add(
@@ -2301,6 +2447,8 @@ export function mountStudy(D, $, el, go, safe, readers) {
         );
       }
       const actions = tools(card);
+      if (primaryAction)
+        button(actions, primaryAction.label, () => ask(primaryAction.prompt), 'pill primary');
       if (D.offlineExpert)
         button(
           actions,
@@ -2310,14 +2458,11 @@ export function mountStudy(D, $, el, go, safe, readers) {
               .map((id) => refs.get(id))
               .filter(Boolean)
               .map((n) => `《${n.title}》${n.date ? `（${n.date}）` : ''}`);
-            const subject = trail
-              ? `关于「${trail.phrase}」的 ${items.length} 条个人想法`
-              : `这 ${items.length} 条个人想法`;
             ask(
-              `帮我提炼我在 ${items.join('、')} 里写下的${subject}，先给一句「AI 提炼 · 待我确认」，本轮私密不记入记忆。`,
+              `帮我提炼我在 ${items.join('、')} 里写下的${refineSubject}，先给一句「AI 提炼 · 待我确认」，本轮私密不记入记忆。`,
             );
           },
-          'pill primary',
+          primaryAction ? 'pill' : 'pill primary',
         );
       if (ideas.length > 1) {
         const chooser = add(card, 'details', 'thought-picker');
