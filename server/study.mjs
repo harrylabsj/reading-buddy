@@ -60,6 +60,8 @@ export function studySources(p) {
       cover: b.cover,
       progress: b.progress,
       done: b.done,
+      rating: b.rating ?? null,
+      readerCount: b.readerCount ?? null,
       highlightCount: b.highlightCount,
       reviewCount: b.reviewCount,
       notesFetchedAt: b.notesFetchedAt || '',

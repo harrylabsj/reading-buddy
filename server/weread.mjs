@@ -160,7 +160,7 @@ export async function refreshBook(bookId,{force=false,leaseHeld=false}={}){
   const progress=await gatewayCall('/book/getprogress',{bookId},credential);
   if(identity!==accountId())throw new ReaderError('连接已更改，请重新同步。',409);
   updateProfile('live',p=>{const b=p.snapshot?.books.find(b=>b.id===bookId);if(!b)return;const bp=progress.book||{};
-   b.cover=safeCover(info.cover)||b.cover;b.deepLink=safeLink(info.deepLink)||b.deepLink;b.progress=finite(bp.progress);b.rating=finite(info.newRating);b.done=b.done||b.progress===100;b.detailFetchedAt=new Date().toISOString();
+   b.cover=safeCover(info.cover)||b.cover;b.deepLink=safeLink(info.deepLink)||b.deepLink;b.progress=finite(bp.progress);b.rating=finite(info.newRating);b.readerCount=finite(info.readingCount??info.readerCount??info.totalReadCount)??b.readerCount??null;b.done=b.done||b.progress===100;b.detailFetchedAt=new Date().toISOString();
    if(b.progress===100&&bp.finishTime)b.finishDate=noteDate(bp.finishTime,p.settings.timeZone);
   });return {cached:false};
  });

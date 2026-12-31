@@ -81,7 +81,9 @@ export function normalizeShelf(raw, notebookRows = [], previous = []) {
     const done = item.finishReading === 1 || n?.markedStatus === 1 || progress === 100;
     return { id, title: safeSlice(item.title || n?.book?.title || '未命名书籍', 1000), author: safeSlice(item.author || n?.book?.author || '', 1000), cover: safeCover(item.cover || n?.book?.cover) || prior?.cover || null,
       progress, done, lastRead: finite(item.readUpdateTime), deepLink: safeLink(item.deepLink) || prior?.deepLink || null,
-      rating: prior?.rating ?? null, weeklySeconds: null, reviewCount: n ? finite(n.reviewCount) : prior?.reviewCount ?? null,
+      rating: finite(item.newRating ?? n?.book?.newRating) ?? prior?.rating ?? null,
+      readerCount: finite(item.readingCount ?? item.readerCount ?? item.totalReadCount ?? n?.book?.readingCount) ?? prior?.readerCount ?? null,
+      weeklySeconds: null, reviewCount: n ? finite(n.reviewCount) : prior?.reviewCount ?? null,
       highlightCount: n ? finite(n.noteCount) : prior?.highlightCount ?? null, bookmarkCount: n ? finite(n.bookmarkCount) : prior?.bookmarkCount ?? null,
       finishDate: prior?.finishDate || null, notesFetchedAt: prior?.notesFetchedAt || null,
       noteRevision: n && [n.sort,n.noteCount,n.reviewCount].every(Number.isSafeInteger) ? [n.sort,n.noteCount,n.reviewCount].join(':') : null,
@@ -112,7 +114,7 @@ const periodSchema = z.object({ start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), 
   preferPublisher: z.array(z.object({ name: z.string().max(100), count: z.number().finite().nonnegative() })).max(30).optional()
 }).nullable();
 const historySchema = z.record(z.iso.date(), z.object({seconds:z.number().finite().nonnegative(),fetchedAt:iso})).refine(rows=>Object.keys(rows).length<=730);
-const bookSchema = z.object({ id: z.string().min(1).max(120), title: z.string().max(1000), author: z.string().max(1000), cover: z.string().max(3000).nullable(), progress: z.number().min(0).max(100).nullable(), done: z.boolean(), lastRead: nullableNumber, deepLink: z.string().max(3000).nullable(), rating: nullableNumber, weeklySeconds: nullableNumber, reviewCount: nullableNumber, highlightCount: nullableNumber, bookmarkCount: nullableNumber, finishDate: z.string().nullable(), notesFetchedAt: z.string().nullable(),
+const bookSchema = z.object({ id: z.string().min(1).max(120), title: z.string().max(1000), author: z.string().max(1000), cover: z.string().max(3000).nullable(), progress: z.number().min(0).max(100).nullable(), done: z.boolean(), lastRead: nullableNumber, deepLink: z.string().max(3000).nullable(), rating: nullableNumber, readerCount: nullableNumber.optional(), weeklySeconds: nullableNumber, reviewCount: nullableNumber, highlightCount: nullableNumber, bookmarkCount: nullableNumber, finishDate: z.string().nullable(), notesFetchedAt: z.string().nullable(),
   noteRevision:z.string().max(80).nullish(), detailFetchedAt: iso.nullable().optional(), notesSync: z.object({catalog:z.string().max(80).nullish(),complete:z.boolean(),cursor:z.union([z.string(),z.number()]).nullable(),reviewIds:z.array(z.string()).max(100000),lastCompleteAt:iso.nullable(),reason:z.string().nullable()}).nullable().optional() });
 export const noteSchema = z.object({ id: z.string().min(1).max(200), bookId: z.string().max(120), title: z.string().max(1000), chapter: z.string().max(1000), quote: z.string().max(50000), thought: z.string().max(50000), date: z.string().max(40), chapterUid:z.number().int().nonnegative().optional(), range:z.string().max(80).optional(), type: z.enum(['highlight', 'thought']), deepLink: z.string().max(3000).nullable() });
 export const settingsSchema = z.object({ goal: z.number().int().min(5).max(600), timeZone: z.string().refine(v => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }), primaryBookId: z.string().max(120).nullable() });
@@ -172,7 +174,7 @@ function mergeSnapshots(current, incoming) {
     const book = {...row}, alt = otherBooks.get(row.id);
     if (time(alt?.detailFetchedAt) > time(row.detailFetchedAt)) {
       // The shelf sync also updates progress, cover and reading status.
-      const keys = ['detailFetchedAt','rating','finishDate'];
+      const keys = ['detailFetchedAt','rating','readerCount','finishDate'];
       if (time(alt.detailFetchedAt) > time(shelf.syncedAt)) keys.push('progress','done','cover','deepLink');
       for (const key of keys) {
         book[key] = alt[key] ?? row[key];

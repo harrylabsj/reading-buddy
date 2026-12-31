@@ -1362,3 +1362,30 @@ test('studio: shelf reading tab lists recent books sorted by progress descending
   assert.ok(gridText.indexOf('上周读大半的书') < gridText.indexOf('今天刚开的书'));
   assert.doesNotMatch(gridText, /两年前弃坑的书|已读完的书|还没翻开的书/);
 });
+
+test('studio: reading, unread and finished shelf tabs show flat book covers (no folders) and unread sorts by readerCount', () => {
+  const p = syntheticProfile();
+  const nowSec = Math.floor(Date.parse(p.snapshot.weekly.end + 'T08:00:00Z') / 1000);
+  const seed = p.snapshot.books[0];
+  p.snapshot.books = [
+    { ...seed, id: 'r1', title: '在读书一', progress: 40, done: false, lastRead: nowSec },
+    { ...seed, id: 'u1', title: '冷门未读书', progress: 0, done: false, lastRead: nowSec, readerCount: 120 },
+    { ...seed, id: 'u2', title: '热门未读书', progress: 0, done: false, lastRead: nowSec - 86400, readerCount: 25000 },
+    { ...seed, id: 'f1', title: '已读完书', progress: 100, done: true, lastRead: nowSec },
+  ];
+  p.snapshot.folders = [{ id: 'folder-0', name: '收藏书单', bookIds: ['r1', 'u1', 'u2', 'f1'] }];
+  const { get } = openStudyPage(p, 'shelf');
+  // 全部页签仍展示文件夹
+  assert.match(get('shelf-grid').textContent, /收藏书单/);
+  // 继续阅读 / 未开始 / 已读完 均直接展示单本书封面，不显示文件夹
+  for (const label of ['继续阅读', '未开始', '已读完']) {
+    clickText(get('shelf-tabs'), label);
+    assert.doesNotMatch(get('shelf-grid').textContent, /收藏书单/, `${label} 不应展示文件夹`);
+  }
+  clickText(get('shelf-tabs'), '未开始');
+  const unreadText = get('shelf-grid').textContent;
+  assert.match(get('shelf-count').textContent, /按书架热点（在读人数）排序/);
+  assert.ok(unreadText.includes('热门未读书'));
+  assert.ok(unreadText.includes('冷门未读书'));
+  assert.ok(unreadText.indexOf('热门未读书') < unreadText.indexOf('冷门未读书'));
+});

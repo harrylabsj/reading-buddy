@@ -198,11 +198,11 @@ export function mountStudy(D, $, el, go, safe, readers) {
         toast.hidden = true;
       }, 3000);
   }
-  function flashCopied(btn) {
+  function flashCopied(btn, label = '已复制 ✓') {
     if (!btn || btn.dataset?.copied === '1') return;
     const prev = btn.textContent;
     if (btn.dataset) btn.dataset.copied = '1';
-    btn.textContent = '已复制 ✓';
+    btn.textContent = label;
     if (typeof setTimeout === 'function')
       setTimeout(() => {
         btn.textContent = prev;
@@ -218,10 +218,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
     if (hint) hint.textContent = '浏览器未允许自动复制，请复制下面这句话，切回读书搭子对话粘贴发送即可。';
     $('request-text').focus?.();
   }
-  function ask(text) {
-    const value = (D.mode === 'demo' ? '（示例体验）' : '') + text;
-    const btn = activeButton;
-    $('request-text').value = value;
+  function copyOrFallback(value, btn) {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       navigator.clipboard
         .writeText(value)
@@ -234,6 +231,23 @@ export function mountStudy(D, $, el, go, safe, readers) {
       return;
     }
     openFallback(value);
+  }
+  function ask(text) {
+    const value = (D.mode === 'demo' ? '（示例体验）' : '') + text;
+    const btn = activeButton;
+    $('request-text').value = value;
+    if (typeof window !== 'undefined' && typeof window.__READING_SEND_MESSAGE__ === 'function') {
+      window
+        .__READING_SEND_MESSAGE__(value)
+        .then(() => {
+          $('handoff').hidden = true;
+          flashCopied(btn, '已发送 ✓');
+          showToast('已发送到读书搭子对话');
+        })
+        .catch(() => copyOrFallback(value, btn));
+      return;
+    }
+    copyOrFallback(value, btn);
   }
   $('dismiss-request').addEventListener('click', () => ($('handoff').hidden = true));
   $('copy-request').addEventListener('click', async () => {
@@ -261,6 +275,12 @@ export function mountStudy(D, $, el, go, safe, readers) {
       a.href = href;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
+      a.addEventListener('click', (e) => {
+        if (typeof window !== 'undefined' && typeof window.__READING_OPEN_LINK__ === 'function') {
+          e.preventDefault?.();
+          window.__READING_OPEN_LINK__(href).catch(() => {});
+        }
+      });
     }
   }
   function cover(box, b, cls = 'cover') {
@@ -720,7 +740,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
       smart = v;
       shelf();
     });
-    select(filters, '书架排序', ['最近阅读', '进展度', '书名', '作者'], sort, (v) => {
+    select(filters, '书架排序', ['最近阅读', '进展度', '在读人数', '书名', '作者'], sort, (v) => {
       sort = v;
       shelf();
     });
@@ -907,6 +927,12 @@ export function mountStudy(D, $, el, go, safe, readers) {
     add(face, 'span', 'folder-face-name', item.folder.name);
     add(face, 'span', 'folder-face-count', `${item.books.length} 本`);
   }
+  const readerText = (n) =>
+    n != null && n > 0
+      ? n >= 10000
+        ? (n / 10000).toFixed(1).replace(/\.0$/, '') + ' 万人在读'
+        : n + ' 人在读'
+      : '';
   function renderBookItem(parent, b) {
     const card = add(
       parent,
@@ -929,7 +955,13 @@ export function mountStudy(D, $, el, go, safe, readers) {
       const details = add(card, 'div', 'card-details');
       button(details, b.title, () => openBook(b), 'book-name card-title');
       add(details, 'p', 'card-author', b.author || '未注明作者');
-      add(details, 'p', 'card-meta', `划线 ${b.highlightCount ?? '—'} · 想法 ${b.reviewCount ?? '—'}`);
+      const hot = readerText(b.readerCount);
+      add(
+        details,
+        'p',
+        'card-meta',
+        `划线 ${b.highlightCount ?? '—'} · 想法 ${b.reviewCount ?? '—'}${hot ? ' · ' + hot : ''}`,
+      );
       add(details, 'p', 'card-meta', progress(b) + (b.lastDate ? ' · 最近阅读 ' + b.lastDate : ''));
     } else if (view === '封面视图') {
       cover(face, b, 'cover-card-img');
@@ -1001,16 +1033,22 @@ export function mountStudy(D, $, el, go, safe, readers) {
               : 0;
     };
     const sortByProgress = sort === '进展度' || (shelfState === 'reading' && sort === '最近阅读');
+    const sortByHot = sort === '在读人数' || (shelfState === 'unread' && sort === '最近阅读');
+    const hasReaderCount = rows.some((b) => b.readerCount != null && b.readerCount > 0);
     rows.sort(
       (a, b) =>
         rank(b) - rank(a) ||
         (sortByProgress
           ? (b.progress ?? -1) - (a.progress ?? -1) || recent(a, b)
-          : sort === '书名'
-            ? a.title.localeCompare(b.title, 'zh')
-            : sort === '作者'
-              ? a.author.localeCompare(b.author, 'zh')
-              : recent(a, b)),
+          : sortByHot
+            ? (b.readerCount ?? -1) - (a.readerCount ?? -1) ||
+              (b.rating ?? -1) - (a.rating ?? -1) ||
+              recent(a, b)
+            : sort === '书名'
+              ? a.title.localeCompare(b.title, 'zh')
+              : sort === '作者'
+                ? a.author.localeCompare(b.author, 'zh')
+                : recent(a, b)),
     );
     const hasFilter =
       shelfState !== 'all' ||
@@ -1038,7 +1076,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
       );
       add(headTools, 'strong', 'folder-nav-name', activeFolder.name);
       line(headTools, `文件夹内共 ${fullCount} 本 · 当前显示 ${Math.min(limit, items.length)} 本`);
-    } else if (folders.length) {
+    } else if (folders.length && shelfState === 'all') {
       const groupedIds = new Set(),
         folderIdSets = new Map(folders.map((f) => [f.id, new Set(f.bookIds.map(String))])),
         folderFullBooks = new Map(
@@ -1088,7 +1126,11 @@ export function mountStudy(D, $, el, go, safe, readers) {
     else if (shelfState === 'reading' && sortByProgress)
       $('shelf-count').textContent =
         `${readingRecentScoped ? '最近在读' : '继续阅读'} ${rows.length} 本 · 按进展度排序 · 已缓存高清原封面 ${cachedCount} 本`;
-    else if (folders.length)
+    else if (shelfState === 'unread' && sortByHot)
+      $('shelf-count').textContent = hasReaderCount
+        ? `未开始 ${rows.length} 本 · 按书架热点（在读人数）排序 · 已缓存高清原封面 ${cachedCount} 本`
+        : `未开始 ${rows.length} 本 · 当前快照未含在读人数，暂按最近加入排序 · 已缓存高清原封面 ${cachedCount} 本`;
+    else if (folders.length && shelfState === 'all')
       $('shelf-count').textContent =
         `书架分组 ${folders.length} 个 · 显示 ${visible.length} / ${items.length} 项 · 点文件夹进入分类，点封面查看书籍详情 · 已缓存高清原封面 ${cachedCount} 本`;
     else
@@ -1114,11 +1156,12 @@ export function mountStudy(D, $, el, go, safe, readers) {
       tab.classList.toggle('active', tab.dataset.shelf === shelfState);
     if (!visible.length) line(box, '当前条件下没有书籍或文件夹。');
     $('shelf-more').hidden = items.length <= limit;
-    $('shelf-more').textContent = folders.length ? '再看 60 项' : '再看 60 本';
+    $('shelf-more').textContent = folders.length && shelfState === 'all' ? '再看 60 项' : '再看 60 本';
   }
   document.querySelectorAll('[data-shelf]').forEach((b) =>
     b.addEventListener('click', () => {
       shelfState = b.dataset.shelf;
+      activeFolderId = null;
       document.querySelectorAll('[data-shelf]').forEach((x) => x.classList.toggle('active', x === b));
       shelf();
     }),
