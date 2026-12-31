@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { dayKey, safeLink } from './domain.mjs';
 import { dedupeBookmarkEntries } from './bookmarks.mjs';
 import { collectDays, validDate } from './review-period.mjs';
-import { states } from './study-schema.mjs';
+import { dialogueChoices, states } from './study-schema.mjs';
 export const digest = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 
 // The connector owns snapshot. Imported material is additive and survives refreshes.
@@ -69,6 +69,7 @@ export function studySources(p) {
       chapter: n.chapter,
       quote: n.quote,
       thought: n.thought,
+      personal: !local && n.type === 'thought' && !!n.thought?.trim(),
       date: d,
       chapterUid: n.chapterUid,
       range: n.range,
@@ -120,6 +121,24 @@ export function studyData(p, cover = () => null) {
     }
     byDiscussion.set(row.ref, row);
     records.push(row);
+  }
+  if (p.study?.dialogues?.length) {
+    const sources = new Map([...notes, ...records].map((n) => [n.ref, n]));
+    for (const d of p.study.dialogues) {
+      const original = sources.get(d.ref);
+      const available = original?.date === d.originalDate;
+      records.push({
+        kind: '时光回信',
+        ref: digest('dialogue', d),
+        linked: available ? d.ref : undefined,
+        bookId: available ? original.bookId : undefined,
+        title: d.title,
+        date: d.date,
+        source: `${d.stance} · 回望 ${d.originalDate}` + (available ? '' : ' · 原记录已不在快照中'),
+        thought: d.reply,
+        letter: d.letter,
+      });
+    }
   }
   for (const a of p.actions ?? []) {
     const b = byDiscussion.get(a.sourceId);
@@ -173,6 +192,7 @@ export function studyData(p, cover = () => null) {
     days,
     records,
     states,
+    dialogueChoices,
     zone: p.settings.timeZone,
     annual: p.annualStats ?? [],
     topics: p.study?.topics ?? [],
@@ -184,6 +204,51 @@ export function studyData(p, cover = () => null) {
       .filter((a) => a.status === 'active')
       .map(({ task, start, end, sourceId }) => ({ task, start, end, sourceId })),
   };
+}
+
+// Match only the reader's own WeRead text. A shared phrase is a lead, not a shared position.
+export function thoughtTrails(notes, today) {
+  const personal = notes
+    .filter((n) => n.personal && (!n.date || n.date <= today))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const sample = personal.slice(0, 500);
+  const index = new Map();
+  const stop = new Set(
+    '自己 我们 你们 他们 这个 那个 这些 那些 什么 为什么 怎么 如何 一个 一种 觉得 认为 还是 有些 有时 有点 其实 应该 必须 时候 这样 那样 很多 可能 可以 不能 不会 不同 不是 就是 只是 没有 但是 所以 因为 如果 然后 已经 比较 需要 知道 能够 看到 事情 对于 关于 现在 一直 非常 真的 今天 这本 作者 书中 阅读 这里 思考 问题 想法 的是 也是 而是 而不是 以及 本身 一下 还有 之前 之后 只有 才能 重要 读书'.split(
+      ' ',
+    ),
+  );
+  const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+  const seen = new Set();
+  for (const n of sample) {
+    const text = n.thought.trim().slice(0, 800);
+    if (seen.has(text) || !n.bookId) continue;
+    seen.add(text);
+    let previous = '';
+    for (const { segment: word, isWordLike } of segmenter.segment(text)) {
+      if (!isWordLike || stop.has(word) || !/^(?:\p{Script=Han}{2,10}|[A-Za-z]{4,24})$/u.test(word)) {
+        previous = '';
+        continue;
+      }
+      for (const phrase of previous ? [previous + word, word] : [word]) {
+        if (!index.has(phrase)) index.set(phrase, new Map());
+        const byBook = index.get(phrase);
+        if (!byBook.has(n.bookId)) byBook.set(n.bookId, n.ref);
+      }
+      previous = word;
+    }
+  }
+  const trails = [];
+  const ranked = [...index]
+    .filter(([, byBook]) => byBook.size > 1)
+    .sort(([a, x], [b, y]) => y.size - x.size || b.length - a.length);
+  for (const [phrase, byBook] of ranked) {
+    const refs = [...byBook.values()].slice(0, 3).reverse();
+    if (trails.some((t) => t.phrase.includes(phrase) || refs.every((id) => t.refs.includes(id)))) continue;
+    trails.push({ phrase, refs });
+    if (trails.length === 6) break;
+  }
+  return { trails, sampled: sample.length };
 }
 
 // Ephemeral review projection, never written back to the connector snapshot.

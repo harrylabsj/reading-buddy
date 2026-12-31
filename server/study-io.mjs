@@ -5,7 +5,7 @@ import { dayKey, safeLink } from './domain.mjs';
 import { validDate } from './review-period.mjs';
 import { literal } from './reading-journey.mjs';
 import { invalid } from './cross-read.mjs';
-import { studySchema, annotations, references } from './study-schema.mjs';
+import { studySchema, annotations, references, dialogueChoices } from './study-schema.mjs';
 import { studyData, digest } from './study.mjs';
 
 const local = z.string().min(1).max(4096);
@@ -245,6 +245,7 @@ function vaultFiles(rows, question, books) {
     for (const [k, label] of Object.entries({
       quote: '摘录',
       thought: '我的记录',
+      letter: '写给当时的我',
       question: '问题',
       reason: '我的思路',
       ai: 'AI 建议',
@@ -318,6 +319,30 @@ export function studyPlan(p, raw, identity) {
         return { title, date, kind, source };
       }),
     };
+  } else if (req.kind === 'dialogue') {
+    const original = pick(req.ref);
+    const hasThought = !!original.thought?.trim();
+    if (
+      !['笔记', '书评', '共读'].includes(original.kind) ||
+      original.date !== req.originalDate ||
+      original.date >= day ||
+      (!hasThought && !original.quote?.trim())
+    )
+      invalid('请选择有明确过去日期的划线、想法或共读记录。');
+    if (!dialogueChoices[hasThought ? 'thought' : 'quote'].includes(req.stance))
+      invalid('请按原记录选择回应，只有划线时不能推断当年的立场。');
+    const { kind, ...input } = req;
+    const item = { ...input, date: day, title: original.title };
+    const duplicate = s.dialogues.some(
+      (d) =>
+        d.ref === item.ref &&
+        d.date === day &&
+        d.stance === item.stance &&
+        d.reply === item.reply &&
+        d.letter === item.letter,
+    );
+    if (!duplicate) s.dialogues.push(item);
+    details = { kind, ...item, added: duplicate ? 0 : 1 };
   } else if (req.kind === 'topic') {
     req.topic.refs.forEach(pick);
     s.topics.push({ ...req.topic, date: day });
@@ -351,26 +376,33 @@ export function studyPlan(p, raw, identity) {
 
 // Resolve only explicitly chosen evidence, with a shared bound on model-visible text.
 export function selectedEvidence(profile, raw) {
-  const { refs } = z.object({ refs: references }).strict().parse(raw);
+  const { refs, thoughtsOnly } = z
+    .object({ refs: references, thoughtsOnly: z.literal(true).optional() })
+    .strict()
+    .parse(raw);
   if (refs.length > 10) invalid('每次最多讨论十条证据。');
   const data = studyData(profile);
   const byRef = new Map([...data.notes, ...data.records].map((r) => [r.ref, r]));
   return refs.map((ref) => {
     const row = byRef.get(ref) ?? invalid('来源不存在或已变更，请重新选材。');
+    if (thoughtsOnly && !row.personal) invalid('仅可提炼当前空间微信读书里的个人想法。');
     let remaining = Math.min(3600, Math.floor(12000 / refs.length));
     const result = { ref, date: row.date, kind: row.kind, truncated: false };
-    for (const key of [
-      'title',
-      'source',
-      'chapter',
-      'thought',
-      'quote',
-      'question',
-      'next',
-      'reason',
-      'ai',
-      'body',
-    ]) {
+    for (const key of thoughtsOnly
+      ? ['title', 'chapter', 'thought']
+      : [
+          'title',
+          'source',
+          'chapter',
+          'thought',
+          'letter',
+          'quote',
+          'question',
+          'next',
+          'reason',
+          'ai',
+          'body',
+        ]) {
       const value = row[key];
       if (!value) continue;
       result[key] = value.slice(

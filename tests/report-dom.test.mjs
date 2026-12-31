@@ -21,6 +21,12 @@ class El{
   setAttribute(k,v){this.attributes[k]=String(v);if(k.startsWith('data-')){const key=k.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase());this.dataset[key]=String(v);}}
   getAttribute(k){return this.attributes[k];}
   appendChild(n){n.parent=this;this.children.push(n);return n;}
+  get parentElement(){return this.parent;}
+  get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
+  after(n){
+    if(n.parent)n.parent.children.splice(n.parent.children.indexOf(n),1);
+    n.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this)+1,0,n);
+  }
   replaceWith(n){if(!this.parent)return;const i=this.parent.children.indexOf(this);if(i>=0){this.parent.children[i]=n;n.parent=this.parent;}}
   addEventListener(t,fn){(this.listeners[t]??=[]).push(fn);}
   get classList(){const el=this;return{toggle(c,force){const set=new Set((el.className||'').split(/\s+/).filter(Boolean));const on=force===undefined?!set.has(c):!!force;on?set.add(c):set.delete(c);el.className=[...set].join(' ');return on;},add(c){this.toggle(c,true);},remove(c){this.toggle(c,false);},contains(c){return (el.className||'').split(/\s+/).includes(c);}};}
@@ -189,6 +195,7 @@ test('report UI: malicious note payload is present only as inert text; links and
   assert.ok(list.textContent.includes('<img src=x onerror=alert(1)>'));
   const liveTags=[];list.walk(el=>{if(['SCRIPT','IFRAME','IMG'].includes(el.tagName))liveTags.push(el.tagName);});
   assert.deepEqual(liveTags,[],'笔记区域不得生成 script/iframe/img 元素');
+  switchShelf(document,'封面');
   // 封面白名单：不允许的 https 主机与 javascript: 协议都用占位符
   assert.ok(!list.textContent.includes('https://evil.example.com/x'),'恶意 deepLink 不得以链接形式出现');
   // 书架中的坏封面/坏链接（包括 6/7/8 字符和 12 字符短域名绕过回归）
@@ -234,7 +241,8 @@ test('reader UI book and note entry create scoped requests, empty views do not f
  const p=syntheticProfile();p.readerDiscoveries=[];
  const {document}=renderReport(p,{mode:'live'});
  const shelf=document.getElementById('shelf-grid'),book=shelf.children.find(c=>c.tagName==='ARTICLE');
- fire(book.children.find(c=>c.className==='reader-entry'),'click');
+ fire(book.children.find(c=>c.className==='volume'),'click');
+ clickText(document.getElementById('shelf-pick'),'找这本书的读友');
  assert.ok(document.getElementById('page-readers').classList.contains('active'));
  assert.ok(document.getElementById('reader-request').value.includes('进度之书'));
  assert.ok(document.getElementById('reader-grid').textContent.includes('还没有读友发现记录'));
@@ -247,6 +255,21 @@ test('reader content and AI reasons render as text and unsafe links never appear
  const p=syntheticProfile(),s=demoReaders();s.demo=false;s.candidates[0].content='<img src=x onerror=alert(1)> </script><script>bad()</script>';s.candidates[0].url='javascript:alert(1)';p.readerDiscoveries=[s];
  const {document}=renderReport(p,{mode:'live'}),grid=document.getElementById('reader-grid');assert.ok(grid.textContent.includes('<img src=x'));
  const dangerous=[];grid.walk(el=>{if(['SCRIPT','IFRAME','IMG'].includes(el.tagName)||el.href?.startsWith('javascript:'))dangerous.push(el);});assert.equal(dangerous.length,0);
+});
+
+test('workspace feedback is one opt-in footer mailto with no reader data',()=>{
+  const p=syntheticProfile();
+  p.snapshot.notes[0].deepLink='mailto:other@example.org?bcc=untrusted';
+  for(const offlineExpert of [true,false])for(const mode of ['live','demo']){
+    const {document,opened}=renderReport(p,{offlineExpert,mode});
+    const links=document.querySelectorAll('a[href]').filter(n=>n.getAttribute('href').startsWith('mailto:'));
+    assert.equal(links.length,1);
+    const [link]=links;
+    assert.equal(link.parentElement.tagName,'FOOTER');
+    assert.equal(link.textContent,'邮件反馈');
+    assert.equal(decodeURIComponent(link.getAttribute('href')),'mailto:1711496337@qq.com?subject=读书搭子使用反馈');
+    assert.deepEqual(opened,[]);
+  }
 });
 
 test('workspace uses Beijing time across midnight and puts the backup notice below the footer',()=>{
@@ -382,6 +405,10 @@ test('workspace offers a fictional example only as an option and changes entry p
 });
 
 function findIn(root,fn){let match;root.walk(node=>{if(!match&&fn(node))match=node;});assert.ok(match,'missing node: '+fn);return match;}
+function switchShelf(document,view){
+ const select=findIn(document.getElementById('shelf-options'),n=>n.getAttribute('aria-label')==='书架视图');
+ select.value=view;fire(select,'change');
+}
 function clickText(box,text){fire(findIn(box,n=>n.tagName==='BUTTON'&&n.textContent===text),'click');}
 test('studio: actual dates, missing time, resumable selection, chapter filters and year wall',()=>{
  const p=syntheticProfile(),s=p.snapshot,today=s.weekly.end,yesterday=new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
@@ -392,9 +419,9 @@ test('studio: actual dates, missing time, resumable selection, chapter filters a
  assert.match(get('home').textContent,/今日时长未记录[\s\S]*那年今日[\s\S]*一年前的私人原话/);
  clickText(get('home'),'单书档案');clickText(get('archive'),'我的想法');assert.match(get('archive').textContent,/一年前的私人原话/);
  const chapter=findIn(get('archive'),n=>n.getAttribute('aria-label')==='章节');chapter.value='第二章';fire(chapter,'change');assert.doesNotMatch(get('archive').textContent,/我的想法同在/);
- clickText(get('archive'),'选入主题');tab('topics');assert.match(get('topics').textContent,/已选择 1 条/);
+ clickText(get('archive'),'选入主题');tab('topics');clickText(get('topics'),'整理已选的 1 条材料 →');assert.match(get('topics').textContent,/已选择 1 条/);
  const q=findIn(get('topics'),n=>n.placeholder==='给这组材料一个问题');q.value='还有其他解释吗？';clickText(get('topics'),'预览并保存主题');assert.match(get('request-text').value,/还有其他解释吗/);assert.doesNotMatch(get('request-text').value,/一年前的私人原话/);
- tab('calendar');clickText(get('calendar'),'那年今日');assert.match(get('journal').textContent,/一年前的私人原话/);
+ tab('today');clickText(get('home'),'回看那一天');assert.match(get('journal').textContent,/一年前的私人原话/);
  tab('stats');assert.match(get('stats').textContent,/逐日已记录0 分钟/);assert.match(get('stats').textContent,/没有该年度的分书时长/);
  clickText(get('stats'),'年度书墙');assert.match(get('shelf-grid').textContent,/已读完之书/);assert.doesNotMatch(get('shelf-grid').textContent,/进度之书/);
  get('global').value='一年前的私人原话';fire(get('global'),'input');assert.match(get('search-results').textContent,/1 项匹配/);
@@ -405,6 +432,7 @@ test('studio: question history is evidence based and distinguishes discussion fr
  p.bookmarkEntries.push({...first,key:'manual-other',id:'b'.repeat(64),title:'另一册',savedAt:'2025-01-05T04:00:00Z',judgment:'不同判断'});
  const {document}=renderReport(p,{offlineExpert:true,mode:'live'});const get=id=>document.getElementById(id);
  fire(document.querySelectorAll('[data-tab]').find(b=>b.dataset.tab==='topics'),'click');
+ clickText(get('topics'),'问题库与跨书对照 →');
  const text=get('topics').textContent;assert.match(text,/2025-01-05[\s\S]*2026-12-11/);assert.match(text,/主题关系画布/);assert.match(text,/不同判断/);
  clickText(get('topics'),'载入这组证据');assert.match(get('topics').textContent,/已选择 2 条/);assert.match(get('topics').textContent,/AI 建议：模型判断/);assert.doesNotMatch(get('topics').textContent,/原文：模型判断|原文：不同判断/);
 });
@@ -417,4 +445,170 @@ test('studio: large local library stays paged and never embeds a remote cover',(
  assert.doesNotMatch(html,/wf.qpic.cn|<img[^>]*src="https?:/);
  const search=document.getElementById('shelf-search');search.value='合成书-9999';fire(search,'input');
  assert.equal(document.getElementById('shelf-grid').children.length,1);
+});
+
+test('studio: past-self dialogue branches, scopes the handoff and reopens saved letters', async()=>{
+ const {studyPlan}=await import('../server/study-io.mjs');
+ const p=syntheticProfile(),n=p.snapshot.notes[1];
+ n.date=(Number(n.date.slice(0,4))-4)+n.date.slice(4);n.thought='那时我相信要赶快';
+ const {document,opened}=renderReport(p,{offlineExpert:true,mode:'live'}),get=id=>document.getElementById(id);
+ const home=get('home'),page=get('archive');
+ clickText(home,'和过去的自己聊聊');clickText(page,'我依然认同');assert.match(page.textContent,/更相信当时的判断/);
+ clickText(page,'我的看法变了');assert.match(page.textContent,/哪件事让你改变了看法/);
+ clickText(page,'预览保存回信');assert.match(page.textContent,/请写下一句自己的想法/);assert.equal(get('request-text').value,'');
+ const input=label=>findIn(page,n=>n.getAttribute('aria-label')===label);
+ const reply=input('写下现在的想法');reply.value='现在愿意等一等';fire(reply,'input');
+ clickText(page,'再问我一句');const letter=input('写给当时的我，选填');assert.equal(letter.parent.hidden,false);
+ letter.value='请慢一点</script><script>oops()</script>';fire(letter,'input');
+ clickText(page,'回到今日阅读');clickText(home,'和过去的自己聊聊');assert.equal(input('写下现在的想法').value,reply.value);
+ clickText(page,'去 WorkBuddy 续聊');const chat=get('request-text').value;
+ assert.match(chat,/本轮私密.*study read.*不要联网、保存或开启记忆/);assert.match(chat,/现在愿意等一等/);
+ assert.doesNotMatch(chat,/那时我相信要赶快|原文与想法同在|study apply/);
+ clickText(page,'预览保存回信');const req=JSON.parse(get('request-text').value.split('\n').at(-1));
+ assert.ok(chat.includes(req.ref));assert.equal(req.originalDate,n.date);assert.equal(req.stance,'我的看法变了');assert.equal(req.letter,letter.value);
+ assert.deepEqual(opened,[]);assert.equal(p.study,undefined);
+ const plan=studyPlan(p,req,'A');plan.apply(plan.revision);
+ const updated=renderReport(p,{offlineExpert:true,mode:'live'}).document;
+ clickText(updated.getElementById('home'),'和过去的自己聊聊');
+ assert.match(updated.getElementById('archive').textContent,/那时我相信要赶快[\s\S]*这些年，我写下的回信[\s\S]*请慢一点/);
+});
+
+test('studio: quote-only memories do not assume agreement; today and undated are not memories',()=>{
+ const p=syntheticProfile();p.snapshot.notes=p.snapshot.notes.slice(0,1);
+ const render=()=>renderReport(p,{offlineExpert:true}).document;
+ for(const date of [p.snapshot.weekly.end,'']){
+   p.snapshot.notes[0].date=date;
+   assert.doesNotMatch(render().getElementById('home').textContent,/和过去的自己聊聊|我依然认同/);
+ }
+ p.snapshot.notes[0].date='2001-02-03';const doc=render(),page=doc.getElementById('archive');
+ clickText(doc.getElementById('home'),'和过去的自己聊聊');
+ assert.doesNotMatch(page.textContent,/我依然认同|我的看法变了/);assert.match(page.textContent,/没有记录你的看法/);
+ clickText(page,'今天我有不同看法');assert.match(page.textContent,/可能不成立/);
+ clickText(page,'还没想好');assert.match(page.textContent,/犹豫的是哪一点/);
+ clickText(page,'去 WorkBuddy 续聊');assert.match(doc.getElementById('request-text').value,/^仅演示/);
+});
+
+test('studio: physical shelf opens local book details inline; changing filters or views clears selection',()=>{
+ const p=syntheticProfile();
+ const {document,opened,html}=renderReport(p,{mode:'live',offlineExpert:true});
+ const get=id=>document.getElementById(id), grid=get('shelf-grid'), pick=get('shelf-pick');
+ const menu=findIn(get('shelf-options'),n=>n.getAttribute('aria-label')==='书架视图');
+ assert.equal(menu.value,'实体书架');assert.equal(menu.children.length,5);
+ assert.ok(grid.classList.contains('physical'));
+ grid.children.forEach((c,i)=>c.offsetTop=Math.floor(i/3)*150);
+ const face=grid.children[0].children[0],second=grid.children[1].children[0];
+ assert.match(face.style.backgroundImage,/data:image\/svg\+xml/);
+ assert.doesNotMatch(face.style.backgroundImage,/进度之书|作者甲|qpic/);
+ fire(face,'click');assert.deepEqual(opened,[]);
+ assert.equal(face.getAttribute('aria-pressed'),'true');assert.equal(grid.children[3],pick);
+ assert.match(pick.textContent,/进度之书.*已读 42%.*4 条本地笔记/);
+ assert.equal(findIn(pick,n=>n.tagName==='A').href,p.snapshot.books[0].deepLink);
+ clickText(pick,'单书档案');assert.match(get('archive').textContent,/我和这本书的关系/);
+ clickText(get('archive'),'‹ 我的书房');fire(second,'click');
+ assert.equal(face.getAttribute('aria-pressed'),'false');assert.match(pick.textContent,/进度未记录/);
+ assert.doesNotMatch(pick.textContent,/回到原文/);
+ fire(second,'click');assert.ok(pick.hidden);assert.equal(grid.children.length,60);
+ fire(face,'click');fire(document.querySelectorAll('[data-shelf]').find(n=>n.dataset.shelf==='finished'),'click');
+ assert.ok(pick.hidden);assert.equal(grid.children.length,1);assert.match(grid.textContent,/已读完之书/);
+ for(const [view,cls] of [['详情卡片','cards'],['列表','rows'],['实体书架','physical']]){
+   switchShelf(document,view);assert.ok(grid.classList.contains(cls));
+ }
+ assert.doesNotMatch(html,/wf.qpic.cn|<img[^>]+src="http/);
+});
+
+test('studio: search fields are hidden without hiding the shelf filters or mobile stats',()=>{
+ const {document}=renderReport(syntheticProfile(),{offlineExpert:true});const get=id=>document.getElementById(id);
+ assert.notEqual(get('global').getAttribute('hidden'),undefined);
+ for(const id of ['shelf-search','notes-search'])assert.notEqual(get(id).parent.getAttribute('hidden'),undefined);
+ assert.ok(findIn(get('note-options'),n=>n.placeholder==='筛选主题').hidden);
+ fire(document.querySelectorAll('[data-tab]').find(b=>b.dataset.tab==='topics'),'click');
+ clickText(get('topics'),'问题库与跨书对照 →');
+ assert.ok(findIn(get('topics'),n=>n.placeholder==='搜索长期问题').hidden);
+ assert.match(get('shelf-options').textContent,/筛选与排序/);
+ assert.ok(document.querySelectorAll('[data-tab]').some(b=>b.dataset.tab==='stats'&&b.textContent==='统计'));
+});
+
+function openStudyPage(profile,page){
+ const {document,opened,html}=renderReport(profile,{mode:'live',offlineExpert:true});
+ const get=id=>document.getElementById(id),tab=id=>fire(document.querySelectorAll('[data-tab]').find(b=>b.dataset.tab===id),'click');
+ tab(page);
+ return {get,tab,opened,data:JSON.parse(html.match(/window\.__READING_REPORT__=(.*);<\/script>/)[1])};
+}
+
+test('studio: thinking starts with cross-book reader words and saves only the chosen judgment and refs',async()=>{
+ const p=syntheticProfile(),s=p.snapshot,seed=s.notes[1];
+ s.notes=[{...seed,date:'2023-02-01',thought:'等待，是把时间还给别人。',quote:'不随提炼发送的书摘'},
+  {...seed,id:'second',date:'2024-02-01',bookId:'b',title:'潮汐表',thought:'有些等待，本身就是在做准备。'},
+  {...s.notes[0],quote:'等待的书中原文'}];
+ const {get,opened,data}=openStudyPage(p,'topics'),box=get('topics');
+ assert.match(box.textContent,/跨书线索 · 2 本书.*「等待」.*把时间还给别人.*潮汐表.*在做准备/s);
+ assert.doesNotMatch(box.textContent,/书中原文|不随提炼|主题关系画布|预览并保存主题/);
+ const refs=data.notes.slice(0,2).map(n=>n.ref);
+ clickText(box,'请搭子提炼');const request=get('request-text').value;
+ assert.ok(request.includes(JSON.stringify({refs,thoughtsOnly:true})));
+ assert.match(request,/AI 提炼 · 待我确认/);assert.doesNotMatch(request,/时间还给别人|在做准备|书摘/);
+ clickText(box,'写下我的判断');
+ const text=findIn(box,n=>n.getAttribute('aria-label')==='我的判断');text.value='我可以先准备，不急着要回答。';fire(text,'input');
+ const title=findIn(box,n=>n.placeholder==='给这条思考起个名字');title.value='等与不等';fire(title,'input');
+ clickText(box,'预览保存思考');const payload=JSON.parse(get('request-text').value.split('\n').at(-1));
+ assert.deepEqual(payload,{kind:'topic',topic:{question:title.value,now:text.value,state:'已有初步判断',refs}});
+ assert.deepEqual(opened,[]);assert.equal(p.study,undefined);
+ const {studyPlan}=await import('../server/study-io.mjs');const plan=studyPlan(p,payload,'test');plan.apply(plan.revision);
+ assert.match(openStudyPage(p,'topics').get('topics').textContent,/我留下的思考.*等与不等.*不急着要回答/s);
+});
+
+test('studio: single idea, no personal thoughts and manual selection across different wording',()=>{
+ const p=syntheticProfile(),s=p.snapshot,[quote,seed]=s.notes;
+ s.notes=[quote,{...seed,date:'2999-01-01'}];
+ assert.match(openStudyPage(p,'topics').get('topics').textContent,/仅凭划线/);
+ s.notes.push({...seed,id:'undated',date:''});
+ assert.match(openStudyPage(p,'topics').get('topics').textContent,/从一句想法开始.*日期未记录/s);
+ s.notes=Array.from({length:11},(_,i)=>({...seed,id:'t'+i,thought:i?'停一下。'+i:'先听听。'}));
+ const {get,data}=openStudyPage(p,'topics'),box=get('topics');
+ assert.doesNotMatch(box.textContent,/跨书线索/);
+ const chooser=findIn(box,n=>n.className==='thought-picker');clickText(chooser,'继续展开');
+ const checks=[];chooser.walk(n=>{if(n.type==='checkbox')checks.push(n);});assert.equal(checks.length,11);
+ for(const c of checks){c.checked=true;fire(c,'change');}
+ assert.equal(checks[10].checked,false);assert.match(chooser.textContent,/最多选 10 条/);
+ for(const c of checks.slice(2,10)){c.checked=false;fire(c,'change');}
+ clickText(chooser,'放在一起读');assert.match(box.textContent,/我选的想法/);
+ clickText(box,'请搭子提炼');assert.ok(get('request-text').value.includes(JSON.stringify({refs:[data.notes[1].ref,data.notes[0].ref],thoughtsOnly:true})));
+ clickText(box,'回到推荐');assert.equal(get('handoff').hidden,true);
+});
+
+test('studio: notes lists ten dated entries only, prioritizes reader words, links full source and back',()=>{
+ const p=syntheticProfile(),s=p.snapshot,[seed]=s.notes;
+ s.notes=Array.from({length:13},(_,i)=>({...seed,id:String(i),quote:'原文第'+(i+1)+'条',date:'2023-01-'+String(i+1).padStart(2,'0')}));
+ Object.assign(s.notes[12],{type:'thought',thought:'最近的个人想法'});
+ s.notes.push({...seed,id:'missing',date:''},{...seed,id:'future',date:'2999-01-01'});
+ const {get}=openStudyPage(p,'notes'),list=get('recent-notes');
+ assert.equal(list.children.length,10);
+ assert.deepEqual(list.children.map(n=>n.children[0].textContent),s.notes.slice(3,13).reverse().map(n=>n.date));
+ assert.match(list.textContent,/最近的个人想法.*原文第12条/s);
+ assert.doesNotMatch(get('page-notes').textContent,/原文第13条|原文第3条|划线的原文|卡片正文|选择材料|继续展开/);
+ fire(list.children[0],'click');assert.match(get('archive').textContent,/原文第13条/);
+ clickText(get('archive'),'‹ 笔记');assert.ok(get('page-notes').classList.contains('active'));
+});
+
+test('studio: today alone features the daily question, day review keeps the original discussion',()=>{
+ const p=syntheticProfile();p.bookmarkEntries=[{...readingProfile().bookmarkEntries[0],savedAt:p.snapshot.syncedAt,question:'什么时候应该先听？'}];
+ const {get,tab}=openStudyPage(p,'today');assert.match(get('home').textContent,/今日一问.*什么时候应该先听/s);
+ clickText(get('home'),'打开今日卡片');assert.match(get('journal').textContent,/什么时候应该先听/);
+ assert.doesNotMatch(get('page-calendar').textContent,/今日一问|下次接续|那年今日|今天/);
+ tab('today');clickText(get('home'),'什么时候应该先听？');assert.match(get('topics').textContent,/主题关系画布/);
+ assert.doesNotMatch(openStudyPage(syntheticProfile(),'today').get('home').textContent,/今日一问/);
+});
+
+test('studio: growth is hidden without leaving navigation, local files or dangling home links',()=>{
+ const profile=syntheticProfile();
+ for(const offlineExpert of [true,false]){
+  const {document,html}=renderReport(profile,{offlineExpert});
+  assert.ok(!document.querySelectorAll('[data-tab]').some(b=>b.dataset.tab==='growth'));
+  assert.notEqual(document.getElementById('page-growth').getAttribute('hidden'),undefined);
+  assert.doesNotMatch(html,/本地资料与 Obsidian|导入指南|导出选定证据|go\('growth'\)/);
+ }
+ const {get}=openStudyPage(profile,'today');
+ assert.match(get('page-growth').textContent,/私人阅读教练.*复制规划提问/s);
+ const p=readingProfile();p.bookmarkEntries=[];
+ assert.doesNotMatch(openStudyPage(p,'today').get('home').textContent,/导入指南|本地 Markdown/);
 });

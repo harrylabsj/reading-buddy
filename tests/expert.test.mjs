@@ -61,6 +61,8 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   assert.ok(skill.includes('version: '+manifest.version));
   for(const text of [agent,skill])assert.match(text,/微信读书 API \*\*零请求\*\*/);
   for(const guide of [agent,skill]){
+    assert.ok(guide.includes('读书搭子的反馈邮箱是 '+manifest.author.email));
+    assert.match(guide,/仅当读者主动询问.*邮件反馈.*不代发邮件/);
     for(const token of ['-2038','reading_weread_confirm_recovery','taskId','reading_weread_status','cacheAvailable=true','reading_weread_cache','reading_weread_sync','reading_weread_notes','reading_weread_sync_year'])
       assert.ok(guide.includes(token),'专家必须保留直连、缓存和单书增量入口 '+token);
   }
@@ -1301,17 +1303,28 @@ annualSeconds: 3600
  assert.equal(run(['books']).total,2);
  assert.equal(run(['notes','test-study','--list']).totalLoaded,2);
  const read=run(['study','read'],{refs:[n.ref]});assert.equal(read.items[0].thought,n.thought);assert.doesNotMatch(JSON.stringify(read),/日记摘录/);
+ run(['study','read'],{refs:[n.ref],thoughtsOnly:true},2); // Markdown 不是微信读书个人想法
  run(['study','read'],{refs:[n.ref]},2,'b');
  const scope=run(['review','--period','custom','--start','2026-01-01','--end','2026-01-03']);
  assert.equal(scope.availableNotes,3);assert.equal(scope.stats.recordedSeconds,4320);
  const topic={kind:'topic',topic:{question:'风从哪里来？',refs:[n.ref],state:'等待更多证据'}};
  apply(topic,preview(topic).revision);assert.equal(data().topics[0].question,topic.topic.question);
+ const dialogue={kind:'dialogue',ref:n.ref,originalDate:n.date,stance:'我的看法变了',reply:'这次先试试看',letter:'写给当时的自己'};
+ const previewLetter=preview(dialogue);assert.equal(previewLetter.details.originalDate,n.date);
+ assert.doesNotMatch(report(),/这次先试试看/);
+ run(['study','apply','--revision',previewLetter.revision],dialogue,2);
+ apply({...dialogue,reply:'换了回答'},previewLetter.revision,2);
+ apply(dialogue,previewLetter.revision,2,'b');
+ apply(dialogue,previewLetter.revision);
+ const saved=data().records.find(row=>row.kind==='时光回信');assert.equal(saved.linked,n.ref);assert.equal(saved.letter,dialogue.letter);
+ assert.equal(preview(dialogue).details.added,0);
+ assert.doesNotMatch(JSON.stringify(run(['study','read'],{refs:[n.ref]})),/这次先试试看/);
  const exp={kind:'export',directory:vault,refs:[n.ref],question:'../测试]] ![[bad'};
  const plan=preview(exp);assert.deepEqual(readdirSync(vault),[]);
  apply({...exp,refs:[d.notes[0].ref]},plan.revision,2);assert.deepEqual(readdirSync(vault),[]);
  apply(exp,plan.revision);const target=plan.details.target,files=readdirSync(target);
  assert.ok(files.length>=7);const body=files.map(file=>readFileSync(join(target,file),'utf8')).join('\n');
- assert.match(body,/只有选中的想法/);assert.doesNotMatch(body,/日记摘录|!\[\[bad|bad\(\)|profile-|consent/);
+ assert.match(body,/只有选中的想法/);assert.doesNotMatch(body,/日记摘录|这次先试试看|写给当时的自己|!\[\[bad|bad\(\)|profile-|consent/);
  for(const [,k] of body.matchAll(/\[\[([^\]]+)\]\]/g))assert.ok(files.includes(k+'.md'));
  assert.equal(statSync(target).mode&0o777,0o700);assert.equal(statSync(join(target,files[0])).mode&0o777,0o600);
  apply(exp,plan.revision,2);assert.equal(readFileSync(book,'utf8'),content);
