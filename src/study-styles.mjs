@@ -2434,4 +2434,14 @@ th {
     font-size: 10px;
   }
 }
+.ai-insight-item {
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.ai-insight-item:first-of-type {
+  padding-top: 4px;
+  margin-top: 8px;
+  border-top: 0;
+}
 `;

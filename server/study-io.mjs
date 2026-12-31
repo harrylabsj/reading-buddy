@@ -16,7 +16,7 @@ import { dayKey, safeLink } from './domain.mjs';
 import { validDate } from './review-period.mjs';
 import { literal } from './reading-journey.mjs';
 import { invalid } from './cross-read.mjs';
-import { studySchema, annotations, references } from './study-schema.mjs';
+import { aiInsightSchema, studySchema, annotations, references } from './study-schema.mjs';
 import { studyData, digest, rememberNoteKeys } from './study.mjs';
 
 const local = z.string().min(1).max(4096);
@@ -504,4 +504,84 @@ export function selectedEvidence(profile, raw) {
     }
     return result;
   });
+}
+
+const thoughtCue = /但是|其实|不过|所以|本质|意味着|如果|为什么|反而|然而|难道|或许|相比/;
+const isWeReadBookReview = (n) =>
+  n.kind === '书评' || (!n.quote?.trim() && !n.chapter?.trim() && n.chapterUid == null && !n.range);
+
+// Sample bounded non-review personal thoughts across books for LLM-driven insight synthesis.
+export function sampleThoughts(profile, raw = {}) {
+  const { limit, perBook } = z
+    .object({
+      limit: z.number().int().min(1).max(30).default(24),
+      perBook: z.number().int().min(1).max(6).default(3),
+    })
+    .strict()
+    .parse(raw ?? {});
+  const today = dayKey(new Date(), profile.settings.timeZone);
+  const data = studyData(profile);
+  const eligible = data.notes.filter(
+    (n) => n.personal && (!n.date || n.date <= today) && !isWeReadBookReview(n),
+  );
+  const score = (n) => {
+    const t = n.thought.trim();
+    return (/[？?]/.test(t) ? 60 : 0) + (thoughtCue.test(t) ? 35 : 0) + Math.min(t.length, 240) * 0.4;
+  };
+  const ranked = eligible
+    .slice()
+    .sort((a, b) => score(b) - score(a) || String(b.date || '').localeCompare(String(a.date || '')));
+  const byBook = new Map();
+  const picked = [];
+  let budget = 7000;
+  for (const n of ranked) {
+    if (picked.length >= limit || budget <= 120) break;
+    const count = byBook.get(n.bookId) || 0;
+    if (count >= perBook) continue;
+    byBook.set(n.bookId, count + 1);
+    const full = n.thought.trim();
+    const maxLen = Math.min(280, budget);
+    const thought = full.slice(0, maxLen);
+    budget -= thought.length;
+    picked.push({
+      ref: n.ref,
+      bookId: n.bookId,
+      title: String(n.title || '').slice(0, 80),
+      chapter: String(n.chapter || '').slice(0, 80),
+      date: n.date || '',
+      thought,
+      truncated: full.length > thought.length,
+    });
+  }
+  return {
+    sampled: picked.length,
+    totalEligible: eligible.length,
+    booksCovered: new Set(picked.map((x) => x.bookId)).size,
+    items: picked,
+  };
+}
+
+// Persist LLM-synthesized draft questions (explicitly labeled ai-draft; never overwrites user topics).
+export function saveAiInsights(profile, raw) {
+  const draftItem = aiInsightSchema.omit({ date: true, source: true });
+  const { items } = z
+    .object({ items: z.array(draftItem).min(1).max(6) })
+    .strict()
+    .parse(raw);
+  const today = dayKey(new Date(), profile.settings.timeZone);
+  const data = studyData(profile);
+  const byRef = new Map(data.notes.filter((n) => n.personal).map((n) => [n.ref, n]));
+  const s = studySchema.parse(profile.study ?? {});
+  const nextItems = items.map((item) => {
+    for (const id of item.refs) if (!byRef.has(id)) invalid('提炼依据必须来自当前空间的微信读书个人想法。');
+    return { ...item, date: today, source: 'ai-draft' };
+  });
+  s.aiInsights = nextItems;
+  rememberNoteKeys(s, data.notes);
+  profile.study = studySchema.parse(s);
+  return {
+    count: nextItems.length,
+    date: today,
+    items: nextItems.map(({ question, kind, refs }) => ({ question, kind, refCount: refs.length })),
+  };
 }

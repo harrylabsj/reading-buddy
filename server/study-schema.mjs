@@ -78,6 +78,21 @@ const importedNote = z.object({
   deepLink: z.string().max(3000).nullable(),
   review: z.boolean(),
 });
+export const aiInsightKinds = ['跨书张力', '反复追问', '观点演变', '深层前提'];
+export const aiInsightSchema = z
+  .object({
+    question: z.string().trim().min(1).max(200),
+    why: z.string().trim().max(400).default(''),
+    kind: z.enum(aiInsightKinds).default('跨书张力'),
+    refs: z
+      .array(ref)
+      .min(1)
+      .max(6)
+      .refine((a) => new Set(a).size === a.length),
+    date: z.iso.date(),
+    source: z.literal('ai-draft').default('ai-draft'),
+  })
+  .strict();
 export const studySchema = z.object({
   books: z.array(importedBook).max(20000).default([]),
   notes: z.array(importedNote).max(100000).default([]),
@@ -89,6 +104,7 @@ export const studySchema = z.object({
     .array(topicSchema.extend({ date: z.iso.date() }))
     .max(1000)
     .default([]),
+  aiInsights: z.array(aiInsightSchema).max(12).default([]),
   dialogues: z
     .array(dialogue.extend({ date: z.iso.date(), title: z.string().max(1000) }))
     .max(10000)

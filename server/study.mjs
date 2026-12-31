@@ -213,6 +213,13 @@ export function studyData(p, cover = () => null) {
     });
   }
   for (const n of notes.concat(records)) if (star.has(n.ref)) n.star = true;
+  const byRef = new Map([...notes, ...records].map((r) => [r.ref, r]));
+  const aiInsights = (p.study?.aiInsights ?? [])
+    .map((item) => ({
+      ...item,
+      refs: item.refs.filter((id) => byRef.has(id)),
+    }))
+    .filter((item) => item.refs.length > 0);
   return {
     books: [...books.values()].map((b) => ({ ...b, cover: cover(b.cover, b.id) })),
     folders: Array.isArray(p.snapshot?.folders) ? p.snapshot.folders : [],
@@ -223,6 +230,7 @@ export function studyData(p, cover = () => null) {
     zone: p.settings.timeZone,
     annual: p.annualStats ?? [],
     topics: p.study?.topics ?? [],
+    aiInsights,
     changedRefs,
     excluded: p.study?.exclude ?? [],
     ten: p.study?.ten ?? {},

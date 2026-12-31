@@ -982,12 +982,12 @@ test('studio: thinking starts with cross-book reader words and saves only the ch
   ];
   const { get, opened, data } = openStudyPage(p, 'topics'),
     box = get('topics');
-  assert.match(box.textContent, /跨书线索 · 2 本书.*「等待」.*把时间还给别人.*潮汐表.*在做准备/s);
-  assert.doesNotMatch(box.textContent, /书中原文|不随提炼|主题关系画布|预览并保存主题/);
+  assert.match(box.textContent, /AI 深度提炼.*让搭子分析笔记并提炼问题/s);
+  assert.doesNotMatch(box.textContent, /跨书线索|书中原文|不随提炼|主题关系画布|预览并保存主题/);
   const refs = data.notes.slice(0, 2).map((n) => n.ref);
   clickText(box, '请搭子提炼');
   const request = get('request-text').value;
-  assert.match(request, /帮我提炼我在.*潮汐表.*2024-02-01.*关于「等待」的 2 条个人想法/);
+  assert.match(request, /帮我提炼我在.*个人想法/);
   assert.match(request, /AI 提炼 · 待我确认/);
   assert.doesNotMatch(request, /study read|thoughtsOnly|[a-f0-9]{64}|时间还给别人|在做准备|书摘/);
   assert.doesNotMatch(box.textContent, /写下我的判断|预览保存思考|草稿仅在本页保留/);
@@ -998,12 +998,25 @@ test('studio: thinking starts with cross-book reader words and saves only the ch
   assert.equal(textareas.length, 0, '思考页不得有草稿文本框');
   assert.deepEqual(opened, []);
   assert.equal(p.study, undefined);
+  // 保存 LLM 提炼的 AI 待确认问题卡，应在顶部展示并支持一键深聊与重新分析
+  const { saveAiInsights, studyPlan } = await import('../server/study-io.mjs');
+  saveAiInsights(p, {
+    items: [
+      {
+        question: '等待究竟是被动消耗，还是主动蓄力？',
+        why: '你在两本书里对「等待」给出了截然不同的态度。',
+        kind: '跨书张力',
+        refs,
+      },
+    ],
+  });
+  const withAi = openStudyPage(p, 'topics').get('topics');
+  assert.match(withAi.textContent, /AI 提炼 · 待你确认.*重新分析最近笔记.*等待究竟是被动消耗，还是主动蓄力？.*接着聊这个问题/s);
   // 已保存的思考仍只读展示；工作台本身不提供新增/编辑表单
   const payload = {
     kind: 'topic',
     topic: { question: '等与不等', now: '我可以先准备，不急着要回答。', state: '已有初步判断', refs },
   };
-  const { studyPlan } = await import('../server/study-io.mjs');
   const plan = studyPlan(p, payload, 'test');
   plan.apply(plan.revision);
   assert.match(openStudyPage(p, 'topics').get('topics').textContent, /我留下的思考.*等与不等.*不急着要回答/s);
@@ -1109,7 +1122,9 @@ test('studio: thinking page surfaces reader questions, deep thoughts, book clust
   ];
   const { get } = openStudyPage(p, 'topics'),
     box = get('topics');
-  assert.match(box.textContent, /留下的问号.*写得最认真.*同书脉络.*跨书碰撞/s);
+  assert.match(box.textContent, /让搭子分析笔记并提炼问题/);
+  assert.match(box.textContent, /留下的问号.*写得最认真.*同书脉络/s);
+  assert.doesNotMatch(box.textContent, /跨书碰撞|跨书线索/);
   assert.match(box.textContent, /熟人社会的信任机制，搬到陌生人城市里为什么会失效？/);
   assert.match(box.textContent, /和搭子顺着问下去/);
   assert.doesNotMatch(box.textContent, /写下「.*」时，我想的是同一件事吗/);
@@ -1120,9 +1135,6 @@ test('studio: thinking page surfaces reader questions, deep thoughts, book clust
   assert.doesNotMatch(deepLeaf.textContent, /长书评之书/);
   clickText(box, '同书脉络');
   assert.match(box.textContent, /《乡土中国》里的反复琢磨.*梳理这本书的思考脉络/s);
-  clickText(box, '跨书碰撞');
-  assert.match(box.textContent, /让搭子挖跨书真问题/);
-  assert.doesNotMatch(box.textContent, /「地方」/);
 });
 
 test('studio: notes lists ten dated entries only, prioritizes reader words, links full source and back', () => {

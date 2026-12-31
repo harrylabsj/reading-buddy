@@ -2303,6 +2303,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
     })
     .sort((a, b) => b.total - a.total || b.latest.localeCompare(a.latest))
     .slice(0, 20);
+  const aiInsights = Array.isArray(D.aiInsights) ? D.aiInsights : [];
   function thinkingView() {
     const box = clear($('topics'));
     heading(box, '思考');
@@ -2310,17 +2311,73 @@ export function mountStudy(D, $, el, go, safe, readers) {
       .filter((t) => !t.auto && t.now)
       .sort((a, b) => b.date.localeCompare(a.date));
     if (ideas.length) {
+      const aiCard = sheet(box, '', 'ai-insights' + (aiInsights.length ? '' : ' is-empty'));
+      const aiHead = add(aiCard, 'div', 'between');
+      line(
+        aiHead,
+        aiInsights.length
+          ? `AI 提炼 · 待你确认 · ${aiInsights[0].date || ''}`
+          : 'AI 深度提炼 · 基于你的真实笔记',
+      );
+      if (aiInsights.length) {
+        button(
+          aiHead,
+          '重新分析最近笔记',
+          () =>
+            ask(
+              '请离线抽样我最近的非书评个人想法，帮我重新提炼 3 个值得持续思考的深度问题，并保存到工作台思考页。',
+            ),
+          'book-link',
+        );
+        for (const item of aiInsights) {
+          const block = add(aiCard, 'div', 'ai-insight-item');
+          const sources = item.refs.map((id) => refs.get(id)).filter(Boolean);
+          const bookNames = unique(sources.map((n) => `《${n.title}》`)).join('、');
+          line(block, [item.kind, bookNames].filter(Boolean).join(' · '));
+          title(block, item.question);
+          if (item.why) line(block, item.why);
+          for (const n of sources.slice(0, 3)) {
+            const leaf = button(block, '', () => showSource(n, 'topics'), 'thought-leaf');
+            add(leaf, 'small', '', `${n.date || '日期未记录'}　《${n.title}》`);
+            add(leaf, 'span', '', brief(n.thought.trim(), 120).text);
+          }
+          const rowTools = tools(block);
+          button(
+            rowTools,
+            '接着聊这个问题',
+            () =>
+              ask(
+                `我想接着聊思考页里提炼的这个问题：「${item.question}」${bookNames ? `（涉及${bookNames}）` : ''}，帮我展开拆解一下。`,
+              ),
+            'pill primary',
+          );
+        }
+      } else {
+        title(aiCard, '让搭子读懂你的笔记，提炼 3 个值得持续思考的问题');
+        line(
+          aiCard,
+          '不再用机械分词凑词。点击下方按钮，读书搭子会在当前对话里离线抽样你最近的个人想法（自动排除长书评），用大模型找出真正有张力、有反差的深度问题并沉淀到这里。',
+        );
+        const aiTools = tools(aiCard);
+        button(
+          aiTools,
+          '让搭子分析笔记并提炼问题',
+          () =>
+            ask(
+              '请离线抽样我最近的非书评个人想法，帮我提炼 3 个值得持续思考的深度问题，并保存到工作台思考页。',
+            ),
+          'pill primary',
+        );
+      }
       const lenses = [];
       if (questionIdeas.length) lenses.push('问号');
       if (deepIdeas.length) lenses.push('长思考');
       if (bookClusters.length) lenses.push('同书脉络');
-      if (trails.length || ideas.length > 1) lenses.push('跨书碰撞');
       if (!thinkLens || !lenses.includes(thinkLens)) thinkLens = lenses[0] || null;
       const lensLabels = {
         问号: '留下的问号',
         长思考: '写得最认真',
         同书脉络: '同书脉络',
-        跨书碰撞: '跨书碰撞',
       };
       const card = sheet(box, '', 'thought-trail');
       if (!customIdeas && lenses.length > 1) {
@@ -2338,7 +2395,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
       let ids = [],
         headline = '',
         kicker = '',
-        highlightPhrase = '',
         canCycle = false,
         cycleLabel = '换一条',
         primaryAction = null,
@@ -2389,19 +2445,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
           label: '梳理这本书的思考脉络',
           prompt: `帮我梳理我在《${cluster.title}》里不同时间写下的这 ${ids.length} 条想法，看看我的关注点和判断有没有变化，先给一句「AI 提炼 · 待我确认」。`,
         };
-      } else if (thinkLens === '跨书碰撞' && trails.length) {
-        const trail = trails[trailIndex % trails.length];
-        ids = trail.refs;
-        highlightPhrase = trail.phrase;
-        kicker = `跨书线索 · ${ids.length} 本书`;
-        headline = `这 ${ids.length} 本书里，你都提到了「${trail.phrase}」`;
-        canCycle = trails.length > 1;
-        cycleLabel = '换一组';
-        refineSubject = `关于「${trail.phrase}」的 ${ids.length} 条个人想法`;
-        primaryAction = {
-          label: '让搭子挖跨书真问题',
-          prompt: `帮我从我最近写的个人想法里，挖一个底层逻辑相通或互相矛盾的跨书真问题（不要只按相同词语匹配），先给一句「AI 提炼 · 待我确认」。`,
-        };
       } else {
         const cur = ideas[trailIndex % ideas.length];
         ids = [cur.ref];
@@ -2410,12 +2453,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
         canCycle = ideas.length > 1;
         cycleLabel = '换一句';
         refineSubject = `这 1 条个人想法`;
-        if (ideas.length > 1) {
-          primaryAction = {
-            label: '让搭子挖跨书真问题',
-            prompt: `帮我从我最近写的个人想法里，挖一个底层逻辑相通或互相矛盾的跨书真问题（不要只按相同词语匹配），先给一句「AI 提炼 · 待我确认」。`,
-          };
-        }
       }
       line(head, kicker);
       if (canCycle)
@@ -2424,7 +2461,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
           cycleLabel,
           () => {
             if (customIdeas) customIdeas = null;
-            else if (thinkLens === '跨书碰撞' && trails.length) trailIndex = (trailIndex + 1) % trails.length;
             else if (thinkLens && thinkLens in thinkCursor) thinkCursor[thinkLens] += 1;
             else trailIndex = (trailIndex + 1) % ideas.length;
             go('topics');
@@ -2437,17 +2473,10 @@ export function mountStudy(D, $, el, go, safe, readers) {
         if (!n) continue;
         const text = n.thought.trim();
         const maxLen = ids.length === 1 ? 220 : 140;
-        const offset = highlightPhrase ? Math.max(0, text.indexOf(highlightPhrase) - 50) : 0;
-        const start = offset && /[\uDC00-\uDFFF]/.test(text[offset]) ? offset - 1 : offset;
-        const excerpt = text.slice(start, start + maxLen).replace(/[\uD800-\uDBFF]$/, '');
+        const excerpt = text.slice(0, maxLen).replace(/[\uD800-\uDBFF]$/, '');
         const leaf = button(card, '', () => showSource(n, 'topics'), 'thought-leaf');
         add(leaf, 'small', '', `${n.date || '日期未记录'}　《${n.title}》`);
-        add(
-          leaf,
-          'span',
-          '',
-          (start ? '…' : '') + excerpt + (start + excerpt.length < text.length ? '…' : ''),
-        );
+        add(leaf, 'span', '', excerpt + (excerpt.length < text.length ? '…' : ''));
       }
       const actions = tools(card);
       if (primaryAction)

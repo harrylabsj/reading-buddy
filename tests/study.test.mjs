@@ -341,3 +341,74 @@ test('bookmark shift and topic stay optional, propagate to studyData, and export
   assert.match(md, /我的判断：后来发现真正重要的判断反而需要停顿。/);
   assert.match(md, /AI 建议（非本人观点）：试着把重要决定推迟 24 小时。/);
 });
+
+test('thinking: sampleThoughts excludes book reviews and saveAiInsights validates refs and persists ai-drafts', async () => {
+  const { sampleThoughts, saveAiInsights } = await import('../server/study-io.mjs');
+  const p = demoProfile(),
+    s = p.snapshot,
+    seed = s.notes[0];
+  s.notes = [
+    {
+      ...seed,
+      type: 'thought',
+      id: 'ok1',
+      bookId: 'b1',
+      title: '书甲',
+      chapter: '第一章',
+      quote: '原文甲',
+      date: '2026-12-01',
+      thought: '为什么我们在面对不确定性时，反而更依赖旧规则？',
+    },
+    {
+      ...seed,
+      type: 'thought',
+      id: 'ok2',
+      bookId: 'b2',
+      title: '书乙',
+      chapter: '第二章',
+      quote: '原文乙',
+      date: '2026-12-02',
+      thought: '其实规则本身不是枷锁，把规则当成唯一答案才是。',
+    },
+    {
+      ...seed,
+      type: 'thought',
+      id: 'rev1',
+      bookId: 'b3',
+      title: '整本书评',
+      chapter: '',
+      quote: '',
+      chapterUid: undefined,
+      range: undefined,
+      date: '2026-12-03',
+      thought: '这是一篇非常长的整本书评。'.repeat(20),
+    },
+  ];
+  const sample = sampleThoughts(p, { limit: 10, perBook: 2 });
+  assert.equal(sample.sampled, 2);
+  assert.equal(sample.booksCovered, 2);
+  assert.ok(sample.items.every((x) => x.title !== '整本书评'));
+  const refs = sample.items.map((x) => x.ref);
+  assert.throws(
+    () =>
+      saveAiInsights(p, {
+        items: [{ question: '假问题', why: '', kind: '跨书张力', refs: ['a'.repeat(64)] }],
+      }),
+    /微信读书个人想法/,
+  );
+  const saved = saveAiInsights(p, {
+    items: [
+      {
+        question: '旧规则在不确定性里究竟是护栏还是枷锁？',
+        why: '两本书里你同时看到了规则的安抚作用与僵化风险。',
+        kind: '跨书张力',
+        refs,
+      },
+    ],
+  });
+  assert.equal(saved.count, 1);
+  const projected = studyData(p).aiInsights;
+  assert.equal(projected.length, 1);
+  assert.equal(projected[0].source, 'ai-draft');
+  assert.deepEqual(projected[0].refs, refs);
+});

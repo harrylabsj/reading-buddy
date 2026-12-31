@@ -479,8 +479,14 @@ export async function runCli(argv,io={}){
       return send({ok:true,...result});
     }
     if(offlineExpert&&cmd==='study'){
-      const {studyPlan,selectedEvidence}=await import('./study-io.mjs');
-      const input=inputJson(),identity=profileFile(mode);
+      const {studyPlan,selectedEvidence,sampleThoughts,saveAiInsights}=await import('./study-io.mjs');
+      const input=providedInput||args.input!==undefined?inputJson():{},identity=profileFile(mode);
+      if(rest[0]==='sample-thoughts')return send({ok:true,...sampleThoughts(readProfile(mode),input)});
+      if(rest[0]==='save-insights'){
+        let saved;
+        storage.updateProfile(mode,p=>{saved=saveAiInsights(p,input);});
+        return send({ok:true,state:'saved',...saved});
+      }
       if(rest[0]==='read')return send({ok:true,items:selectedEvidence(readProfile(mode),input)});
       if(rest[0]==='preview'){
         const {revision,details}=studyPlan(readProfile(mode),input,identity);
