@@ -519,7 +519,9 @@ test('manual co-reading survives a fresh offline session, retry, stale writes an
   assert.equal(workspace.code,0,workspace.stderr);
   const html = readFileSync(workspace.json.path,'utf8');
   assert.ok(html.includes(second.judgment));
-  assert.ok(html.includes('&lt;一封信&gt;'));
+  // The hidden growth panel no longer duplicates the excerpt. It remains escaped in the workspace JSON.
+  assert.ok(html.includes('\\u003c一封信>'));
+  assert.ok(!html.includes('id="page-growth"'));
   assert.ok(!html.includes('<一封信>'));
   const otherAccount = run(['bookmarks'],{env:{...env,WEREAD_API_KEY:CANARY}});
   assert.deepEqual(otherAccount.json.books,[]);

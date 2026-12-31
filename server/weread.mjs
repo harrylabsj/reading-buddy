@@ -1,4 +1,5 @@
 import {protocolHint,protocolVersion,newerProtocol} from './versions.mjs';
+import {rememberNoteKeys} from './study.mjs';
 import {retainDays} from './review-period.mjs';
 import {z} from 'zod';
 import {withGatewayLimit} from './gateway-limit.mjs';
@@ -133,6 +134,8 @@ async function loadNotes(bookId,{force=true,restart=false,leaseHeld=false,pageLi
   updateProfile('live',q=>{
    const current=q.snapshot?.books.find(b=>b.id===bookId);if(!current)throw new ReaderError('书架已更新，请重新选择书籍。',409);
    const prior=q.snapshot.notes.filter(n=>n.bookId===bookId);
+   // Preserve navigation for pre-existing annotations before older versions disappear.
+   rememberNoteKeys(q.study,prior);
    // Partial pages merge into the old cache. Only a completed pass reconciles removed rows.
    const retained=directExpert||incremental||more?prior:resume?prior.filter(n=>n.type==='thought'&&receivedSet.has(n.id)):[];
    const merged=new Map([...retained,...highlightsRows,...thoughts].map(n=>[n.id,n]));

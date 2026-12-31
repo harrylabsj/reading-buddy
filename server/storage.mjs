@@ -61,8 +61,13 @@ function releaseLock(fd,lock){
  try{closeSync(fd);}catch{}
  try{unlinkSync(lock);}catch(err){if(err.code!=='ENOENT')throw err;}
 }
-function locked(path,fn){const lock=path+'.lock',deadline=Date.now()+2500;let fd;
- while(fd===undefined){try{fd=openSync(lock,'wx',0o600);writeFileSync(fd,JSON.stringify({pid:process.pid}));}catch(e){if(e.code!=='EEXIST')throw e;
+function openLock(path,owner){
+ const fd=openSync(path,'wx',0o600);
+ try{writeFileSync(fd,JSON.stringify(owner));return fd;}
+ catch(err){releaseLock(fd,path);throw err;}
+}
+export function locked(path,fn){const lock=path+'.lock',deadline=Date.now()+2500;let fd;
+ while(fd===undefined){try{fd=openLock(lock,{pid:process.pid});}catch(e){if(e.code!=='EEXIST')throw e;
   if(clearStaleLock(lock))continue;
   if(Date.now()>deadline)throw Error('阅读数据正在保存，请稍后重试。');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
  }}
@@ -82,7 +87,7 @@ export function acquireSyncLease(identity=accountId()) {
 function acquireLease(path,busy) {
  let fd;
  for(let attempt=0;attempt<2;attempt++){
-  try{fd=openSync(path,'wx',0o600);writeFileSync(fd,JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));break;}
+  try{fd=openLock(path,{pid:process.pid,startedAt:new Date().toISOString()});break;}
   catch(e){if(e.code!=='EEXIST')throw e;
    if(clearStaleLock(path))continue;
    throw Object.assign(Error(busy),{status:409});

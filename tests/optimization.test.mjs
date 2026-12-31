@@ -32,6 +32,19 @@ test('partial refresh preserves old notes and resumes until complete before reco
  assert.ok(storage.readProfile().snapshot.books[0].notesSync.lastCompleteAt);
 });
 
+test('a legacy favorite retains a route to the edited note after a simulated refresh',async()=>{
+ const {studyData}=await import('../server/study.mjs');
+ const p=fixture(),ref=studyData(p).notes[0].ref;
+ p.study={star:[ref]};storage.saveProfile('live',p);
+ globalThis.fetch=async(_url,options)=>JSON.parse(options.body).api_name==='/book/bookmarklist'
+  ?response({updated:[{bookmarkId:'0',markText:'修改后的划线',createTime:Date.now()/1000}],chapters:[]})
+  :response({reviews:[],hasMore:false});
+ await weread.fetchBookNotes('book');
+ const data=studyData(storage.readProfile());
+ assert.equal(data.notes.length,1);assert.notEqual(data.notes[0].ref,ref);
+ assert.equal(data.changedRefs[ref],data.notes[0].ref);assert.equal(data.notes[0].previousStar,true);
+});
+
 test('three-page boundary retains cache and persists a resume cursor',async()=>{
  fixture();let end=false;globalThis.fetch=async(_url,options)=>{const req=JSON.parse(options.body);if(req.api_name==='/book/bookmarklist')return response({updated:[],chapters:[]});const page=Number(req.synckey||0);return response({reviews:[{reviewId:'page'+page,content:'thought'+page,createTime:Date.now()/1000}],hasMore:!end,synckey:page+1});};
  const first=await weread.fetchBookNotes('book');assert.equal(first.pages,3);assert.equal(first.complete,false);assert.equal(storage.readProfile().snapshot.books[0].notesSync.cursor,3);assert.ok(storage.readProfile().snapshot.notes.some(n=>n.id==='h-0'));

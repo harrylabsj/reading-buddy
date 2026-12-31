@@ -12,7 +12,12 @@ mkdirSync(join(out,'scripts'),{recursive:true});
 mkdirSync(join(out,'references'),{recursive:true});
 mkdirSync(join(out,'assets'),{recursive:true});
 
-const result=await build({entryPoints:[join(root,'server/cli.mjs')],bundle:true,minify:true,platform:'node',format:'esm',target:'es2022',write:false,external:['node:*'],define:{__READING_OFFLINE_EXPERT__:String(offline),__READING_CONNECTOR__:'false'}});
+// Compile the workspace as a browser program, independent of Node bundle helpers and minification.
+const workspace=await build({
+  entryPoints:[join(root,'src/study.mjs')],bundle:true,minify:true,platform:'browser',
+  format:'iife',globalName:'ReadingWorkspace',target:'es2022',write:false,charset:'utf8',
+});
+const result=await build({entryPoints:[join(root,'server/cli.mjs')],bundle:true,minify:true,platform:'node',format:'esm',target:'es2022',write:false,external:['node:*'],define:{__READING_STUDY_SCRIPT__:JSON.stringify(workspace.outputFiles[0].text),__READING_OFFLINE_EXPERT__:String(offline),__READING_CONNECTOR__:'false'}});
 const code=result.outputFiles[0].text.replace(/^(#![^\n]*\n)+/,'');
 writeFileSync(join(out,'scripts','reading-buddy.mjs'),'#!/usr/bin/env node\n'+code,{mode:0o755});
 copyFileSync(join(src,'SKILL.md'),join(out,'SKILL.md'));

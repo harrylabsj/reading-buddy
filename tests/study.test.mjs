@@ -204,3 +204,77 @@ test('thinking: scoped read includes only selected WeRead thoughts, with bounds 
   s.notes[0].thought = '改过的正文';
   assert.throws(() => read([refs[0]]), /重新选材/);
 });
+
+test('Markdown re-import previews explicit corrections, including zero, and preserves omitted fields and notes', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'study-update-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = newProfile(),
+    plan = () => studyPlan(p, { kind: 'import', paths: [dir] }, 'space');
+  const put = (metadata, seconds, quote) => {
+    writeFileSync(join(dir, 'book.md'), `---\nbookId: one\n${metadata}\n---\n# 高亮划线\n> ${quote} ^same\n`);
+    writeFileSync(join(dir, 'day.md'), `---\ndate: 2026-09-01\ndailySeconds: ${seconds}\n---\n`);
+  };
+  put('title: 初始书名\nauthor: 作者\nprogress: 25\nreadingYear: 2026\nannualSeconds: 800', 900, '旧摘录');
+  const first = plan();
+  first.apply(first.revision);
+  put('progress: 100%\nfinishDate: 2026-09-01\nreadingYear: 2026\nannualSeconds: 500', 0, '新版摘录');
+  const preview = plan();
+  for (const k of ['books', 'days'])
+    assert.deepEqual(preview.details[k], { added: 0, updated: 1, skipped: 0 });
+  assert.equal(preview.details.notes.skipped, 1);
+  assert.equal(p.study.books[0].progress, 25);
+  assert.equal(p.study.days[0].seconds, 900);
+  assert.throws(() => preview.apply(first.revision));
+  preview.apply(preview.revision);
+  const book = p.study.books[0];
+  assert.equal(book.title, '初始书名');
+  assert.equal(book.author, '作者');
+  assert.equal(book.progress, 100);
+  assert.equal(book.finishDate, '2026-09-01');
+  assert.equal(book.annual.seconds, 500);
+  assert.equal(p.study.days[0].seconds, 0);
+  assert.equal(p.study.notes[0].quote, '旧摘录');
+  for (const k of ['books', 'days'])
+    assert.deepEqual(plan().details[k], { added: 0, updated: 0, skipped: 1 });
+  assert.equal(p.snapshot, null);
+});
+
+test('edited WeRead notes preserve old-version navigation but require fresh evidence for reads and exports', () => {
+  const p = demoProfile();
+  p.mode = 'live';
+  const original = p.snapshot.notes[1];
+  original.id = 't-reader';
+  original.type = 'thought';
+  original.thought = '旧判断';
+  const old = studyData(p).notes[1];
+  const apply = (input) => {
+    const plan = studyPlan(p, input, 'space');
+    plan.apply(plan.revision);
+  };
+  apply({ kind: 'star', ref: old.ref, on: true });
+  apply({ kind: 'topic', topic: { question: '旧问题', state: '正在探索', refs: [old.ref] } });
+  apply({ kind: 'dialogue', ref: old.ref, originalDate: old.date, stance: '还没想好', reply: '旧回信' });
+  original.thought = '与旧版不同';
+  const current = studyData(validateBackup(p, 'live'));
+  const next = current.notes[1];
+  assert.notEqual(next.ref, old.ref);
+  assert.equal(current.changedRefs[old.ref], next.ref);
+  assert.equal(next.star, undefined);
+  assert.equal(next.previousStar, true);
+  assert.equal(current.records[0].linked, undefined);
+  assert.equal(current.records[0].revised, next.ref);
+  assert.match(current.records[0].source, /回信对应旧版/);
+  assert.deepEqual(current.topics[0].refs, [old.ref]);
+  assert.throws(() => selectedEvidence(p, { refs: [old.ref], thoughtsOnly: true }), /重新选材/);
+  assert.throws(
+    () => studyPlan(p, { kind: 'export', refs: [old.ref], directory: tmpdir() }, 'space'),
+    /重新选材/,
+  );
+  const revised = structuredClone(p);
+  const confirmStar = studyPlan(revised, { kind: 'star', ref: next.ref, on: true }, 'space');
+  confirmStar.apply(confirmStar.revision);
+  assert.deepEqual(revised.study.star, [next.ref]);
+  assert.equal(studyData(revised).records[0].revised, next.ref);
+  original.bookId = 'another-book';
+  assert.deepEqual(studyData(p).changedRefs, {});
+});

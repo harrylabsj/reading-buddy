@@ -249,10 +249,10 @@ ${rows.join('\n')}
 </main></body></html>`;
 }
 
-export function buildReport(profile,{mode='live',generatedAt=new Date().toISOString(),syncError=null,offlineExpert=false}={}){
+export function buildReport(profile,{mode='live',generatedAt=new Date().toISOString(),syncError=null,offlineExpert=false,includeGrowth=false}={}){
  const settings=profile.settings,snapshot=profile.snapshot,today=dayKey(new Date(Number.isFinite(Date.parse(generatedAt))?generatedAt:Date.now()),settings.timeZone);
  const areas=reportAreas(profile,{offlineExpert,mode});
- const activity=bookmarkActivity(profile.bookmarkEntries??[],settings.timeZone);
+ const activity=includeGrowth?bookmarkActivity(profile.bookmarkEntries??[],settings.timeZone):new Map();
  const localNotice=snapshot?'已有备份快照 · '+beijingTime(snapshot.syncedAt)+'。补充新材料可贴摘录或导入自己的读书搭子备份。':profile.study?.books.length?'含本机导入的 Markdown，不自动更新原笔记。':'本机共读 · 可随时在对话里补充摘录。';
  const noticeAtBottom=mode==='live'&&!syncError;
  const notice=`<div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，书籍和笔记均为虚构。':offlineExpert?localNotice:`数据更新于 ${snapshot?.syncedAt?beijingTime(snapshot.syncedAt):'尚未同步'}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`}${mode==='demo'?'':' 需要最新内容时，让读书搭子“更新我的阅读工作台”。'}${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${!offlineExpert&&(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${offlineExpert&&snapshot?.warnings?.length?'<br>这份备份可能不完整，仅展示已载入的资料。':(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>`;
@@ -260,6 +260,7 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const demoLight=mode==='demo'?assetDataUri('reading-light'):null;
  const study=studyData(profile,cover=>cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png'?demoCoverUri:null);
  const hasMaterial=study.books.length||study.records.length||Object.keys(study.days).length;
+ if(!includeGrowth){delete study.portraitRefs;delete study.plans;delete study.due;}
  const scoped=reviewProfile(profile,study);
  const periods=reviewPeriods.filter(period=>period!=='custom');
  const reviews=offlineExpert?periods.map(period=>localReview(scoped,{period},today)):[];
@@ -383,10 +384,10 @@ ${!hasMaterial&&offlineExpert?localAgenda(scoped,reviews[0],activity):''}
 <section class="page" id="page-book"><div id="archive"></div></section>
 <section class="page" id="page-topics"><div id="topics"></div></section>
 <section class="page" id="page-stats"><div id="stats"></div><button class="reader-entry" data-tab="review">按周期复盘 →</button></section>
-<section class="page" id="page-growth" hidden><div id="growth"></div>
+${includeGrowth?`<section class="page" id="page-growth" hidden><div id="growth"></div>
 ${offlineExpert?(hasMaterial?localAgenda(scoped,reviews[0],activity):'')+coachPanel(profile,today)+assetsPanel(profile)+actionPanel(profile,today)+practicePanel(profile,today)+portraitPanel(profile):agendaPanel(profile,{goal:settings.goal,weekly,validWeekly,activity})}
 ${bookmarkPanel(profile,offlineExpert,activity)}
-</section>
+</section>`:''}
 <section class="page" id="page-share"><div id="share"></div></section>
 <section class="page" id="page-shelf">
 <div class="intro"><h1>我的书房</h1><p>共 ${study.books.length} 本书${snapshot?.totals?.albums?` · 另有 ${esc(snapshot.totals.albums)} 个有声书/专辑（不展开）`:''}${snapshot?.totals?.articles?' · 1 个文章收藏入口（不展开）':''}</p></div>
@@ -443,7 +444,10 @@ ${noticeAtBottom?notice:''}
 (function(){
 "use strict";
 var D=window.__READING_REPORT__;
-function clock(s){return new Date(s).toLocaleString('sv-SE',{timeZone:'Asia/Shanghai'})+'（北京时间）';}
+function clock(s){
+ const date=new Date(s);
+ return s!=null&&s!==''&&Number.isFinite(date.getTime())?date.toLocaleString('sv-SE',{timeZone:'Asia/Shanghai'})+'（北京时间）':'时间未记录';
+}
 function $(id){return document.getElementById(id);}
 function el(tag,cls,text){var n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined&&text!==null)n.textContent=String(text);return n;}
 function fmtSec(s){if(s===null||s===undefined)return '暂不可用';var h=Math.floor(s/3600),m=Math.round(s%3600/60);return (h?h+'小时':'')+m+'分钟';}
@@ -529,7 +533,7 @@ if(D.offlineExpert){
    }
   });
  });
- $('open-review').addEventListener('click',function(){period='weekly';switchPage('review');renderReview();});
+ $('open-review')?.addEventListener('click',function(){period='weekly';switchPage('review');renderReview();});
 }
 function renderReview(){var p=D.historical[period]||D[period];var valid=p&&p.valid;
  if(D.offlineExpert){
@@ -557,7 +561,8 @@ function renderReview(){var p=D.historical[period]||D[period];var valid=p&&p.val
  cards.forEach(function(c){var row=el('div','card-row');row.appendChild(el('h3','',c.title));row.appendChild(el('small','','更新于 '+clock(c.updatedAt)));row.appendChild(el('p','card-body',c.body));cb.appendChild(row);});}
 document.querySelectorAll('[data-period]').forEach(function(b){b.addEventListener('click',function(){period=b.dataset.period;document.querySelectorAll('[data-period]').forEach(function(x){x.classList.toggle('active',x===b);});renderReview();});});
 renderReview();
-draw=(${mountStudy.toString()})(D,$,el,switchPage,safeLinkUrl,openReaders);
+${typeof __READING_STUDY_SCRIPT__==='string'?__READING_STUDY_SCRIPT__:`var ReadingWorkspace={mountStudy: ${mountStudy.toString()}};`}
+draw=ReadingWorkspace.mountStudy(D,$,el,switchPage,safeLinkUrl,openReaders);
 })();
 </script>
 </body>

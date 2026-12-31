@@ -1,3 +1,4 @@
+import {executeReport} from './report-harness.mjs';
 import {skillVersion} from '../server/versions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -90,6 +91,7 @@ test('built Skill generates a self-contained demo report with embedded generated
   const r=spawnSync(process.execPath,[join(spaced,'scripts','reading-buddy.mjs'),'report','--mode','demo',report],{cwd:other,encoding:'utf8',env});
   assert.equal(r.status,0,r.stderr);
   const html=readFileSync(report,'utf8');
+  assert.ok(executeReport(html).document.getElementById('home').textContent.includes('今日阅读'));
   // 示例报告完全自包含：复用已生成素材（内嵌 data URI），不产生任何外部资源请求
   const embedded=(html.match(/data:image\/(jpeg|png);base64,/g)||[]).length;
   assert.ok(embedded>=2,'报告需内嵌生成的阅读灯与示例书素材');

@@ -1,11 +1,11 @@
 import { coreVersion } from './versions.mjs';
 import { action, getState } from './service.mjs';
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, unlinkSync } from 'node:fs';
 import { resolve, join, extname, sep } from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { dataDir, writeJson, readProfile, getKey } from './storage.mjs';
+import { dataDir, writeJson, locked, readProfile, getKey } from './storage.mjs';
 import { dayKey } from './domain.mjs';
 import { syncAll } from './weread.mjs';
 
@@ -30,6 +30,8 @@ async function body(req) {
 }
 function state(mode) {return {...getState(mode),csrf:token};}
 const server=createServer(async(req,res)=>{
+  res.setHeader('X-Frame-Options','DENY');
+  res.setHeader('Content-Security-Policy',"frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');
   const send=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
   try{
@@ -38,6 +40,12 @@ const server=createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost:'+port), path=url.pathname,mode=url.searchParams.get('mode')==='demo'?'demo':'live';
     if(path==='/api/state'&&req.method==='GET')return send(state(mode));
     if(path==='/api/health')return send({ok:true,name:'读书搭子',version:coreVersion});
+    if(req.method==='GET'&&(path==='/api/export'||path==='/api/card-file')){
+      const site=req.headers['sec-fetch-site'];
+      // Older clients without Fetch Metadata must present the session token.
+      if(site!==undefined?site!=='same-origin':!tokenValid(req.headers['x-reading-token']))
+        throw fail('请从本机阅读工作台下载。',403);
+    }
     if(path==='/api/card-file'&&req.method==='GET'){
       const card=readProfile(mode).cards.find(c=>c.id===url.searchParams.get('id'));
       if(!card)throw fail('卡片不存在。',404);
@@ -64,8 +72,20 @@ const server=createServer(async(req,res)=>{
     res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');res.end(readFileSync(file));
   }catch(e){send({error:e instanceof z.ZodError?'数据格式不正确，请检查输入或备份文件。':e.message||'操作未完成。'},e.status||400);}
 });
+// Serialize registration and cleanup so an older server cannot remove its successor's token.
+function registerRuntime(runtime){
+ const file=join(dataDir,'runtime.json');
+ locked(file,()=>writeJson(file,runtime));
+ return ()=>locked(file,()=>{
+  if(!existsSync(file))return;
+  const current=JSON.parse(readFileSync(file,'utf8'));
+  if(current.pid===runtime.pid&&current.token===runtime.token)unlinkSync(file);
+ });
+}
 server.listen(port,'127.0.0.1',()=>{
-  writeJson(join(dataDir,'runtime.json'),{url:`http://127.0.0.1:${port}`,token,pid:process.pid});
+  const cleanup=registerRuntime({url:`http://127.0.0.1:${port}`,token,pid:process.pid});
+  process.once('exit',()=>{try{cleanup();}catch{console.error('本机运行信息清理失败。');}});
+  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>process.exit(0));
   console.log(`读书搭子已启动：http://localhost:${port}`);
   if(getKey()&&!readProfile().snapshot)void syncAll();
 });

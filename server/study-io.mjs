@@ -1,12 +1,23 @@
 import { z } from 'zod';
 import { basename, join, resolve, dirname, isAbsolute, parse } from 'node:path';
-import { lstatSync, readFileSync, readdirSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs';
+import {
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  mkdirSync,
+  writeFileSync,
+  realpathSync,
+  openSync,
+  closeSync,
+  unlinkSync,
+  rmdirSync,
+} from 'node:fs';
 import { dayKey, safeLink } from './domain.mjs';
 import { validDate } from './review-period.mjs';
 import { literal } from './reading-journey.mjs';
 import { invalid } from './cross-read.mjs';
 import { studySchema, annotations, references, dialogueChoices } from './study-schema.mjs';
-import { studyData, digest } from './study.mjs';
+import { studyData, digest, rememberNoteKeys } from './study.mjs';
 
 const local = z.string().min(1).max(4096);
 const request = z.discriminatedUnion('kind', [
@@ -272,6 +283,59 @@ function vaultFiles(rows, question, books) {
       ].join('\n\n') + '\n',
   }));
 }
+// Only explicit metadata is a correction. Missing fields must not clear past observations.
+function mergeImport(kind, previous, item) {
+  if (kind === 'notes') return false;
+  const fields =
+    kind === 'days'
+      ? ['seconds']
+      : ['author', 'publisher', 'category', 'progress', 'lastDate', 'finishDate', 'annual'];
+  let changed = false;
+  for (const key of fields) {
+    const value = item[key];
+    if (value == null || value === '') continue;
+    const prior = previous[key];
+    if (key === 'annual' && prior && prior.year !== value.year)
+      invalid('同一本书的年度时长属于不同年份，请分开核对，未覆盖已有年份。');
+    if (key === 'annual' ? prior?.seconds === value.seconds : prior === value) continue;
+    previous[key] = value;
+    changed = true;
+  }
+  return changed;
+}
+
+// Reserve the destination exclusively. Never recursively delete files left there by another writer.
+function writeVault(target, files) {
+  mkdirSync(target, { mode: 0o700 });
+  const created = [];
+  try {
+    for (const file of files) {
+      const path = join(target, file.name);
+      const fd = openSync(path, 'wx', 0o600);
+      created.push(path);
+      try {
+        writeFileSync(fd, file.text);
+      } finally {
+        closeSync(fd);
+      }
+    }
+  } catch (error) {
+    for (const path of created) {
+      try {
+        unlinkSync(path);
+      } catch {
+        /* Keep the original write error. */
+      }
+    }
+    try {
+      rmdirSync(target);
+    } catch {
+      /* Nonempty directories are never removed. */
+    }
+    throw error;
+  }
+}
+
 export function studyPlan(p, raw, identity) {
   const req = request.parse(raw),
     s = studySchema.parse(p.study ?? {});
@@ -289,18 +353,27 @@ export function studyPlan(p, raw, identity) {
     for (const k of ['books', 'notes', 'days']) {
       const key = k === 'days' ? 'date' : 'id',
         existing = new Map(s[k].map((r) => [r[key], r]));
+      const seen = new Set();
       let added = 0,
+        updated = 0,
         skipped = 0;
       for (const item of loaded[k]) {
-        if (existing.has(item[key])) {
-          skipped++;
+        const id = item[key];
+        const previous = existing.get(id);
+        if (previous) {
+          if (mergeImport(k, previous, item)) {
+            if (seen.has(id)) invalid('同批材料包含冲突的书籍或日报数据，请核对后分批导入。');
+            updated++;
+          } else skipped++;
+          seen.add(id);
           continue;
         }
-        existing.set(item[key], item);
+        seen.add(id);
+        existing.set(id, item);
         s[k].push(item);
         added++;
       }
-      details[k] = { added, skipped };
+      details[k] = { added, updated, skipped };
     }
     details.sample = loaded.books.slice(0, 10).map((b) => b.title);
     details.sourceRevision = digest(loaded);
@@ -353,10 +426,14 @@ export function studyPlan(p, raw, identity) {
     if (req.kind === 'exclude' ? !books.has(req.ref) : !pick(req.ref).quote)
       invalid('请选择本空间书籍或可核对的摘录。');
     const set = new Set(s[req.kind]);
+    // Confirming the new version supersedes older favorites of that same note only.
+    if (req.kind === 'star' && req.on)
+      for (const prior of set) if (data.changedRefs[prior] === req.ref) set.delete(prior);
     if (req.on) set.add(req.ref);
     else set.delete(req.ref);
     s[req.kind] = [...set];
   }
+  if (['star', 'dialogue', 'topic'].includes(req.kind)) rememberNoteKeys(s, data.notes);
   const next = studySchema.parse(s),
     revision = digest(identity, p, req, details, files, next);
   return {
@@ -368,8 +445,7 @@ export function studyPlan(p, raw, identity) {
         p.study = next;
         return;
       }
-      mkdirSync(target, { mode: 0o700 });
-      for (const f of files) writeFileSync(join(target, f.name), f.text, { flag: 'wx', mode: 0o600 });
+      writeVault(target, files);
     },
   };
 }

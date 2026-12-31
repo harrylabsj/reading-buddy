@@ -1,3 +1,4 @@
+import {executeReport} from './report-harness.mjs';
 import {createHash} from 'node:crypto';
 import {expertVersion,connectorVersion,coreVersion} from '../server/versions.mjs';
 import test from 'node:test';
@@ -332,12 +333,12 @@ test('archive: independent workspace, scoped weekly report and demo separation w
   const visible=readFileSync(workspace.path,'utf8').split('<script>')[0];
   assert.match(visible,/《门灯》 2 条讨论记录/);
   assert.match(visible,/从门灯读到的善意/);
-  assert.match(visible,/已记录 2 条想法/);
-  assert.match(visible,/复制续聊提问/);
-  assert.match(visible,/复制观点变化提问/);
-  assert.match(visible,/复制每周一问/);
+  assert.doesNotMatch(visible,/id="page-growth"|id="open-review"/);
+  assert.doesNotMatch(visible,/复制续聊提问/);
+  assert.doesNotMatch(visible,/复制观点变化提问/);
+  assert.doesNotMatch(visible,/复制每周一问/);
   assert.match(readFileSync(join(dir,'reading-buddy-expert/skills/reading-buddy-local/references/examples.md'),'utf8'),/虚构.*山中邮局/);
-  assert.match(visible,/复制书评提问/);
+  assert.doesNotMatch(visible,/复制书评提问/);
   assert.doesNotMatch(visible,/待同步|同步微信读书|连接微信读书|找对这段|已续谈/);
   const args=['review','--period','weekly','--bookmark-ids',second.id+','+first.id,'--card-ids',card.id];
   const chosen=run(args);
@@ -448,7 +449,7 @@ test('portrait: preview is private, revisions guard edits and clearing survives 
   assert.equal(run(['portrait']).revision,stored.revision);
   assert.equal(run(['bookmark-continue',a.key]).coaching,'对照不同解释');
   const html=readFileSync(run(['workspace']).path,'utf8');
-  assert.match(html,/我的阅读画像/);
+  assert.doesNotMatch(html,/我的阅读画像/);
   assert.doesNotMatch(html,/<script>alert/);
   run([...saveProfile,preview.revision],payload,2);
   const fixed=run([...saveProfile,stored.revision],{...payload,genres:['散文'],style:'apply'});
@@ -498,7 +499,7 @@ test('practice archive: active recall, scoped evidence, reminders and safe remov
   assert.equal(run(p('list'),null,0,'copy').reminders,false);
   assert.equal(run(p('list'),null,0,'copy').total,1);
   const report=run(['workspace']);
-  assert.match(readFileSync(report.path,'utf8'),/今天有 1 条待复习/);
+  assert.doesNotMatch(readFileSync(report.path,'utf8'),/今天有 1 条待复习/);
   const paused=run(p('pause',...flags));
   assert.equal(paused.paused,1);
   assert.equal(run(p('next')).state,'none');
@@ -559,7 +560,7 @@ test('actions: preview, same-day edit, pause, outcome and backup isolation',t=>{
   a=act('pause',args());
   act('check',{...args(),log:{date:a.start,done:false}},2);
   a=act('resume',args());
-  assert.match(readFileSync(run(['workspace']).path,'utf8'),/做过 1 天/);
+  assert.doesNotMatch(readFileSync(run(['workspace']).path,'utf8'),/做过 1 天/);
   const outcome={effect:'mixed',reflection:'只能确认今天。'};
   a=act('finish',{...args(),outcome});
   assert.equal(act('show',{id:a.id}).outcome.reflection,outcome.reflection);
@@ -638,8 +639,8 @@ test('coach: scoped personalization, plan preview, saved progress, weekly adjust
   const adjusted=call('reflect',{revision:amended.revision,review:{week:1,takeaway:'少量开始',pace:'lighter'}});
   assert.deepEqual(adjusted.weeks.map(w=>w.minutes),[20,15,15,15]);
   const html=readFileSync(run(['workspace']).path,'utf8');
-  assert.match(html,/让阅读变得容易&lt;script&gt;/);
-  assert.match(html,/每次 15 分钟/);
+  assert.doesNotMatch(html,/让阅读变得容易&lt;script&gt;/);
+  assert.doesNotMatch(html,/每次 15 分钟/);
   const paused=call('pause',{revision:adjusted.revision});
   assert.equal(paused.state,'paused');
   call('check',{revision:paused.revision,log},2);
@@ -1297,6 +1298,7 @@ annualSeconds: 3600
  assert.equal(preview(request).details.notes.added,0);
  const report=()=>readFileSync(run(['workspace']).path,'utf8');const html=report();
  assert.doesNotMatch(html,/NEVER_READ|<script>bad\(\)|src="https?:/);assert.match(html,/connect-src 'none'/);
+  assert.ok(executeReport(html).document.getElementById('home').textContent.includes('今日阅读'));
  const data=()=>JSON.parse(report().match(/window\.__READING_REPORT__=(.*);<\/script>/)[1]);
  const d=data();assert.equal(d.notes.length,3);assert.equal(d.days['2026-01-03'].seconds,4320);
  const n=d.notes.find(n=>n.thought);assert.equal(n.chapter,'河边');assert.equal(n.deepLink,'https://weread.qq.com/web/reader/test');
