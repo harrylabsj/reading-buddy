@@ -61,6 +61,8 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   assert.ok(skill.includes('version: '+manifest.version));
   for(const text of [agent,skill])assert.match(text,/微信读书 API \*\*零请求\*\*/);
   for(const guide of [agent,skill]){
+    assert.ok(guide.includes('读书搭子的反馈邮箱是 '+manifest.author.email));
+    assert.match(guide,/仅当读者主动询问.*邮件反馈.*不代发邮件/);
     for(const token of ['-2038','reading_weread_confirm_recovery','taskId','reading_weread_status','cacheAvailable=true','reading_weread_cache','reading_weread_sync','reading_weread_notes','reading_weread_sync_year'])
       assert.ok(guide.includes(token),'专家必须保留直连、缓存和单书增量入口 '+token);
   }

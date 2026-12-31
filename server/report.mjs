@@ -433,7 +433,7 @@ ${reviews.map(localReviewPanel).join('')}
 <div class="panel"><h2>已保存的复盘</h2><div id="rv-cards"></div></div>
 </section>
 <section id="handoff" class="sheet" hidden><h2>交给读书搭子</h2><p>只读预览，尚未保存。核对后复制到对话，确认写入后重新生成工作台。</p><textarea readonly id="request-text" aria-label="对话请求"></textarea><button id="copy-request" class="pill">复制请求</button><button class="pill" id="dismiss-request">关闭</button></section>
-<footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>只读快照，不自动同步或上传。${mode==='demo'?'示例插图与封面已内嵌。':'保存内容请回到对话确认。'}</footer>
+<footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>只读快照，不自动同步或上传。${mode==='demo'?'示例插图与封面已内嵌。':'保存内容请回到对话确认。'} · <a href="mailto:1711496337@qq.com?subject=${encodeURIComponent('读书搭子使用反馈')}" title="给 1711496337@qq.com 发邮件">邮件反馈</a></footer>
 ${noticeAtBottom?notice:''}
 </main>
 </div>

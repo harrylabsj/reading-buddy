@@ -257,6 +257,21 @@ test('reader content and AI reasons render as text and unsafe links never appear
  const dangerous=[];grid.walk(el=>{if(['SCRIPT','IFRAME','IMG'].includes(el.tagName)||el.href?.startsWith('javascript:'))dangerous.push(el);});assert.equal(dangerous.length,0);
 });
 
+test('workspace feedback is one opt-in footer mailto with no reader data',()=>{
+  const p=syntheticProfile();
+  p.snapshot.notes[0].deepLink='mailto:other@example.org?bcc=untrusted';
+  for(const offlineExpert of [true,false])for(const mode of ['live','demo']){
+    const {document,opened}=renderReport(p,{offlineExpert,mode});
+    const links=document.querySelectorAll('a[href]').filter(n=>n.getAttribute('href').startsWith('mailto:'));
+    assert.equal(links.length,1);
+    const [link]=links;
+    assert.equal(link.parentElement.tagName,'FOOTER');
+    assert.equal(link.textContent,'邮件反馈');
+    assert.equal(decodeURIComponent(link.getAttribute('href')),'mailto:1711496337@qq.com?subject=读书搭子使用反馈');
+    assert.deepEqual(opened,[]);
+  }
+});
+
 test('workspace uses Beijing time across midnight and puts the backup notice below the footer',()=>{
   const p=syntheticProfile();
   p.settings.timeZone='America/New_York';
