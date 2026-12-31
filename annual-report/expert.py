@@ -75,6 +75,14 @@ def run(req):
         measured = {d.date for b in active for d in b.days if d.minutes is not None}
         source += f' · 分书时长覆盖 {len(measured)} 天' if measured else ' · 时长未记录'
     source += ' · 书目和笔记仅含本地记录，不代表读完数' if annual else ' · 仅统计本地可核实记录，不代表全年或读完数'
+    if 'flow' in req:
+        from src.annual_flow import run_flow
+        req['coverage'] = source
+        stage = run_flow(req,books,daily)
+        if stage is not None:
+            return stage
+        summary = req['analysisCoverage']
+        source += f" · 本年缓存正文 {summary['entries']} 条，已逐批归类 {summary['pages']} 批"
     if 'brief' in req:
         return dict(brief(books,year,daily,req['brief']),coverage=source)
     story = None
@@ -91,7 +99,7 @@ def run(req):
     extra = json.loads(Path(req['insights']).read_text('utf-8-sig')) if 'insights' in req else None
     result = generate(books, year, req['out'], source, insights=extra, daily=daily,
                       template=req['template'], theme=req['theme'],story=story)
-    return dict(state='ready', analysis='model' if story else 'local', reviewed=bool(story), year=year, syncedAt=synced, coverage=source,
+    return dict(state='ready', analysis='model' if story else 'local', reviewed=bool(story), analysisCoverage=req.get('analysisCoverage'), year=year, syncedAt=synced, coverage=source,
                 books=result['stats']['total_books'], notes=result['stats']['total_notes'],
                 hours=result['rhythm']['total_hours'], template=result['template'])
 

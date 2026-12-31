@@ -513,7 +513,7 @@ export async function runCli(argv,io={}){
         if(args.output!==undefined&&!args.output.trim())throw badArgs('请指定一个新目录。');
         const {yearbook}=await import('./yearbook.mjs');
         const result=yearbook(input,()=>readProfile(mode),dataDir,
-          args.output===undefined?undefined:ensureSafeOutput(args.output));
+          args.output===undefined?undefined:ensureSafeOutput(args.output),accountId());
         if(result.path&&!input.backup&&!input.input&&!input.obsidian&&!input.dailyDir)
           storage.writeJson(receipt(input.year),{path:result.path});
         return send({ok:true,...result});

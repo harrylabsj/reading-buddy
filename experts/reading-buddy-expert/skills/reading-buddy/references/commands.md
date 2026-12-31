@@ -61,7 +61,7 @@ reader 只写读者表达的理解或疑问，reasoning 只写读者说出的依
 
 ## 离线年鉴
 
-默认由 WorkBuddy 主笔，先传 year 和 brief 读取当年选材，再传 year 和 story 检查初稿。reviewRequired 交独立审稿人核对，使用最新 draftHash 及分项意见提交 review 才生成，revise 不交付。详细字段见 SKILL.md 的年度阅读报告一节。各阶段都不访问微信读书。仅传 year 的旧调用保留为本地规则版，template 只影响附录。
+「我的2026年报告」仅需一次请求。按 SKILL.md 自动执行 flow.start → 分组 read/save → start 取全量摘要 → brief 核实原文 → draft → 独立 Agent audit/finish。任务按账户、年度和快照断点续跑。直接传 year 仅兼容本地版，单独 brief/story 属于旧版定向接口，不作为全量结果。
 
 `{"year":2026}` 默认读取当前空间。只使用读者指定的本机路径：`backup`（个人读书搭子备份，只读）、`input`（本地阅读 JSON）、`obsidian`（微信读书 Markdown 目录）三选一，替代当前空间。仅配合 `obsidian` 可加 `progressSnapshot`（读者另选的本地进度快照，按书名匹配，同名版本需核对）。当前空间或备份可用 `bookmarkIds` 加入读者选定的同年判断。可另传 `dailyDir`（当年逐日日报目录，替代而非叠加时长）、`insights`（本地语义标注 JSON）。目录只读该层 .md。不要扫描整个笔记库。
 
