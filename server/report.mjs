@@ -424,7 +424,15 @@ ${!hasMaterial&&offlineExpert?localAgenda(scoped,reviews[0],activity):''}
 </section>
 <section class="page" id="page-calendar"><div id="calendar"></div><div id="journal"></div></section>
 <section class="page" id="page-book"><div id="archive"></div></section>
-<section class="page" id="page-topics"><div id="topics"></div></section>
+<section class="page" id="page-topics"><div id="topics"></div>
+<details><summary>浏览已载入资料</summary>
+<div class="toolbar"><label class="search" hidden>搜索 <input autocomplete="off" id="notes-search" placeholder="笔记内容" aria-label="搜索笔记"></label><select id="notes-book" aria-label="按书籍筛选"></select></div>
+<div id="note-options" class="tools"></div>
+${areas.includes('readers')?'<button class="reader-entry" data-tab="readers">读友观点 →</button>':''}
+<p class="count-caption" id="notes-count"></p>
+<div class="note-list" id="notes-list"></div>
+<button class="load-more" id="notes-more" hidden>再看 50 条</button>
+</details></section>
 <section class="page" id="page-stats"><div id="stats"></div><button class="reader-entry" data-tab="review">按周期复盘 →</button></section>
 ${includeGrowth?`<section class="page" id="page-growth" hidden><div id="growth"></div>
 ${offlineExpert?(hasMaterial?localAgenda(scoped,reviews[0],activity):'')+coachPanel(profile,today)+assetsPanel(profile)+actionPanel(profile,today)+practicePanel(profile,today)+portraitPanel(profile):agendaPanel(profile,{goal:settings.goal,weekly,validWeekly,activity})}
@@ -442,16 +450,6 @@ ${bookmarkPanel(profile,offlineExpert,activity)}
 <section class="page" id="page-notes">
 <div class="intro"><h1>笔记</h1><p id="recent-caption"></p></div>
 <div id="recent-notes"></div>
-</section>
-<section class="page" id="page-materials">
-<button class="book-link" id="back-to-thinking">‹ 回到思考</button>
-<div class="intro"><h1>选择材料</h1><p>已载入 ${study.notes.length} 条划线与想法${snapshot?.totals?.notes!=null?` · 笔记总数 ${esc(snapshot.totals.notes)}（含微信读书书签数量）`:''}</p></div>
-<div class="toolbar"><label class="search" hidden>搜索 <input autocomplete="off" id="notes-search" placeholder="笔记内容" aria-label="搜索笔记"></label><select id="notes-book" aria-label="按书籍筛选"></select></div>
-<div id="note-options" class="tools"></div>
-${areas.includes('readers')?'<button class="reader-entry" data-tab="readers">读友观点 →</button>':''}
-<p class="count-caption" id="notes-count"></p>
-<div class="note-list" id="notes-list"></div>
-<button class="load-more" id="notes-more" hidden>再看 50 条</button>
 </section>
 <section class="page" id="page-readers">
 <div class="intro"><h1>谁也在认真读这里</h1><p>从一段有共鸣的想法，发现值得继续了解的人。</p></div>

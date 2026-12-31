@@ -9,10 +9,12 @@
 
 当前候选物由项目根目录的 `npm run package:expert -- --release` 生成：
 
-- `dist/expert/release/reading-buddy-expert-2.6.1.zip`
-- `dist/expert/release/reading-buddy-expert-2.6.1.zip.sha256`
+- `dist/expert/release/reading-buddy-expert-2.7.0.zip`
+- `dist/expert/release/reading-buddy-expert-2.7.0.zip.sha256`
 
-## v2.6.1 本地候选验收
+## v2.7.0 本地候选验收
+
+核对微信读书分组与高清封面、共读演变和只读资料筛选。统计优先用官方日均，缺失时只按已记录日计算，含明确记录为零的日期。确认「思考 → 浏览已载入资料」可筛选，选材回到对话完成。
 
 正式签名使用发布机仓库外的 `~/.config/reading-buddy-release/expert-ed25519.pem`（0600），与 `scripts/build-expert.mjs` 中的公钥指纹核对。私钥须由发布者安全备份，不得提交或随包分发。没有 `--release` 的构建使用临时签名，禁止上传。版本升级复用同一发布密钥，不把版本号和脚本摘要写死在宿主保存的启动命令中。旧版固定启动命令需要一次性重新加载新版连接声明；禁止跳过完整性校验。
 
@@ -59,7 +61,7 @@ v2.5.0 驳回结论为“未声明授权”。新包通过 dependencies.mcpServe
 
 提交审核、公开发布、上传灵感案例属于外部变更，需单独执行；本清单不构成发布完成声明。
 
-以下旧版记录只供追溯，当前独立包以 v2.6.1 的验收项为准。
+以下旧版记录只供追溯，当前独立包以 v2.7.0 的验收项为准。
 
 ## v0.9.2 留存与网关韧性
 

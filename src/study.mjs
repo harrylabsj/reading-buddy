@@ -1579,11 +1579,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
           : duration(total),
     );
     figure.setAttribute('aria-label', '总阅读时长');
-    const avgSec =
-      dayAvg ??
-      (vals.length && (Date.parse(end) - Date.parse(start)) / 86400000 + 1 > 0
-        ? Math.round(sum(vals) / ((Date.parse(end) - Date.parse(start)) / 86400000 + 1))
-        : null);
+    const avgSec = dayAvg ?? (vals.length ? Math.round(sum(vals) / vals.length) : null);
     const subParts = [];
     if (dayAvg != null) subParts.push('日均阅读 ' + duration(dayAvg));
     else if (avgSec != null) subParts.push('日均约 ' + duration(avgSec) + '（按已记录日计算）');
@@ -1628,7 +1624,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
       kpi(
         '日均时长',
         avgSec != null ? duration(avgSec) : '未同步',
-        dayAvg != null ? '官方日均时长' : '按区间天数与已载入时长估算',
+        dayAvg != null ? '官方日均时长' : '按已记录日计算，含记录为零的日期',
       );
     if (statsMode !== 'weekly') {
       for (const [name, unit] of [
@@ -2005,7 +2001,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
     showTools = true;
     go('topics');
   }
-  $('back-to-thinking').addEventListener('click', () => openTopic(topicName));
   const ideas = notes
     .filter((n) => n.personal && (!n.date || n.date <= today))
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -2482,6 +2477,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
       showTools = false;
       draw();
     }
-    ({ calendar, growth, stats, materials: renderNotes })[tab]?.();
+    ({ calendar, growth, stats })[tab]?.();
   };
 }

@@ -586,3 +586,33 @@ test('cover throttling stops the queue and never falls back to another size', as
   assert.equal(calls.length, 4);
   assert.ok(calls.every((url) => url.includes('/t7_')));
 });
+
+test('fallback average counts recorded dates including explicit zero, never calendar gaps', () => {
+  const p = fixtureProfile();
+  p.snapshot.weekly = null;
+  const m = p.snapshot.monthly;
+  delete m.dayAverageReadTime;
+  m.start = '2026-01-01';
+  m.end = '2026-01-31';
+  m.totalSeconds = 6000;
+  m.days = { '2026-01-02': 2400, '2026-01-20': 3600 };
+  const statsText = () => {
+    const { document } = executeReport(buildReport(p, { offlineExpert: true, generatedAt: '2026-01-31T08:00:00Z' }));
+    fire(document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'stats'), 'click');
+    return document.getElementById('stats').textContent;
+  };
+  assert.match(statsText(), /日均约 50 分钟（按已记录日计算）/);
+  m.days['2026-01-03'] = 0;
+  assert.match(statsText(), /日均约 33 分钟（按已记录日计算）/);
+  m.days = {};
+  assert.doesNotMatch(statsText(), /日均约/);
+});
+
+test('read-only material filters live under thinking and skill guidance matches the report', () => {
+  const html = buildReport(fixtureProfile(), { offlineExpert: true });
+  const skill = readFileSync('experts/reading-buddy-expert/skills/reading-buddy/SKILL.md', 'utf8');
+  assert.doesNotMatch(html + skill, /去选材料|page-materials|back-to-thinking/);
+  assert.match(skill, /思考 → 浏览已载入资料/);
+  const topics = html.split('id="page-topics"')[1].split('</section>')[0];
+  assert.match(topics, /<summary>浏览已载入资料<\/summary>[\s\S]*id="notes-book"/);
+});

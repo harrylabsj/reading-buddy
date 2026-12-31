@@ -7,11 +7,13 @@
 | 形态 | 本地版本 | 能力与入口 |
 | --- | --- | --- |
 | Node 核心 | 1.1.0 | `package.json`；本地 HTTP 开发预览、MCP 服务和内嵌应用 |
-| 双模式专家（含内置 Skill） | 2.6.1 | `experts/reading-buddy-expert/`；摘录共读、私人教练、实践、书评、本地年度认知年鉴和讨论回顾，按需直连微信读书 |
+| 双模式专家（含内置 Skill） | 2.7.0 | `experts/reading-buddy-expert/`；摘录共读、私人教练、实践、书评、本地年度认知年鉴和讨论回顾，按需直连微信读书 |
 | 独立 Skill | 0.9.2 | `skills/reading-buddy/`；本地 CLI、按需同步、阅读工作台与公开想法对读 |
 | 新构建连接器 | 0.3.0 | `npm run package:connector` → `dist/connector/`；stdio、凭证表单、交互看板和任务工具 |
 | 历史连接器 | 0.2.0 | `workbuddy/`；仓库保留的预构建包，不随源码自动更新 |
 | 独立年度认知年鉴 | 未单独标版 | `annual-report/`；Python 生成私有 HTML、Markdown 与可拆分分享卡 |
+
+专家 v2.7.0 支持微信读书分组与高清封面三视图、共读演变和只读资料筛选。阅读统计缺少官方日均时，按有记录的日期估算。
 
 各形态独立标版。运行时与构建脚本共用 [版本清单](server/versions.mjs)，测试对照包元数据和上表。微信读书网关的 `skill_version` 是协议版本，不是本地包版本。
 
