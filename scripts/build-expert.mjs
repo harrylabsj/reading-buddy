@@ -9,7 +9,8 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
+import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -97,9 +98,31 @@ const hashes = Object.fromEntries(
         .digest('hex'),
     ]),
 );
-const launch = readFileSync(join(root, 'scripts/expert-entry.cjs'), 'utf8')
-  .replace('__EXPERT_HASHES__', JSON.stringify(hashes))
-  .replace('__EXPERT_VERSION__', manifest.version);
+// Only an explicit release build gets access to the local signing key. Tests and
+// development ZIPs are independently runnable but cannot replace a signed release.
+const release = process.argv.includes('--release');
+const keyPath = join(homedir(), '.config', 'reading-buddy-release', 'expert-ed25519.pem');
+function releaseKey() {
+  const info = lstatSync(keyPath, { throwIfNoEntry: false });
+  if (!info?.isFile() || (process.platform !== 'win32' && info.mode & 0o077))
+    throw Error('正式构建需要本机专用签名密钥，文件权限应为 0600。');
+  const key = createPrivateKey(readFileSync(keyPath));
+  const fingerprint = createHash('sha256')
+    .update(createPublicKey(key).export({ type: 'spki', format: 'der' }))
+    .digest('hex');
+  if (fingerprint !== '78ba6677e88a79407ec4f629eb9bf2eefc7e9786ec89b53eccbe118ce592b4ac')
+    throw Error('签名公钥不匹配，停止发布构建。');
+  return key;
+}
+const key = release ? releaseKey() : generateKeyPairSync('ed25519').privateKey;
+const publicKey = createPublicKey(key).export({ type: 'spki', format: 'pem' });
+const payload = JSON.stringify({ name: manifest.name, version: manifest.version, hashes });
+const signature = sign(null, Buffer.from(payload), key).toString('base64');
+writeFileSync(join(out, 'expert-integrity.json'), JSON.stringify({ hashes, signature }) + '\n');
+const launch = readFileSync(join(root, 'scripts/expert-entry.cjs'), 'utf8').replace(
+  '__EXPERT_PUBLIC_KEY__',
+  JSON.stringify(publicKey),
+);
 bridge.args = ['-e', launch];
 writeFileSync(join(out, '.mcp.json'), JSON.stringify({ mcpServers: servers }, null, 2) + '\n');
 const avatar = statSync(join(out, 'avatars', 'reading-buddy.png'));
@@ -118,7 +141,8 @@ walk(out);
 for (const file of files) {
   if (/\.(mjs|md|json|py|js|css)$/u.test(file)) {
     const text = readFileSync(file, 'utf8');
-    if (/wrk-[A-Za-z0-9_-]{8,}/.test(text)) throw Error(`专家包疑似包含凭证：${relative(out, file)}`);
+    if (/wrk-[A-Za-z0-9_-]{8,}|BEGIN [A-Z ]*PRIVATE KEY/.test(text))
+      throw Error(`专家包疑似包含凭证：${relative(out, file)}`);
     if (text.includes(root)) throw Error(`专家包包含本机绝对路径：${relative(out, file)}`);
     if (
       file.endsWith('.md') &&

@@ -106,7 +106,7 @@ const commands = [
 ];
 tool(
   'reading_weread_cache',
-  '对当前授权账户运行离线阅读命令。args 为后续参数，结构化输入用 input。禁止联网。',
+  '对当前授权账户运行离线阅读命令。打开工作台用 command="workspace", args=["--open"]，默认在系统浏览器中阅读，不另开内嵌预览。仅生成文件时省略 --open。结构化输入用 input。禁止联网。',
   {
     command: z.enum(commands),
     args: z.array(z.string().max(1000)).max(30).default([]),

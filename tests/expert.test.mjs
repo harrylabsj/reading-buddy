@@ -1333,3 +1333,53 @@ annualSeconds: 3600
  const annual=run(['annual','yearbook'],{year:2026});assert.equal(annual.state,'ready');assert.equal(annual.hours,1.2);
  assert.equal(run(['annual','locate'],{year:2026}).path,annual.path);assert.equal(run(['annual','locate'],{year:2026},0,'b').state,'unlisted');
 });
+
+test('cached WorkBuddy launcher accepts signed upgrades, rejects stale signatures and modified entry points', async t=>{
+ const {cpSync}=await import('node:fs');
+ const dir=mkdtempSync(join(tmpdir(),'reading-signed-update-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const name='reading-buddy-expert',base=join(dir,'plugins/marketplaces/experts/plugins',name);
+ cpSync(out,base,{recursive:true});
+ const args=JSON.parse(readFileSync(join(base,'.mcp.json'))).mcpServers['reading-buddy-weread'].args;
+ assert.ok(!args[1].includes(expertVersion),'saved launcher must not pin this release');
+ const env={WORKBUDDY_CONFIG_DIR:dir,HOME:dir,PATH:process.env.PATH,READING_OFFLINE_GUARD:'1',NODE_OPTIONS:'--import='+pathToFileURL(join(root,'tests/offline-guard.mjs')).href};
+ const start=()=>spawnSync(process.execPath,args,{cwd:dir,env,encoding:'utf8',input:'',timeout:10000});
+ const ok=()=>{const r=start();assert.equal(r.status,0,r.stderr.slice(-300));};
+ const reject=()=>{const r=start();assert.notEqual(r.status,0);assert.match(r.stderr,/签名|完整性/);};
+ ok();
+ const entry=join(base,'reading-weread.mjs'),original=readFileSync(entry);
+ writeFileSync(entry,'throw Error("must not execute");');reject();writeFileSync(entry,original);
+ const seal=join(base,'expert-integrity.json'),saved=JSON.parse(readFileSync(seal));
+ writeFileSync(seal,JSON.stringify({...saved,signature:'invalid'}));reject();writeFileSync(seal,JSON.stringify(saved));
+ const manifest=join(base,'.codebuddy-plugin/plugin.json'),plugin=JSON.parse(readFileSync(manifest));
+ writeFileSync(manifest,JSON.stringify({...plugin,version:'99.0.0'}));reject();writeFileSync(manifest,JSON.stringify(plugin));
+ const cache=join(dir,'plugins/cache/experts',name,expertVersion);
+ cpSync(base,cache,{recursive:true});rmSync(base,{recursive:true});ok();
+ if(process.platform!=='win32'){
+  const script=join(cache,'reading-weread.mjs'),outside=join(dir,'other.mjs');
+  writeFileSync(outside,original);rmSync(script);symlinkSync(outside,script);reject();
+ }
+});
+
+test('one saved publisher launcher follows signed releases without trusting a replacement publisher',async t=>{
+ const {generateKeyPairSync,sign}=await import('node:crypto');
+ const dir=mkdtempSync(join(tmpdir(),'reading-publisher-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const name='reading-buddy-expert',issuer=generateKeyPairSync('ed25519');
+ const saved=readFileSync(join(root,'scripts/expert-entry.cjs'),'utf8').replace('__EXPERT_PUBLIC_KEY__',JSON.stringify(issuer.publicKey.export({format:'pem',type:'spki'})));
+ const install=(version,key=issuer.privateKey)=>{
+  const base=join(dir,'plugins/cache/experts',name,version),prefix='skills/reading-buddy-local/scripts/';
+  mkdirSync(join(base,prefix),{recursive:true});mkdirSync(join(base,'.codebuddy-plugin'));
+  writeFileSync(join(base,'.codebuddy-plugin/plugin.json'),JSON.stringify({name,version}));
+  const hashes={};
+  for(const path of ['reading-weread.mjs',prefix+'reading-buddy.mjs',prefix+'weread.mjs']){
+   const bytes=`console.log('${version}');`;writeFileSync(join(base,path),bytes);
+   hashes[path]=createHash('sha256').update(bytes).digest('hex');
+  }
+  const signature=sign(null,Buffer.from(JSON.stringify({name,version,hashes})),key).toString('base64');
+  writeFileSync(join(base,'expert-integrity.json'),JSON.stringify({hashes,signature}));
+ };
+ const start=()=>spawnSync(process.execPath,['-e',saved],{cwd:dir,env:{WORKBUDDY_CONFIG_DIR:dir},encoding:'utf8'});
+ install('2.6.9');assert.equal(start().stdout.trim(),'2.6.9');
+ install('2.6.10');assert.equal(start().stdout.trim(),'2.6.10');
+ install('2.7.0',generateKeyPairSync('ed25519').privateKey);
+ const stopped=start();assert.notEqual(stopped.status,0);assert.equal(stopped.stdout,'');assert.match(stopped.stderr,/完整性/);
+});
