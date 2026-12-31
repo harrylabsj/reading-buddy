@@ -103,14 +103,59 @@ export function mountStudy(D, $, el, go, safe, readers) {
   ])
     .sort()
     .reverse();
-  const discussions = records.filter((n) => n.kind === '共读').sort((a, b) => b.date.localeCompare(a.date));
+  const shiftLabels = {
+    initial: '初判',
+    deepen: '深化',
+    revised: '修正',
+    countered: '遇反例',
+    open: '存疑',
+  };
+  const shiftLabel = (s) => shiftLabels[s] || '共读';
+  function orderedTalks(rows) {
+    const talks = rows.filter((n) => n.kind === '共读');
+    if (talks.length <= 1) return talks.slice();
+    const byRef = new Map(talks.map((n) => [n.ref, n]));
+    const children = new Map();
+    const roots = [];
+    for (const n of talks) {
+      if (n.parent && byRef.has(n.parent) && n.parent !== n.ref) {
+        if (!children.has(n.parent)) children.set(n.parent, []);
+        children.get(n.parent).push(n);
+      } else roots.push(n);
+    }
+    const byTime = (a, b) =>
+      (a.savedAt || a.date).localeCompare(b.savedAt || b.date) || a.ref.localeCompare(b.ref);
+    roots.sort(byTime);
+    const out = [],
+      visited = new Set();
+    const walk = (n) => {
+      if (visited.has(n.ref)) return;
+      visited.add(n.ref);
+      out.push(n);
+      for (const child of (children.get(n.ref) || []).sort(byTime)) walk(child);
+    };
+    for (const root of roots) walk(root);
+    for (const n of talks.slice().sort(byTime)) walk(n);
+    return out;
+  }
+  const obsidianPrompt = (ids, question) =>
+    '请先用 study preview 预览将以下已选思考导出到 Obsidian（不覆盖原笔记），确认目标目录后再写入：' +
+    JSON.stringify({ kind: 'export', refs: ids.slice(0, 100), ...(question ? { question } : {}) });
+  const discussions = records
+    .filter((n) => n.kind === '共读')
+    .sort((a, b) => (b.savedAt || b.date).localeCompare(a.savedAt || a.date));
   const topics = new Map();
   for (const n of discussions) {
-    if (!topics.has(n.question))
-      topics.set(n.question, { question: n.question, refs: [], state: D.states[0], auto: true });
-    topics.get(n.question).refs.push(n.ref);
+    for (const q of unique([n.topic, n.question])) {
+      if (!topics.has(q)) topics.set(q, { question: q, refs: [], state: D.states[0], auto: true });
+      if (!topics.get(q).refs.includes(n.ref)) topics.get(q).refs.push(n.ref);
+    }
   }
-  for (const t of D.topics) topics.set(t.question, t);
+  for (const t of D.topics) {
+    const existing = topics.get(t.question);
+    const mergedRefs = existing ? unique([...t.refs, ...existing.refs]) : t.refs;
+    topics.set(t.question, { ...t, refs: mergedRefs });
+  }
   const related = new Map();
   for (const t of topics.values())
     for (const id of t.refs) {
@@ -384,6 +429,36 @@ export function mountStudy(D, $, el, go, safe, readers) {
       D.monthly?.readDays != null ? D.monthly.readDays + ' 天' : '未同步',
       '微信读书月度统计的阅读天数',
     );
+    if (discussions.length) {
+      const latest = discussions[0],
+        book = byId.get(latest.bookId),
+        resume = sheet(box, '', 'resume-card');
+      const rhead = add(resume, 'div', 'between');
+      const rtitle = add(rhead, 'div', 'resume-head');
+      title(rtitle, '上次聊到哪');
+      add(
+        rtitle,
+        'span',
+        'shift-badge' + (latest.shift === 'revised' ? ' is-revised' : ''),
+        shiftLabel(latest.shift),
+      );
+      line(rhead, `《${brief(latest.title, 24).text}》${latest.date ? ' · ' + latest.date : ''}`);
+      const thought = brief(latest.thought, 80);
+      add(resume, 'p', 'idea', '上次的判断　' + thought.text + (thought.clipped ? '…' : ''));
+      const openQ = latest.next || latest.question;
+      if (openQ) add(resume, 'p', 'resume-next', '没聊完的问题　' + openQ);
+      const ractions = tools(resume);
+      button(
+        ractions,
+        '复制续聊',
+        () =>
+          ask(
+            `接着聊《${latest.title}》。上次留下的问题是：「${openQ}」。请先用 memory continue 恢复上次的判断，再接着聊。`,
+          ),
+        'pill primary',
+      );
+      if (book) button(ractions, '查看单书演变', () => openBook(book), 'book-link');
+    }
     const feature = sheet(box, '', 'feature');
     const current = new Set(discussions.slice(0, 3).map((r) => r.question));
     const rank = (n) =>
@@ -473,31 +548,13 @@ export function mountStudy(D, $, el, go, safe, readers) {
     if (pool.length) focus(pool[0]);
     else if (books.length || records.length) focus();
     else feature.hidden = true;
-    const split = add(box, 'div', 'split'),
-      reading = sheet(split, '接着读'),
-      rhythm = sheet(split, '阅读节奏');
+    const reading = sheet(box, '接着读');
     const list = books
       .filter((b) => !b.done && (b.id === D.primaryBookId || b.lastDate || b.progress > 0))
       .sort((a, b) => Number(b.id === D.primaryBookId) - Number(a.id === D.primaryBookId) || recent(a, b));
     list.slice(0, 4).forEach((b) => bookLine(reading, b));
     if (!list.length) line(reading, '尚无在读进度。');
     button(reading, '我的书房 →', () => go('shelf'), 'book-link');
-    const rhythmBody = add(rhythm, 'div');
-    function rhythmView(range) {
-      clear(rhythmBody);
-      tabs(rhythmBody, ['近七天', '本周', '本月'], range, rhythmView);
-      const start = range === '近七天' ? shift(today, -6) : range === '本周' ? D.weekStart : month + '-01';
-      const values = [];
-      for (let d = start; d <= today; d = shift(d, 1)) values.push([d, days[d]?.seconds, d.slice(-2)]);
-      const known = values.filter((x) => x[1] != null);
-      bars(rhythmBody, values, openDay);
-      line(
-        rhythmBody,
-        `有时长记录 ${known.length}/${values.length} 天 · 达标 ${known.filter((x) => x[1] >= goal * 60).length} 天`,
-      );
-      line(rhythmBody, '每天满 1 分钟计有效阅读。— 表示未记录。');
-    }
-    rhythmView('近七天');
     const trace = sheet(box, '今天留下的痕迹');
     if (now.all.length) {
       for (const [id, rows] of [...group(now.all, (n) => n.bookId)].slice(0, 4)) {
@@ -839,13 +896,60 @@ export function mountStudy(D, $, el, go, safe, readers) {
     origin(head, b.deepLink);
 
     const rows = (byBook.get(b.id) || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+    const talks = orderedTalks(rows);
     const qs = unique(rows.flatMap((n) => related.get(n.ref) || []));
     const catalog = add(box, 'div');
     let chapter = '所有章节';
+    function renderEvolution(parent) {
+      if (!talks.length) return;
+      const evo = sheet(parent, '共读演变轴', 'evolution');
+      line(evo, `共 ${talks.length} 次共读对话 · 按讨论顺序呈现，区分个人判断与 AI 角度`);
+      const list = add(evo, 'div', 'evo-list');
+      for (const n of talks) {
+        const step = add(list, 'article', 'evo-step' + (n.shift === 'revised' ? ' is-revised' : ''));
+        const meta = add(step, 'div', 'evo-meta');
+        add(meta, 'span', 'shift-badge' + (n.shift === 'revised' ? ' is-revised' : ''), shiftLabel(n.shift));
+        add(meta, 'small', '', n.date || '日期未记录');
+        if (n.topic) add(meta, 'small', 'evo-topic', '主题 · ' + n.topic);
+        if (n.question) add(step, 'p', 'evo-q', '问题：' + n.question);
+        add(step, 'p', 'idea', '我的判断：' + n.thought);
+        if (n.reason) line(step, '我的思路：' + n.reason);
+        if (n.ai) add(step, 'p', 'evo-ai', 'AI 提出的角度：' + n.ai);
+        if (n.comparisonEvidence) line(step, '同段读友：' + n.comparisonEvidence);
+        const stepActions = tools(step);
+        origin(stepActions, n.comparisonUrl, '查看读友原始想法 ↗');
+        button(stepActions, '详情与出处', () => showSource(n), 'book-link');
+      }
+      const latest = talks.at(-1);
+      if (latest?.next) add(evo, 'p', 'resume-next', '当前待续：' + latest.next);
+      const evoActions = tools(evo);
+      button(
+        evoActions,
+        '复制续聊',
+        () =>
+          ask(
+            `接着聊《${b.title}》${latest?.next ? `，围绕「${latest.next}」` : ''}。请先恢复上次共读记录再继续。`,
+          ),
+        'pill primary',
+      );
+      button(
+        evoActions,
+        '导出这段思考到 Obsidian',
+        () =>
+          ask(
+            obsidianPrompt(
+              talks.map((n) => n.ref),
+              latest?.topic || latest?.question,
+            ),
+          ),
+        'pill',
+      );
+    }
     function section(key) {
       clear(catalog);
       tabs(catalog, ['概览', '划线', '我的想法', '共读记录', '相关主题', '书评与实践'], key, section);
       if (key === '概览') {
+        renderEvolution(catalog);
         const body = sheet(catalog, '我和这本书的关系');
         line(body, `${rows.length} 条记录 · ${qs.length} 个问题 · ${counts.get(b.id).issues} 个待续提问`);
         const timeline = rows.map((n) => ({
@@ -872,6 +976,11 @@ export function mountStudy(D, $, el, go, safe, readers) {
               'event',
             ),
         );
+        return;
+      }
+      if (key === '共读记录') {
+        if (talks.length) renderEvolution(catalog);
+        else line(catalog, '还没有这本书的共读记录。可在对话里说“聊聊《' + b.title + '》”开始。');
         return;
       }
       if (key === '相关主题') {
@@ -1084,15 +1193,18 @@ export function mountStudy(D, $, el, go, safe, readers) {
       measure = m;
       calendar();
     });
+    let monthRows = [];
     if (measure !== '阅读时长') {
-      const prefix = day.slice(0, 7),
-        count = notes.filter(
-          (n) => n.date.startsWith(prefix) && (measure === '划线' ? n.quote : n.thought),
-        ).length,
-        fetchedBooks = books.filter((b) => b.notesFetchedAt).length;
+      const prefix = day.slice(0, 7);
+      monthRows = notes
+        .filter(
+          (n) => n.date.startsWith(prefix) && (measure === '划线' ? n.quote?.trim() : n.thought?.trim()),
+        )
+        .sort((a, b) => b.date.localeCompare(a.date));
+      const fetchedBooks = books.filter((b) => b.notesFetchedAt).length;
       line(
         box,
-        `基础同步不含笔记正文，目前仅 ${fetchedBooks}/${books.length} 本书同步过正文。本月已载入${measure} ${count} 条；未同步正文的书不计入，显示 — 不代表为 0。`,
+        `基础同步不含笔记正文，目前仅 ${fetchedBooks}/${books.length} 本书同步过正文。本月已载入${measure} ${monthRows.length} 条；未同步正文的书不计入，显示 — 不代表为 0。`,
       );
     }
     const grid = add(box, 'div', 'calendar');
@@ -1108,13 +1220,72 @@ export function mountStudy(D, $, el, go, safe, readers) {
             : v.all.some(isNote)
               ? String(measure === '划线' ? v.quotes : v.ideas)
               : '—';
-      const b = button(grid, d.slice(-2), () => openDay(d), 'cell' + (day === d ? ' active' : ''));
+      const hasThought = v.all.some((n) => ['共读', '卡片', '复盘', '实践'].includes(n.kind));
+      const readLevel =
+        v.seconds != null && v.seconds >= 1800
+          ? ' has-read-deep'
+          : v.seconds != null && v.seconds > 0
+            ? ' has-read-light'
+            : '';
+      const b = button(
+        grid,
+        d.slice(-2),
+        () => openDay(d),
+        'cell' + readLevel + (hasThought ? ' has-thought' : '') + (day === d ? ' active' : ''),
+      );
       if (d === start) b.style.gridColumn = String(new Date(d).getUTCDay() || 7);
+      if (hasThought) {
+        const dot = add(b, 'span', 'thought-dot');
+        dot.title = '当天有共读或思考沉淀';
+      }
       add(b, 'small', '', label);
       if (v.all.length) add(b, 'small', '', v.talk ? '共读' : '有笔记');
-      b.title = d + ' · ' + label;
+      b.title = d + ' · ' + label + (hasThought ? ' · 有共读/思考沉淀' : '');
     }
-    line(box, '— 未记录 · 仅显示已载入材料 · 日期按 ' + D.zone + ' 归档');
+    line(box, '— 未记录 · 浅底色=阅读时长 · 琥珀点=有共读或思考沉淀 · 日期按 ' + D.zone + ' 归档');
+    if (measure !== '阅读时长') {
+      const listCard = sheet(box, `本月已载入的${measure}（${monthRows.length} 条）`);
+      batch(
+        listCard,
+        monthRows,
+        (parent, n) => {
+          const row = button(parent, '', () => showSource(n, 'notes'), 'note-leaf');
+          add(row, 'time', '', n.date);
+          const body = add(row, 'span');
+          add(body, 'strong', '', measure === '划线' ? n.quote : n.thought);
+          add(body, 'small', '', ['《' + n.title + '》', n.chapter].filter(Boolean).join(' · '));
+        },
+        30,
+        `本月本机还没有已载入的${measure}正文。下方可按目录计数选择单本书同步正文。`,
+      );
+      if (D.mode !== 'demo') {
+        const candidates = books
+          .filter((b) => !b.notesFetchedAt && (measure === '划线' ? b.highlightCount > 0 : b.reviewCount > 0))
+          .sort((a, b) => String(b.lastDate || '').localeCompare(String(a.lastDate || '')))
+          .slice(0, 6);
+        if (candidates.length) {
+          line(listCard, '单书同步笔记正文（每次只同步所选一本，不遍历书架）：');
+          const syncTools = tools(listCard);
+          for (const b of candidates) {
+            const total = measure === '划线' ? b.highlightCount : b.reviewCount;
+            const short = b.title.length > 14 ? b.title.slice(0, 14) + '…' : b.title;
+            button(
+              syncTools,
+              `同步《${short}》的笔记（目录 ${total}）`,
+              () =>
+                ask(
+                  '请只用本轮 doctor 返回的 taskId 调用一次 reading_weread_notes(bookId=' +
+                    JSON.stringify(b.id) +
+                    ', confirmed=true, taskId=该编号)，只拉取《' +
+                    b.title +
+                    '》一页笔记并合并到本机缓存。不要遍历其他书、不要自动重试或自动联网；完成后用 reading_weread_cache(command="workspace", args=["--open"]) 重新生成本地工作台。',
+                ),
+              'pill',
+            );
+          }
+        }
+      }
+    }
     journal();
   }
   function journal() {
@@ -1161,7 +1332,13 @@ export function mountStudy(D, $, el, go, safe, readers) {
     );
     button(actions, '下载 Markdown', () => download(day + '.md', content));
     if (rows.length) button(actions, '制作分享版', () => share(rows, day));
-    for (const [id, group] of groupRows(rows)) {
+    const thoughtRows = rows.filter((n) => ['共读', '卡片', '复盘', '实践'].includes(n.kind));
+    const readingRows = rows.filter((n) => !['共读', '卡片', '复盘', '实践'].includes(n.kind));
+    if (thoughtRows.length) {
+      const tSection = sheet(box, '当天聊出的思考');
+      for (const n of thoughtRows) entry(tSection, n, true);
+    }
+    for (const [id, group] of groupRows(readingRows)) {
       const groupBox = sheet(box, byId.get(id)?.title || '已保存的卡片');
       batch(groupBox, group, entry);
     }
@@ -1784,6 +1961,50 @@ export function mountStudy(D, $, el, go, safe, readers) {
     } else {
       line(box, '本机还没有载入微信读书的个人想法。仅凭划线，不能判断你的看法。');
     }
+    const openStates = new Set(['正在探索', '存在不同解释', '等待更多证据', '需要重新审视']);
+    const openItems = [];
+    const seenQuestions = new Set();
+    for (const t of [...topics.values()].filter((x) => !x.auto && openStates.has(x.state))) {
+      seenQuestions.add(t.question);
+      openItems.push({
+        question: t.question,
+        meta: `长期问题 · ${t.state} · ${t.refs.length} 条依据`,
+        summary: t.now || t.gap || '',
+        open: () => openTopic(t.question),
+        askText: `围绕长期问题「${t.question}」继续讨论。请先用 study read 读取 ${JSON.stringify(t.refs.slice(0, 10))}。`,
+      });
+    }
+    const latestByBook = new Map();
+    for (const d of discussions) if (!latestByBook.has(d.bookId)) latestByBook.set(d.bookId, d);
+    for (const d of latestByBook.values()) {
+      const q = d.next || d.question;
+      if (!q || seenQuestions.has(q)) continue;
+      seenQuestions.add(q);
+      const book = byId.get(d.bookId);
+      openItems.push({
+        question: q,
+        meta: `《${d.title}》${d.date ? ' · ' + d.date : ''} · ${shiftLabel(d.shift)}`,
+        summary: d.thought,
+        open: () => (book ? openBook(book) : openTopic(d.topic || d.question)),
+        askText: `接着聊《${d.title}》，上次留下的问题是：「${q}」。请先用 memory continue 恢复上次判断再继续。`,
+      });
+    }
+    if (openItems.length) {
+      const openBox = sheet(box, '还没聊完的问题', 'open-questions');
+      batch(
+        openBox,
+        openItems,
+        (list, item) => {
+          const row = add(list, 'div', 'open-q-row');
+          const main = button(row, '', item.open, 'thought-leaf');
+          add(main, 'small', '', item.meta);
+          add(main, 'span', '', item.question);
+          if (item.summary) add(main, 'small', 'open-q-sub', brief(item.summary, 64).text);
+          button(row, '接着聊', () => ask(item.askText), 'pill');
+        },
+        6,
+      );
+    }
     if (kept.length) {
       const saved = sheet(box, '我留下的思考');
       batch(
@@ -1856,8 +2077,9 @@ export function mountStudy(D, $, el, go, safe, readers) {
     const detail = sheet(box, t.question);
     detail.setAttribute('id', 'topic-detail');
     line(detail, t.state + (t.auto ? ' · 同题归组，并非读者确认' : ' · 读者选材'));
+    const topicActions = tools(detail);
     button(
-      detail,
+      topicActions,
       '带去和搭子聊',
       () =>
         ask(
@@ -1869,6 +2091,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
         ),
       'pill primary',
     );
+    button(topicActions, '导出到 Obsidian', () => ask(obsidianPrompt(t.refs, t.question)), 'pill');
     const versions = D.topics.filter((x) => x.question === t.question);
     const ids = unique([...versions.flatMap((x) => x.refs), ...t.refs]);
     const evidence = ids.map((id) => refs.get(id)).filter(Boolean);

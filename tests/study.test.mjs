@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { studyPlan, parseMarkdown, selectedEvidence } from '../server/study-io.mjs';
 import { studyData, thoughtTrails } from '../server/study.mjs';
+import { appendBookmark } from '../server/bookmarks.mjs';
 import { demoProfile, newProfile, validateBackup } from '../server/domain.mjs';
 
 test('import is local, nonrecursive and rejects traversal, plugin folders and linked paths', (t) => {
@@ -251,4 +260,77 @@ test('edited WeRead notes preserve old-version navigation but require fresh evid
   assert.deepEqual(revised.study.star, [next.ref]);
   original.bookId = 'another-book';
   assert.deepEqual(studyData(p).changedRefs, {});
+});
+
+test('bookmark shift and topic stay optional, propagate to studyData, and export structured Obsidian FrontMatter', (t) => {
+  const outDir = mkdtempSync(join(tmpdir(), 'obsidian-thought-'));
+  t.after(() => rmSync(outDir, { recursive: true, force: true }));
+  const p = demoProfile();
+  p.mode = 'live';
+  const book = p.snapshot.books[0];
+  const first = appendBookmark(
+    p,
+    {
+      bookId: book.id,
+      parent: null,
+      question: '慢下来会错过机会吗？',
+      judgment: '一开始我担心慢下来会被落下。',
+      nextQuestion: '哪些事其实不怕慢？',
+      shift: 'initial',
+      topic: '节奏与焦虑',
+    },
+    { reasoning: '平时总在赶进度', assistant: '可以区分可逆和不可逆的决定。' },
+  );
+  const second = appendBookmark(
+    p,
+    {
+      bookId: book.id,
+      parent: first.id,
+      question: '慢下来会错过机会吗？',
+      judgment: '后来发现真正重要的判断反而需要停顿。',
+      nextQuestion: '下周哪件事可以刻意留白一天？',
+      shift: 'revised',
+      topic: '节奏与焦虑',
+    },
+    { reasoning: '对比了两次匆忙决定后的返工', assistant: '试着把重要决定推迟 24 小时。' },
+  );
+  assert.throws(() =>
+    appendBookmark(
+      p,
+      {
+        bookId: book.id,
+        parent: second.id,
+        question: 'q',
+        judgment: 'j',
+        nextQuestion: 'n',
+        shift: 'invalid-shift',
+      },
+      {},
+    ),
+  );
+  const validated = validateBackup(p, 'live');
+  const data = studyData(validated);
+  const talks = data.records.filter((r) => r.kind === '共读');
+  assert.equal(talks.length, 2);
+  const secondRow = talks.find((r) => r.ref === second.id);
+  assert.equal(secondRow.parent, first.id);
+  assert.equal(secondRow.shift, 'revised');
+  assert.equal(secondRow.topic, '节奏与焦虑');
+
+  const plan = studyPlan(
+    validated,
+    { kind: 'export', directory: outDir, refs: [first.id, second.id], question: '节奏与焦虑' },
+    'space',
+  );
+  plan.apply(plan.revision);
+  const exportedFiles = readdirSync(plan.details.target);
+  const evidenceFile = exportedFiles.find((name) => name.includes(second.id.slice(0, 16)));
+  assert.ok(evidenceFile);
+  const md = readFileSync(join(plan.details.target, evidenceFile), 'utf8');
+  assert.match(md, /^---\ntype: reading-buddy-note\nsource: "读书搭子"\n/);
+  assert.match(md, /books:\n  - "山间来信"/);
+  assert.match(md, /共读 \/ 修正 \/ 讨论摘要/);
+  assert.match(md, /长期问题：节奏与焦虑/);
+  assert.match(md, /我的判断：后来发现真正重要的判断反而需要停顿。/);
+  assert.match(md, /AI 建议（非本人观点）：试着把重要决定推迟 24 小时。/);
 });

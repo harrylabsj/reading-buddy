@@ -213,6 +213,24 @@ function load(paths) {
 }
 
 // Only generated keys form filenames and wikilinks. Imported text is always literal.
+const shiftNames = {
+  initial: '初判',
+  deepen: '深化',
+  revised: '修正',
+  countered: '遇反例',
+  open: '存疑',
+};
+function frontmatter(meta) {
+  const lines = ['---', 'type: reading-buddy-note', 'source: "读书搭子"'];
+  if (meta.date) lines.push('date: ' + JSON.stringify(meta.date));
+  if (meta.question) lines.push('question: ' + JSON.stringify(literal(meta.question)));
+  if (meta.books.size) {
+    lines.push('books:');
+    for (const title of [...meta.books].sort()) lines.push('  - ' + JSON.stringify(literal(title)));
+  }
+  lines.push('---');
+  return lines.join('\n');
+}
 function vaultFiles(rows, question, books) {
   const pages = new Map(),
     prefix =
@@ -223,12 +241,20 @@ function vaultFiles(rows, question, books) {
       ).slice(0, 12) +
       '-';
   function page(key, title) {
-    if (!pages.has(key)) pages.set(key, { title: literal(title), links: new Set(), body: [] });
+    if (!pages.has(key))
+      pages.set(key, {
+        title: literal(title),
+        links: new Set(),
+        body: [],
+        books: new Set(),
+        dates: new Set(),
+      });
     return pages.get(key);
   }
-  for (const r of rows) {
+  const ordered = rows.slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  for (const r of ordered) {
     const keys = ['索引'];
-    page('索引', '选定的阅读档案');
+    const idx = page('索引', '选定的阅读档案');
     if (question) {
       keys.push('主题', '问题');
       page('主题', '主题书摘');
@@ -239,49 +265,73 @@ function vaultFiles(rows, question, books) {
       page(keys.at(-2), r.date);
       page(keys.at(-1), r.date.slice(0, 4) + ' 年阅读档案');
     }
+    const bookTitles = [];
     for (const id of r.bookIds ?? (r.bookId ? [r.bookId] : [])) {
       const key = '书籍-' + digest(id).slice(0, 16);
+      const bookTitle = books.get(id)?.title || r.title;
       keys.push(key);
-      page(key, books.get(id)?.title || r.title);
+      page(key, bookTitle);
+      if (bookTitle) bookTitles.push(bookTitle);
     }
     const evidence = '证据-' + r.ref.slice(0, 16),
       node = page(evidence, r.title);
+    for (const t of bookTitles) {
+      node.books.add(t);
+      idx.books.add(t);
+    }
+    if (r.date) {
+      node.dates.add(r.date);
+      idx.dates.add(r.date);
+    }
     node.body.push(
       r.ref +
         ' · ' +
         (r.date || '日期未记录') +
         ' · ' +
-        literal([r.kind, r.source, r.chapter].filter(Boolean).join(' / ')),
+        literal([r.kind, r.shift && shiftNames[r.shift], r.source, r.chapter].filter(Boolean).join(' / ')),
     );
+    if (r.topic) node.body.push('长期问题：' + literal(r.topic));
     for (const [k, label] of Object.entries({
-      quote: '摘录',
-      thought: '我的记录',
+      quote: '原书摘录',
+      thought: '我的判断',
       letter: '写给当时的我',
       question: '问题',
       reason: '我的思路',
-      ai: 'AI 建议',
+      ai: 'AI 建议（非本人观点）',
       next: '待续',
       body: '卡片',
     }))
       if (r[k]) node.body.push(label + '：' + literal(r[k]));
     for (const key of keys) {
-      pages.get(key).links.add(evidence);
+      const target = pages.get(key);
+      target.links.add(evidence);
       node.links.add(key);
+      for (const t of bookTitles) target.books.add(t);
+      if (r.date) target.dates.add(r.date);
       if (key !== '索引') {
-        pages.get(key).links.add('索引');
-        pages.get('索引').links.add(key);
+        target.links.add('索引');
+        idx.links.add(key);
       }
     }
   }
-  return [...pages].map(([key, p]) => ({
-    name: prefix + key + '.md',
-    text:
-      [
-        '# ' + p.title,
-        ...p.body,
-        ...[...p.links].map((k) => '[[' + prefix + k + ']] ' + pages.get(k).title),
-      ].join('\n\n') + '\n',
-  }));
+  return [...pages].map(([key, p]) => {
+    const sortedDates = [...p.dates].sort();
+    const meta = frontmatter({
+      date: sortedDates.at(-1) || '',
+      question: key === '索引' || key === '问题' || key === '主题' ? question : undefined,
+      books: p.books,
+    });
+    return {
+      name: prefix + key + '.md',
+      text:
+        [
+          meta,
+          '# ' + p.title,
+          ...p.body,
+          ...[...p.links].map((k) => '[[' + prefix + k + ']] ' + pages.get(k).title),
+        ].join('\n\n') + '\n',
+    };
+  });
 }
 // Only explicit metadata is a correction. Missing fields must not clear past observations.
 function mergeImport(kind, previous, item) {

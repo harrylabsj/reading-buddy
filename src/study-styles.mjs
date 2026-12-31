@@ -1674,6 +1674,125 @@ th {
   cursor: pointer;
   font-weight: 600;
 }
+/* Phase 2: resume card, evolution timeline, open questions, dual-track calendar */
+.resume-card {
+  border-left: 4px solid var(--pine);
+  background: var(--card);
+}
+.resume-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.resume-next {
+  margin-top: 8px;
+  font-family: var(--serif);
+  color: var(--pine);
+  font-size: 15px;
+  line-height: 1.75;
+}
+.shift-badge {
+  display: inline-block;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--pine);
+  font-weight: 500;
+}
+.shift-badge.is-revised {
+  background: #f6eadb;
+  color: var(--amber);
+}
+.evo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 14px 0;
+  padding-left: 16px;
+  border-left: 2px solid var(--line);
+}
+.evo-step {
+  position: relative;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.evo-step::before {
+  content: "";
+  position: absolute;
+  left: -23px;
+  top: 18px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--pine);
+  border: 2px solid var(--paper);
+}
+.evo-step.is-revised::before {
+  background: var(--amber);
+}
+.evo-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.evo-topic {
+  color: var(--pine);
+}
+.evo-q {
+  font-family: var(--serif);
+  font-size: 14px;
+  color: var(--ink);
+  margin: 4px 0;
+}
+.evo-ai {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+  line-height: 1.75;
+}
+.open-q-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.open-q-row .thought-leaf {
+  flex: 1;
+  margin: 0;
+}
+.open-q-sub {
+  display: block;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.calendar .cell {
+  position: relative;
+}
+.calendar .cell.has-read-light {
+  background: color-mix(in srgb, var(--tint) 55%, var(--card));
+}
+.calendar .cell.has-read-deep {
+  background: var(--tint);
+}
+.thought-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+}
 @media (max-width: 680px) {
   .rhythm-grid,
   .stats-pref {
@@ -1681,6 +1800,10 @@ th {
   }
   .cal-cell {
     min-height: 44px;
+  }
+  .open-q-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 

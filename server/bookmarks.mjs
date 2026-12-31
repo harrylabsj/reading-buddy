@@ -6,10 +6,13 @@ const safeSlice = (v, n) => String(v ?? '').slice(0, Math.max(0, n)).replace(/[\
 const text = max => z.string().trim().min(1).max(max);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const revisionId = z.string().regex(/^[a-f0-9]{64}$/);
+export const bookmarkShifts = ['initial', 'deepen', 'revised', 'countered', 'open'];
 const fields = {
   question: text(500),
   judgment: text(1500),
-  nextQuestion: text(500)
+  nextQuestion: text(500),
+  shift: z.enum(bookmarkShifts).optional(),
+  topic: text(200).optional()
 };
 
 export const bookmarkEntrySchema = z.object({
@@ -95,10 +98,12 @@ export function appendBookmark(profile, raw, discussion) {
     throw fail('请提供手工摘录，或指定书架书籍及该书的一条笔记。');
 
   const key = input.bookId ? 'weread-' + input.bookId : 'manual-' + digest(input.title.normalize('NFC'));
-  const { parent, question, judgment, nextQuestion } = input;
+  const { parent, question, judgment, nextQuestion, shift, topic } = input;
   const identity = [key, parent, question, judgment, nextQuestion, input.noteId ?? null, input.excerpt ?? null];
   if (input.comparison) identity.push(input.comparison);
   if (discussion) identity.push(discussion);
+  if (shift) identity.push(['shift', shift]);
+  if (topic) identity.push(['topic', topic]);
   const id = digest(identity);
   const priorSave = profile.bookmarkEntries.find(entry => entry.id === id);
   if (priorSave) return priorSave;
@@ -140,7 +145,7 @@ export function appendBookmark(profile, raw, discussion) {
       throw fail('此讨论记录的摘录与对读原文不一致。');
   }
   const savedAt = new Date(Math.max(Date.now(), latest ? Date.parse(latest.savedAt) + 1 : 0)).toISOString();
-  const entry = bookmarkEntrySchema.parse({ id, parent, key, title, question, judgment, nextQuestion, source, savedAt, comparison, discussion });
+  const entry = bookmarkEntrySchema.parse({ id, parent, key, title, question, judgment, nextQuestion, ...(shift ? { shift } : {}), ...(topic ? { topic } : {}), source, savedAt, comparison, discussion });
   profile.bookmarkEntries.push(entry);
   return entry;
 }

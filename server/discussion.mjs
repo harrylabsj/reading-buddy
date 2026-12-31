@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { appendBookmark, listBookmarks } from './bookmarks.mjs';
+import { appendBookmark, bookmarkShifts, listBookmarks } from './bookmarks.mjs';
 import { readProfile, updateProfile, withDiscussionConsent } from './storage.mjs';
 
 const fail = (message, status = 400) => {
@@ -15,6 +15,8 @@ const turn = z
     reasoning: text(1500).optional(),
     assistant: text(800).optional(),
     nextQuestion: text(500).optional(),
+    shift: z.enum(bookmarkShifts).optional(),
+    topic: text(200).optional(),
     parent: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
@@ -32,7 +34,7 @@ function resume(query, key) {
   if (!matches.length) return { state: 'empty' };
   if (matches.length > 1)
     return { state: 'choose', books: matches.map(({ title, key, savedAt }) => ({ title, key, savedAt })) };
-  const { id, key: bookKey, title, question, judgment, nextQuestion, savedAt, discussion } = matches[0];
+  const { id, key: bookKey, title, question, judgment, nextQuestion, savedAt, discussion, shift, topic } = matches[0];
   return {
     state: 'resume',
     id,
@@ -44,6 +46,8 @@ function resume(query, key) {
     reasoning: discussion?.reasoning,
     assistant: discussion?.assistant,
     nextQuestion,
+    ...(shift ? { shift } : {}),
+    ...(topic ? { topic } : {}),
   };
 }
 
