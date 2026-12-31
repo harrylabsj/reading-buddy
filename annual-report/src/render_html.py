@@ -5,6 +5,7 @@ from html import escape
 from pathlib import Path
 from .analyzer import BRAINS, LAYERS
 from .render_markdown import STEPS
+from .journal import render_journal
 
 ROOT = Path(__file__).parent
 
@@ -42,8 +43,32 @@ def render(r, a):
     image = base64.b64encode((ROOT / 'cover.png').read_bytes()).decode()
     css = (ROOT / 'style.css').read_text(encoding='utf8')
     js = (ROOT / 'report.js').read_text(encoding='utf8')
+    journal, editions = render_journal(r,image)
+    css += (ROOT / 'journal.css').read_text(encoding='utf8')
+    share_js = (ROOT / 'journal.js').read_text(encoding='utf8')
+    if 'story' in r['journal']:
+        # The reviewed edition contains no full cache, legacy posters or hidden original notes.
+        payload = json.dumps(dict(year=r['year'],source='',editions=editions),ensure_ascii=False).replace('<',r'\u003c')
+        script = """'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const r = JSON.parse($('#data').textContent);
+function download(name,blob){
+  const a=document.createElement('a');
+  a.download=name; a.href=URL.createObjectURL(blob); document.body.append(a);
+  a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+document.documentElement.classList.add('interactive');
+"""
+        return (f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';img-src data:;base-uri 'none';form-action 'none'">
+<title>{r['year']} 年度阅读手记 · 读书搭子</title><style>{css}</style>{journal}
+<script id="data" type="application/json">{payload}</script><script>{script}{share_js}</script></html>""")
+    js += '\n'+share_js
+    payload_fields = {k:v for k,v in r.items() if k != 'journal'}
     payload = json.dumps(
-        dict(**r, assets=a, brains=BRAINS, steps=STEPS, labels=LAYERS),
+        dict(**payload_fields, editions=editions, assets=a, brains=BRAINS, steps=STEPS, labels=LAYERS),
         ensure_ascii=False,
     ).replace('<', '\\u003c')
     y = escape(str(r['year']))
@@ -79,7 +104,7 @@ def render(r, a):
     cover_mid_lbl = '累计读完里程碑' if rh.get('cum_finished') else '划线思考'
     cover = (
         f'<section class="slide t-cover is-active" id="s0">'
-        f'<img class="cover-art-img" alt="" src="data:image/png;base64,{image}">'
+        f'<img class="cover-art-img" alt="">'
         f'<div class="cover-layout">'
         f'<div class="cover-visual anim" id="cover-svg"></div>'
         f'<div class="cover-title-block anim">'
@@ -317,8 +342,9 @@ def render(r, a):
         f'<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
         f'<meta name="referrer" content="no-referrer">'
         f'<meta http-equiv="Content-Security-Policy" content="default-src \'none\';style-src \'unsafe-inline\';script-src \'unsafe-inline\';img-src data:;base-uri \'none\';form-action \'none\'">'
-        f'<title>{y} 你的大脑进化史 · 年度认知年鉴</title>'
+        f'<title>{y} 年度阅读手记 · 读书搭子</title>'
         f'<style>{css}</style>'
+        f'{journal}<details id="archive"><summary>附录 · 原版图表、书目与个人导出</summary>'
         f'<div class="stage">'
         f'<div class="phone">'
         f'<div class="story-bar">'
@@ -338,7 +364,7 @@ def render(r, a):
         f'<button id="next-slide" title="下一页">↓</button>'
         f'</div>'
         f'</div>'
-        f'<aside hidden>'
+        f'</details><aside hidden>'
         f'<div class="aside-bar"><h3>带去 WorkBuddy 追问</h3><button id="close">关闭 ×</button></div>'
         f'<p>编辑问题，复制后粘贴到 WorkBuddy 对话。</p>'
         f'<textarea aria-label="追问"></textarea>'

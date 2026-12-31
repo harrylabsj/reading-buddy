@@ -14,6 +14,11 @@ const localPath = z
   .trim()
   .min(1)
   .refine((s) => !/^(?:\w+:\/\/|[\\/]{2})/.test(s));
+const prose = (max) => z.string().trim().min(1).max(max);
+const ref = z.object({
+  id: z.number().int().positive(), field: z.enum(['thought', 'quote']), excerpt: prose(320),
+}).strict();
+const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
 const options = z
   .object({
     year: z.number().int().min(1000).max(9998),
@@ -23,6 +28,27 @@ const options = z
     dailyDir: localPath.optional(),
     progressSnapshot: localPath.optional(),
     insights: localPath.optional(),
+    brief: z.object({
+      snapshot: fingerprint.optional(), offset: z.number().int().nonnegative().optional(),
+      month: z.number().int().min(1).max(12).optional(), term: prose(60).optional(),
+      ids: z.array(z.number().int().positive()).min(1).max(2).optional(),
+      start: z.number().int().nonnegative().optional(),
+    }).strict().optional(),
+    review: z.object({
+      draftHash: fingerprint, decision: z.enum(['approve', 'revise']),
+      facts: prose(300), interpretation: prose(300), privacy: prose(300),
+    }).strict().optional(),
+    story: z.object({
+      snapshot: fingerprint, title: prose(24), intro: prose(104), question: prose(44),
+      sections: z.array(z.object({
+        heading: prose(46), blocks: z.array(z.union([prose(800), ref])).min(1).max(12),
+      }).strict()).min(1).max(8),
+      portrait: z.object({
+        headline: prose(22), line: prose(94), reflection: prose(260), ask: prose(38),
+        ids: z.array(z.number().int().positive()).min(2).max(4),
+      }).strict().optional(),
+      share: ref.optional(),
+    }).strict().optional(),
     bookmarkIds: uniqueIds(500, 0).default([]),
     template: z.enum(['auto', 'deep', 'steady', 'story', 'light']).default('auto'),
     theme: z.enum(['watercolor', 'magazine', 'starry']).default('watercolor'),
@@ -106,10 +132,13 @@ function prepare(req, current) {
 
 export function yearbook(input, current, dataDir, output) {
   const req = options.parse(input);
+  if (req.brief && (req.story || output)) invalid('取材不生成文件，请分步提交。');
+  if (req.review && !req.story) invalid('审稿必须附带本次稿件。');
+  if (req.story && req.insights) invalid('精读稿和旧版标注请分开提交。');
   prepare(req, current);
   const root = fileURLToPath(new URL('./yearbook/', import.meta.url));
   const parent = output ? dirname(output) : join(dataDir, 'annual-reports');
-  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  if (!req.brief) mkdirSync(parent, { recursive: true, mode: 0o700 });
   if (output) {
     try {
       mkdirSync(output, { mode: 0o700 });
@@ -117,7 +146,7 @@ export function yearbook(input, current, dataDir, output) {
       invalid('年鉴需要一个可新建的目录，不覆盖既有文件或目录。');
     }
   }
-  const out = output || mkdtempSync(join(parent, `${req.year}-`));
+  const out = req.brief ? undefined : output || mkdtempSync(join(parent, `${req.year}-`));
   let done = false;
   try {
     const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot };
@@ -134,13 +163,13 @@ export function yearbook(input, current, dataDir, output) {
     if (proc.error?.code === 'ENOENT') invalid('离线年鉴需要 Python 3.9+ 及完整专家包，未联网。');
     if (proc.status !== 0) invalid('本地年鉴未生成。请检查 Python 3.9+、所选年份和输入文件格式；未联网。');
     const summary = JSON.parse(proc.stdout);
-    if (summary.state === 'empty') return summary;
+    if (['empty', 'brief', 'invalidRef', 'stale', 'reviewRequired', 'revise'].includes(summary.state)) return summary;
     const path = join(out, `${req.year}_annual_cognitive_report.html`);
     const report = lstatSync(path, { throwIfNoEntry: false });
     if (!report?.isFile() || !report.size) invalid('年鉴文件不完整。');
     done = true;
     return { ...summary, path, files: [path] };
   } finally {
-    if (!done) rmSync(out, { recursive: true, force: true });
+    if (out && !done) rmSync(out, { recursive: true, force: true });
   }
 }

@@ -33,7 +33,7 @@ def write_private(target, text):
 
 def generate(books, year, out, source='本地记录 · 离线分析，书城未核验', lookup=None,
              insights=None, daily=None, template='auto', theme='watercolor', *, demo_only=False,
-             with_markdown=False):
+             with_markdown=False, story=None):
     root = Path(out).resolve()
     demo_root = DEMO_OUTPUT.resolve()
     repo_root = Path(__file__).resolve().parent
@@ -49,10 +49,12 @@ def generate(books, year, out, source='本地记录 · 离线分析，书城未�
         table, line = apply_insights(books, year, insights)
         custom_fog, custom_scan = validate_extensions(insights)
         source += ' · 含 WorkBuddy 语义精读（AI 分析，非个人原话）'
+    elif story:
+        source += ' · 模型精读，原文由本机核对'
     else:
         source += ' · 本地规则分析'
 
-    r = analyze(books, year, source, lookup, daily=daily, template=template, theme=theme)
+    r = analyze(books, year, source, lookup, daily=daily, template=template, theme=theme, story=story)
     if insights is not None:
         if table:
             r['table'] = table

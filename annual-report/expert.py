@@ -11,6 +11,7 @@ def deny_network(event, args):
 
 sys.addaudithook(deny_network)
 from generate_report import generate
+from src.editorial import brief, checked, review_evidence
 from src.sources import daily_summary, load, load_daily_reports, load_obsidian, snapshot_books
 
 
@@ -74,10 +75,23 @@ def run(req):
         measured = {d.date for b in active for d in b.days if d.minutes is not None}
         source += f' · 分书时长覆盖 {len(measured)} 天' if measured else ' · 时长未记录'
     source += ' · 书目和笔记仅含本地记录，不代表读完数' if annual else ' · 仅统计本地可核实记录，不代表全年或读完数'
+    if 'brief' in req:
+        return dict(brief(books,year,daily,req['brief']),coverage=source)
+    story = None
+    if 'story' in req:
+        try:
+            story = checked(books,year,daily,req['story'])
+        except ValueError:
+            return dict(state='invalidRef',year=year,hint='请从相应 id 的 thought 或 quote 复制连续原文，核对来源和分享长度。')
+        if story is None:
+            return dict(state='stale',year=year,hint='本地材料已变化，请重新取材。')
+        gate = review_evidence(books,year,daily,req['story'],req.get('review'))
+        if gate['state']!='approved':
+            return gate
     extra = json.loads(Path(req['insights']).read_text('utf-8-sig')) if 'insights' in req else None
     result = generate(books, year, req['out'], source, insights=extra, daily=daily,
-                      template=req['template'], theme=req['theme'])
-    return dict(state='ready', year=year, syncedAt=synced, coverage=source,
+                      template=req['template'], theme=req['theme'],story=story)
+    return dict(state='ready', analysis='model' if story else 'local', reviewed=bool(story), year=year, syncedAt=synced, coverage=source,
                 books=result['stats']['total_books'], notes=result['stats']['total_notes'],
                 hours=result['rhythm']['total_hours'], template=result['template'])
 

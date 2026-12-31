@@ -1261,7 +1261,16 @@ test('expert archive declares a private token form, routes sync through bundled 
       assert.equal((await call('sync_year',year)).cached,true);
       assert.equal((await call('cache',{command:'sync'})).ok,false);
       assert.equal((await call('cache',{command:'notes',args:['b1','--refresh']})).ok,false);
-      const report=await call('cache',{command:'annual',args:['yearbook'],input:{year:2025}});
+      const evidence=await call('cache',{command:'annual',args:['yearbook'],input:{year:2025,brief:{}}});
+      assert.equal(evidence.state,'brief');
+      const story={snapshot:evidence.snapshot,title:'阅读时光',intro:'本地年度统计',question:'哪段时光最值得留下？',
+        sections:[{heading:'统计覆盖',blocks:['只有时长']}]};
+      const gate=await call('cache',{command:'annual',args:['yearbook'],input:{year:2025,story}});
+      assert.equal(gate.state,'reviewRequired');
+      const review={draftHash:gate.draftHash,decision:'approve',facts:'已复核年度统计',interpretation:'未推断动机',privacy:'无私人引文'};
+      const report=await call('cache',{command:'annual',args:['yearbook'],input:{year:2025,story,review}});
+      assert.equal(report.reviewed,true);
+      assert.equal(report.analysis,'model');
       assert.equal(report.hours,3,JSON.stringify(report));
       assert.deepEqual(report.files,[report.path]);
       assert.match(report.path,/2025_annual_cognitive_report\.html$/);
@@ -1400,4 +1409,50 @@ test('one saved publisher launcher follows signed releases without trusting a re
  writeFileSync(join(unpacked,'reading-weread.mjs'),"console.log('tampered');");
  const tamperedCwd=spawnSync(process.execPath,['-e',saved],{cwd:unpacked,env:{WORKBUDDY_CONFIG_DIR:missingConfig},encoding:'utf8'});
  assert.notEqual(tamperedCwd.status,0);assert.match(tamperedCwd.stderr,/完整性/);
+});
+
+test('yearbook: host writes the feature using bounded local evidence and verified citations',t=>{
+  const {run,dir}=isolatedExpert(t);
+  const cmd=['annual','yearbook'],year=2026;
+  const file=join(dir,'a','profile-unconnected.json');
+  mkdirSync(join(dir,'a'),{recursive:true});
+  const p=annualFixture('阅读样本');
+  writeFileSync(file,JSON.stringify(p));
+  const brief=run(cmd,{year,brief:{}});
+  assert.equal(brief.state,'brief');
+  assert.equal(brief.items.length,1);
+  assert.equal(brief.items[0].thought,'仅限本年证据');
+  assert.doesNotMatch(JSON.stringify(brief),/不可输出的旧年正文/);
+  assert.equal(run(['annual','locate'],{year}).state,'unlisted');
+  const ref={id:1,field:'thought',excerpt:'仅限本年证据'};
+  const story={snapshot:brief.snapshot,title:'独特的年报标题',intro:'一段只属于这位读者的开场',question:'明年再看呢？',
+    sections:[{heading:'换一个视角',blocks:[ref,'新的解释<script>alert()</script>']}]};
+  const gate=run(cmd,{year,story});
+  assert.equal(gate.state,'reviewRequired');
+  assert.equal(run(['annual','locate'],{year}).state,'unlisted');
+  const review={draftHash:gate.draftHash,decision:'approve',facts:'原话和时间匹配',interpretation:'没有推测动机',privacy:'未带出原话'};
+  assert.equal(run(cmd,{year,story:{...story,title:'另一个标题'},review}).state,'reviewRequired');
+  for(const intro of ['五月的83条想法是全年最高','样例读者的用药记录','你一定很痛苦','电话 138 1234 5678','更安静的日程和阅读同时发生']){
+    assert.equal(run(cmd,{year,story:{...story,intro},review}).state,'revise');
+  }
+  assert.equal(run(cmd,{year,story,review:{...review,decision:'revise'}}).state,'revise');
+  const r=run(cmd,{year,story,review});
+  assert.equal(r.reviewed,true);
+  assert.equal(r.analysis,'model');
+  const html=readFileSync(r.path,'utf8');
+  assert.match(html,/独特的年报标题/);
+  assert.doesNotMatch(html,/书中的疑问|id="archive"/);
+  const shareData=html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+  assert.doesNotMatch(shareData,/仅限本年证据|一段只属于这位读者的开场|阅读样本/);
+  assert.match(html,/新的解释&lt;script&gt;/);
+  assert.doesNotMatch(html,/新的解释<script>/);
+  ref.field='quote';
+  assert.equal(run(cmd,{year,story}).state,'invalidRef');
+  ref.field='thought';
+  ref.excerpt='编造的内容';
+  assert.equal(run(cmd,{year,story}).state,'invalidRef');
+  p.snapshot.notes[0].thought='更新的想法';
+  writeFileSync(file,JSON.stringify(p));
+  assert.equal(run(cmd,{year,story}).state,'stale');
+  assert.equal(run(['annual','locate'],{year}).path,r.path);
 });

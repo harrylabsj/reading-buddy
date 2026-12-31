@@ -1,0 +1,64 @@
+#journal,#archive>summary{position:relative;z-index:1;background:#faf7f1;color:#193e37}
+#journal{font:17px/1.95 var(--sans);padding-bottom:40px;overflow-wrap:anywhere}
+#journal header,#journal .numbers{width:min(88%,1080px);margin:auto;display:flex;align-items:center;justify-content:space-between;padding:18px 0;border-bottom:1px solid #193e3733}
+#journal header b{font:600 20px var(--serif)}
+#journal a,#journal summary,#archive>summary{color:#944028;text-decoration:none;cursor:pointer;font-size:15px}
+#journal .folio{position:relative;max-width:1440px;margin:auto;min-height:min(50vw,720px);display:flex;align-items:center;padding:5% 7%;isolation:isolate}
+#landscape{position:absolute;width:100%;height:100%;inset:0;z-index:-1;mask-image:linear-gradient(transparent,#000 9%,#000 92%,transparent)}
+#journal .folio>div{width:48%}
+#journal h1,#journal h2,#journal blockquote{display:block;color:#193e37;font-family:var(--serif);font-weight:600;line-height:1.4;margin:12px 0;text-wrap:balance}
+#journal h1{font-size:clamp(48px,6vw,90px)}
+#journal h1 em{font:italic 1.32em Georgia;letter-spacing:-.06em;color:#ad482d;margin:0 .1em 0 .03em}
+#journal .folio p{font:500 clamp(18px,1.65vw,25px)/1.8 var(--serif);max-width:21em;margin:18px 0}
+#journal small,#journal figcaption,#page-note{display:block;font:14px/1.75 var(--sans);color:#51665e}
+#journal .numbers{justify-content:space-evenly;border-top:1px solid #193e3733;text-align:center;font-size:14px}
+#journal .numbers b{display:block;font:clamp(24px,4vw,46px) Georgia;color:#a44027}
+#journal article{width:min(88%,720px);margin:auto}
+#journal section{padding:65px 0;border-bottom:1px solid #193e3733}
+#journal h2{font-size:clamp(28px,4vw,42px);margin-bottom:26px}
+#journal figure{margin:30px 0;padding-left:21px;border-left:2px solid #c49068}
+#journal figcaption,#journal section>small:first-child{color:#944028}
+#journal blockquote{font-size:clamp(20px,2vw,25px);line-height:1.75}
+#journal table{width:100%;border-collapse:collapse;margin:24px 0 12px;font:16px/2.5 Georgia,var(--sans)}
+#journal th{text-align:left;font:14px var(--sans)}
+#journal td,#journal th{border-bottom:1px solid #193e371f}
+#journal td{width:33%;position:relative;isolation:isolate;text-align:right;padding-right:8px}
+#journal td:last-child{width:16%;padding:0}
+#journal th:last-child{text-align:right}
+#journal td i{position:absolute;left:0;top:20%;height:60%;background:#c6dcd0;z-index:-1}
+#journal td+td i{background:#f0ceba}
+#journal details{margin:22px 0 0}
+#journal .original{white-space:pre-wrap;font:19px/2 var(--serif)}
+#keepsake{text-align:center}
+#journal button{padding:10px 16px;min-height:44px;background:#17483e;color:white;border:1px solid #17483e;border-radius:24px;cursor:pointer;font:15px var(--sans);margin:3px 0 12px}
+#journal button[aria-pressed=false]{background:transparent;color:#17483e;border-color:#bac8bf}
+#portrait{width:min(100%,390px);height:auto;display:block;margin:15px auto;box-shadow:0 12px 35px #143d3324}
+#archive>summary{text-align:center;padding:24px 0 42px}
+#archive:not([open]) .stage{display:none}
+@media(max-width:760px){
+#journal{font-size:16px}
+#journal .folio{display:block;padding:36px 6% 54vw}
+#journal .folio>div{width:auto}
+#journal h1{font-size:clamp(42px,13vw,68px)}
+#landscape{top:auto;height:auto;width:100%}
+#journal section{padding:42px 0}
+#journal figure{padding-left:14px}
+#journal .numbers,#journal th,#journal small,#journal figcaption{font-size:12px}
+#journal button{font-size:14px;padding:9px 11px}
+}
+
+html:not(.interactive) #keepsake,html:not(.interactive) #journal header a{display:none}
+#journal .folio h1{overflow-wrap:anywhere}
+#journal .numbers div{min-width:0}
+@media(max-width:360px){#journal .numbers b{font-size:21px}#journal .numbers{font-size:11px}}
+
+#journal #reader{margin-top:44px;padding:clamp(24px,6vw,64px);background:radial-gradient(ellipse at top right,#35635a,transparent 68%),#123c35;color:#fff9e9;break-before:page;break-inside:avoid}
+#journal #reader small,#journal #reader a{color:#f7c99e}
+#journal #reader h2{font:500 clamp(21px,3vw,28px)/1.55 var(--serif);color:#fff9e9}
+#journal .inscription{font:600 clamp(29px,5vw,46px)/1.4 var(--serif);text-wrap:balance;color:#f7d7ab;margin:32px 0 24px}
+#journal .invitation{border-top:1px solid #ffffff40;padding:22px 0 10px;margin-top:32px;font:600 21px/1.7 var(--serif)}
+#journal #choose-reader{display:inline-block;padding:12px 0;min-height:44px}
+html:not(.interactive) #journal #choose-reader{display:none}
+#editions{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+@media(max-width:480px){#editions{display:grid;grid-template-columns:1fr 1fr}#editions button{margin:0}}
+@media print{#reader{print-color-adjust:exact}#choose-reader,#keepsake{display:none!important}}

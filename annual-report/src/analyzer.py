@@ -3,6 +3,7 @@ import re
 from collections import Counter, defaultdict
 from itertools import combinations
 from .demo_data import CATALOG
+from .journal import extract
 
 TITLES = ['年度深读丰收','未完的书签匣','思想大陆漂移史','年度精神圆桌会议','三个灵魂暗号',
           '新年探索星图','新年无痛书单','WorkBuddy 新年行囊','岁末丰收分享卡']
@@ -333,7 +334,7 @@ def build_rhythm(active, year, daily=None):
     )
 
 
-def analyze(books,year=2026,source='本地记录',lookup=None,daily=None,template='auto',theme='watercolor'):
+def analyze(books,year=2026,source='本地记录',lookup=None,daily=None,template='auto',theme='watercolor',story=None):
     sample = [b for b in books if year-4<=b.year<=year]
     layers = [[] for _ in LAYERS]
     current = []
@@ -406,7 +407,7 @@ def analyze(books,year=2026,source='本地记录',lookup=None,daily=None,templat
         domain_rank=domain_rank,
         museum_counts=mus_counts,
     )
-    return dict(year=year,source=source,titles=titles,lead=lead,light=light,close=close,layers=layers,rate=rate,stats=stats,
+    return dict(journal=extract(notes,year,story),year=year,source=source,titles=titles,lead=lead,light=light,close=close,layers=layers,rate=rate,stats=stats,
                 template=tpl,template_name=tpl_name,template_desc=tpl_desc,theme=theme,rhythm=rhythm,
                 exhibits=exhibits,recap=recap,link=link,table=roundtable(notes,active),signals=marks,
                 evidence=[trace(b,n) for b,n in notes] or [focus(b) for b in active],cards=cards,

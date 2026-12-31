@@ -123,6 +123,7 @@ $('#next-slide').onclick = () => goTo(activeSlide + 1);
 $$('[data-next]').forEach(b => (b.onclick = () => goTo(slides.indexOf(b.closest('.slide')) + 1)));
 $$('[data-go]').forEach(b => (b.onclick = () => goTo(Number(b.dataset.go))));
 window.addEventListener('keydown', e => {
+  if (!$('#archive').open || e.target.closest('#journal')) return;
   if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
   if (e.key === 'ArrowRight') {
     e.preventDefault(); goTo(activeSlide + 1);
@@ -555,7 +556,7 @@ $('#twin').onclick = () => copy(a.twin, $('#twin'));
 $('#copy').onclick = () => copy($('textarea').value, $('#copy'));
 
 /* ========== P10 东方画册级 1500×2000 分享海报 ========== */
-const canvas = $('canvas');
+const canvas = $('#archive canvas');
 const ctx = canvas.getContext('2d');
 
 function wrapLines(text, maxW, limit) {
