@@ -6,6 +6,7 @@ const { protectionStatus, confirmRecovery, setExpertTask } = await import('./gat
 const { getKey, readProfile, accountId } = await import('./storage.mjs');
 const { gatewayCall, syncAll, syncYear, fetchBookNotes, WEREAD_SKILL_VERSION } = await import('./weread.mjs');
 const { expertVersion } = await import('./versions.mjs');
+const { cacheBookCovers } = await import('./covers.mjs');
 
 async function run(args) {
   const [cmd, book] = args;
@@ -46,11 +47,18 @@ async function run(args) {
   const annual = cmd === 'sync-year' && args.length === 3 && /^\d{4}$/.test(book);
   const verify = cmd === 'verify' && args.length === 2;
   const basic = cmd === 'sync' && args.length === 2;
+  const covers = cmd === 'covers' && args.length === 2;
   const notes = cmd === 'notes' && args.length === 3 && /^[a-zA-Z0-9_-]{1,120}$/.test(book);
-  if ((!verify && !basic && !notes && !annual) || args.at(-1) !== '--confirm-online')
+  if ((!verify && !basic && !covers && !notes && !annual) || args.at(-1) !== '--confirm-online')
     throw new Error(
-      '请使用 doctor 自检。联网操作 sync、notes <bookId> 或 sync-year <年份> 须明确授权，并附 --confirm-online --task-id <taskId>。',
+      '请使用 doctor 自检。联网操作 sync、covers、notes <bookId> 或 sync-year <年份> 须明确授权，并附 --confirm-online --task-id <taskId>。',
     );
+  if (covers) {
+    // Static image CDN only: never touches the skill gateway or credential quota.
+    const turn = process.env.CODEBUDDY_TURN_ID?.trim();
+    if (!turn && !task) throw new Error('缺少任务编号。请使用本轮首次 doctor 返回的 taskId。');
+    return cacheBookCovers({ limit: 200 });
+  }
   if (!configured)
     throw new Error('微信读书尚未连接。可继续离线阅读。');
   const status = protectionStatus(accountId());

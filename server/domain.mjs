@@ -37,7 +37,41 @@ export function normalizePeriod(raw, mode, zone, now = new Date()) {
     try { d = Number.isFinite(stamp) && stamp > 0 ? dayKey(new Date(stamp > 1e12 ? stamp : stamp * 1000), zone) : k.slice(0, 10); } catch { continue; }
     if (validDate(d) && d >= range.start && d <= today && finite(v) !== null) days[d] = v;
   }
-  return { ...range, totalSeconds: finite(raw.totalReadTime), readDays: finite(raw.readDays), days, fetchedAt: now.toISOString(), source: '微信读书' };
+  const out = { ...range, totalSeconds: finite(raw.totalReadTime), readDays: finite(raw.readDays), days, fetchedAt: now.toISOString(), source: '微信读书' };
+  // Optional detail fields returned by /readdata/detail. Keep only what the server
+  // actually returned — never synthesize missing counts or preferences.
+  if (finite(raw.dayAverageReadTime) !== null) out.dayAverageReadTime = finite(raw.dayAverageReadTime);
+  if (typeof raw.compare === 'number' && Number.isFinite(raw.compare)) out.compare = raw.compare;
+  if (finite(raw.registTime) !== null) out.registTime = finite(raw.registTime);
+  const readTimes = Object.fromEntries(Object.entries(raw.readTimes || {}).filter(([k, v]) => Number.isFinite(Number(k)) && Number(k) > 0 && finite(v) !== null));
+  if (Object.keys(readTimes).length) out.readTimes = readTimes;
+  if (Array.isArray(raw.readStat)) {
+    const readStat = raw.readStat.filter(x => x && typeof x.stat === 'string' && x.stat.trim()).slice(0, 20).map(x => ({ stat: safeSlice(x.stat, 30), counts: typeof x.counts === 'number' && finite(x.counts) !== null ? x.counts : safeSlice(x.counts, 20) }));
+    if (readStat.length) out.readStat = readStat;
+  }
+  if (Array.isArray(raw.readLongest)) {
+    const topBooks = raw.readLongest.slice(0, 10).map(item => {
+      const b = item?.book || {}, a = item?.albumInfo || {};
+      return { bookId: b.bookId != null ? String(b.bookId).slice(0, 120) : '', title: safeSlice(b.title || a.name || '', 200), author: safeSlice(b.author || a.authorName || '', 200), cover: safeCover(b.cover || a.cover || ''), readTime: finite(item?.readTime) ?? 0, tags: Array.isArray(item?.tags) ? item.tags.map(t => safeSlice(t, 40)).filter(Boolean).slice(0, 5) : [] };
+    }).filter(x => x.title);
+    if (topBooks.length) out.topBooks = topBooks;
+  }
+  if (Array.isArray(raw.preferTime) && raw.preferTime.length === 24 && raw.preferTime.every(v => finite(v) !== null)) out.preferTime = raw.preferTime.map(Number);
+  if (typeof raw.preferTimeWord === 'string' && raw.preferTimeWord.trim()) out.preferTimeWord = safeSlice(raw.preferTimeWord, 80);
+  if (Array.isArray(raw.preferCategory)) {
+    const cats = raw.preferCategory.filter(x => x && finite(x.readingTime) > 0 && (x.categoryTitle || x.title)).slice(0, 20).map(x => ({ title: safeSlice(x.categoryTitle || x.title, 60), readingCount: finite(x.readingCount), readingTime: finite(x.readingTime) }));
+    if (cats.length) out.preferCategory = cats;
+  }
+  if (typeof raw.preferCategoryWord === 'string' && raw.preferCategoryWord.trim()) out.preferCategoryWord = safeSlice(raw.preferCategoryWord, 80);
+  if (Array.isArray(raw.preferAuthor)) {
+    const authors = raw.preferAuthor.filter(x => x && x.name && finite(x.count) !== null).slice(0, 20).map(x => ({ name: safeSlice(x.name, 100), count: finite(x.count) }));
+    if (authors.length) out.preferAuthor = authors;
+  }
+  if (Array.isArray(raw.preferPublisher)) {
+    const pubs = raw.preferPublisher.filter(x => x && x.name && finite(x.count) !== null).slice(0, 30).map(x => ({ name: safeSlice(x.name, 100), count: finite(x.count) }));
+    if (pubs.length) out.preferPublisher = pubs;
+  }
+  return out;
 }
 export function normalizeShelf(raw, notebookRows = [], previous = []) {
   const old = new Map(previous.map(b => [b.id, b])), notes = new Map(notebookRows.map(b => [String(b.bookId), b]));
@@ -57,7 +91,16 @@ export function normalizeShelf(raw, notebookRows = [], previous = []) {
 
 const iso = z.string().datetime();
 const nullableNumber = z.number().finite().nonnegative().nullable();
-const periodSchema = z.object({ start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), totalSeconds: nullableNumber, readDays: nullableNumber, days: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.number().finite().nonnegative()), fetchedAt: iso, source: z.string().max(80) }).nullable();
+const periodSchema = z.object({ start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), totalSeconds: nullableNumber, readDays: nullableNumber, days: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.number().finite().nonnegative()), fetchedAt: iso, source: z.string().max(80),
+  dayAverageReadTime: nullableNumber.optional(), compare: z.number().finite().optional(), registTime: nullableNumber.optional(),
+  readTimes: z.record(z.string().max(20), z.number().finite().nonnegative()).optional(),
+  readStat: z.array(z.object({ stat: z.string().max(30), counts: z.union([z.number().finite().nonnegative(), z.string().max(20)]) })).max(20).optional(),
+  topBooks: z.array(z.object({ bookId: z.string().max(120), title: z.string().max(200), author: z.string().max(200), cover: z.string().max(3000).nullable(), readTime: z.number().finite().nonnegative(), tags: z.array(z.string().max(40)).max(5) })).max(10).optional(),
+  preferTime: z.array(z.number().finite().nonnegative()).length(24).optional(), preferTimeWord: z.string().max(80).optional(),
+  preferCategory: z.array(z.object({ title: z.string().max(60), readingCount: nullableNumber, readingTime: z.number().finite().nonnegative() })).max(20).optional(), preferCategoryWord: z.string().max(80).optional(),
+  preferAuthor: z.array(z.object({ name: z.string().max(100), count: z.number().finite().nonnegative() })).max(20).optional(),
+  preferPublisher: z.array(z.object({ name: z.string().max(100), count: z.number().finite().nonnegative() })).max(30).optional()
+}).nullable();
 const historySchema = z.record(z.iso.date(), z.object({seconds:z.number().finite().nonnegative(),fetchedAt:iso})).refine(rows=>Object.keys(rows).length<=730);
 const bookSchema = z.object({ id: z.string().min(1).max(120), title: z.string().max(1000), author: z.string().max(1000), cover: z.string().max(3000).nullable(), progress: z.number().min(0).max(100).nullable(), done: z.boolean(), lastRead: nullableNumber, deepLink: z.string().max(3000).nullable(), rating: nullableNumber, weeklySeconds: nullableNumber, reviewCount: nullableNumber, highlightCount: nullableNumber, bookmarkCount: nullableNumber, finishDate: z.string().nullable(), notesFetchedAt: z.string().nullable(),
   noteRevision:z.string().max(80).nullish(), detailFetchedAt: iso.nullable().optional(), notesSync: z.object({catalog:z.string().max(80).nullish(),complete:z.boolean(),cursor:z.union([z.string(),z.number()]).nullable(),reviewIds:z.array(z.string()).max(100000),lastCompleteAt:iso.nullable(),reason:z.string().nullable()}).nullable().optional() });

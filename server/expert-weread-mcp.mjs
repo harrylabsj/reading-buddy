@@ -55,9 +55,9 @@ tool(
 );
 tool(
   'reading_weread_sync',
-  '仅在明确要求更新书架、周月统计及笔记目录时使用，年报禁止调用。',
-  permission,
-  (p) => invoke(['sync', ...confirmed(p)]),
+  '用户主动要求打开本地阅读工作台、或明确要求同步书架/周月阅读统计及笔记目录时调用（target 默认 basic）；仅当用户明确要求缓存/下载书架真实封面时才传 target="covers"（只拉静态图片 CDN，不消耗 skill 接口配额，不在每次打开工作台时自动执行）。年报、提醒、复盘禁止调用。basic 在 15 分钟内缓存新鲜时自动复用（零联网请求），否则只发周月统计、书架、笔记目录 4 个基础请求；遇限流、受限或 -2038 即停止，不自动重试。',
+  { ...permission, target: z.enum(['basic', 'covers']).default('basic') },
+  (p) => invoke(p.target === 'covers' ? ['covers', ...confirmed(p)] : ['sync', ...confirmed(p)]),
 );
 tool(
   'reading_weread_notes',
@@ -106,7 +106,7 @@ const commands = [
 ];
 tool(
   'reading_weread_cache',
-  '对当前授权账户运行离线阅读命令。打开工作台用 command="workspace", args=["--open"]，默认在系统浏览器中阅读，不另开内嵌预览。仅生成文件时省略 --open。结构化输入用 input。禁止联网。',
+  '对当前授权账户运行离线阅读命令。command="workspace", args=["--open"] 用系统浏览器展示本机已有快照，本工具本身不联网；用户主动打开工作台时先按流程调用一次 reading_weread_sync 再用本工具打开，不要跳过同步直接展示旧缓存。仅生成文件时省略 --open。禁止联网。',
   {
     command: z.enum(commands),
     args: z.array(z.string().max(1000)).max(30).default([]),

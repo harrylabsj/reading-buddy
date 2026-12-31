@@ -3,7 +3,7 @@ import { dayKey, safeLink } from './domain.mjs';
 import { comparisonLink } from './reading-comparison.mjs';
 import { dedupeBookmarkEntries } from './bookmarks.mjs';
 import { collectDays, validDate } from './review-period.mjs';
-import { dialogueChoices, states } from './study-schema.mjs';
+import { states } from './study-schema.mjs';
 export const digest = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 
 // Keep versioned refs for reads, exports and confirmations. Stable keys are only navigation hints.
@@ -62,6 +62,7 @@ export function studySources(p) {
       done: b.done,
       highlightCount: b.highlightCount,
       reviewCount: b.reviewCount,
+      notesFetchedAt: b.notesFetchedAt || '',
       weeklySeconds: b.weeklySeconds,
       lastDate: date(b.lastRead),
       lastRead: b.lastRead,
@@ -160,27 +161,6 @@ export function studyData(p, cover = () => null) {
     byDiscussion.set(row.ref, row);
     records.push(row);
   }
-  if (p.study?.dialogues?.length) {
-    const sources = new Map([...notes, ...records].map((n) => [n.ref, n]));
-    for (const d of p.study.dialogues) {
-      const original = sources.get(d.ref);
-      const available = original?.date === d.originalDate;
-      records.push({
-        kind: '时光回信',
-        ref: digest('dialogue', d),
-        linked: available ? d.ref : undefined,
-        revised: available ? undefined : changedRefs[d.ref],
-        bookId: available ? original.bookId : undefined,
-        title: d.title,
-        date: d.date,
-        source:
-          `${d.stance} · 回望 ${d.originalDate}` +
-          (available ? '' : changedRefs[d.ref] ? ' · 原笔记已修改，回信对应旧版' : ' · 原记录已不在快照中'),
-        thought: d.reply,
-        letter: d.letter,
-      });
-    }
-  }
   for (const a of p.actions ?? []) {
     const b = byDiscussion.get(a.sourceId);
     if (!b) continue;
@@ -233,7 +213,6 @@ export function studyData(p, cover = () => null) {
     days,
     records,
     states,
-    dialogueChoices,
     zone: p.settings.timeZone,
     annual: p.annualStats ?? [],
     topics: p.study?.topics ?? [],

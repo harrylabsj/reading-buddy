@@ -184,8 +184,19 @@ export function syncAll({scope='basic',force=true}={}){
 const count=z.number().nonnegative();
 const bookId=z.union([z.string().trim().min(1).max(120),count.int()]);
 const periodResponse=z.object({
- totalReadTime:count,readDays:count.optional(),readTimes:z.record(z.string(),count).optional(),
- readLongest:z.array(z.object({book:z.object({bookId}),readTime:count})).optional()
+ totalReadTime:count,readDays:count.optional(),dayAverageReadTime:count.optional(),compare:z.number().finite().optional(),
+ registTime:count.optional(),readTimes:z.record(z.string(),count).optional(),
+ readStat:z.array(z.object({stat:z.string().max(30),counts:z.union([count,z.string().max(20)])})).max(20).optional(),
+ readLongest:z.array(z.object({
+  book:z.object({bookId,title:z.string().max(300).optional(),author:z.string().max(300).optional(),cover:z.string().max(3000).optional()}).optional(),
+  albumInfo:z.object({name:z.string().max(300).optional(),authorName:z.string().max(300).optional(),cover:z.string().max(3000).optional()}).optional(),
+  tags:z.array(z.string().max(40)).max(10).optional(),readTime:count
+ })).max(30).optional(),
+ preferTime:z.array(count).length(24).optional(),preferTimeWord:z.string().max(80).optional(),
+ preferCategory:z.array(z.object({categoryTitle:z.string().max(60).optional(),title:z.string().max(60).optional(),readingCount:count.optional(),readingTime:count})).max(30).optional(),
+ preferCategoryWord:z.string().max(80).optional(),
+ preferAuthor:z.array(z.object({name:z.string().max(100),count:count})).max(30).optional(),
+ preferPublisher:z.array(z.object({name:z.string().max(100),count:count})).max(40).optional()
 });
 const shelfResponse=z.object({books:z.array(z.object({bookId})),albums:z.array(z.unknown()).optional()});
 const notebookResponse=z.object({

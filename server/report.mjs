@@ -10,6 +10,7 @@ import {localReview} from './local-review.mjs';
 import {comparisonLink} from './reading-comparison.mjs';
 import {bookmarkActivity,listBookmarks} from './bookmarks.mjs';
 import {readerView,demoReaders} from './readers.mjs';
+import {readCachedCover} from './covers.mjs';
 import {writePrivate} from './storage.mjs';
 import {dayKey,periodRange,safeLink} from './domain.mjs';
 import {mkdirSync,readFileSync} from 'node:fs';
@@ -283,7 +284,14 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const notice=`<div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，书籍和笔记均为虚构。':offlineExpert?localNotice:`数据更新于 ${snapshot?.syncedAt?beijingTime(snapshot.syncedAt):'尚未同步'}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`}${mode==='demo'?'':' 需要最新内容时，让读书搭子“更新我的阅读工作台”。'}${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${!offlineExpert&&(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${offlineExpert&&snapshot?.warnings?.length?'<br>这份备份可能不完整，仅展示已载入的资料。':(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>`;
  const demoCoverUri=mode==='demo'?assetDataUri('demo-book'):null;
  const demoLight=mode==='demo'?assetDataUri('reading-light'):null;
- const study=studyData(profile,cover=>cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png'?demoCoverUri:null);
+ let embeddedCovers=0;
+ const study=studyData(profile,cover=>{
+  if(cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png')return demoCoverUri;
+  if(embeddedCovers>=400)return null;
+  const cached=readCachedCover(cover);
+  if(cached)embeddedCovers++;
+  return cached;
+ });
  const hasMaterial=study.books.length||study.records.length||Object.keys(study.days).length;
  if(!includeGrowth){delete study.portraitRefs;delete study.plans;delete study.due;}
  const scoped=reviewProfile(profile,study);
@@ -298,8 +306,8 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const discoveries=profile.readerDiscoveries?.length?profile.readerDiscoveries:(mode==='demo'?[demoReaders()]:[]);
  const data={offlineExpert,historical,readers:discoveries.map(s=>({id:s.id,title:s.title,query:s.query,fetchedAt:s.fetchedAt,coverage:s.coverage,demo:s.demo,views:Object.fromEntries(['popular','resonance','perspective'].map(v=>[v,readerView(s,v).map(c=>({...c,url:s.demo?null:safeLink(c.url)}))]))})),mode,today,settings:{goal:settings.goal},primaryBookId:settings.primaryBookId,
   ...study,thinking:thoughtTrails(study.notes,today),weekStart:periodRange(today).start,
-  weekly:weekly?{start:weekly.start,end:weekly.end,totalSeconds:weekly.totalSeconds,readDays:weekly.readDays,days:weekly.days,fetchedAt:weekly.fetchedAt,valid:validWeekly}:null,
-  monthly:monthly?{start:monthly.start,end:monthly.end,totalSeconds:monthly.totalSeconds,readDays:monthly.readDays,days:monthly.days,fetchedAt:monthly.fetchedAt,valid:validMonthly}:null,
+  weekly:weekly?{...weekly,valid:validWeekly}:null,
+  monthly:monthly?{...monthly,valid:validMonthly}:null,
   cards:(profile.cards||[]).filter(c=>c.kind!=='card').map(c=>({title:c.title,body:c.body,kind:c.reviewPeriod??c.kind,updatedAt:c.updatedAt}))};
  return `<!doctype html>
 <html lang="zh-CN">
@@ -464,9 +472,9 @@ ${reviews.map(localReviewPanel).join('')}
 <div class="panel" id="rv-finish-panel"><h2>读完，值得记一笔</h2><div id="rv-finished"></div><p class="muted small">仅展示有明确完成日期的记录；暂无记录不等于本期没有读完。</p></div>
 <div class="panel"><h2>已保存的复盘</h2><div id="rv-cards"></div></div>
 </section>
-<section id="handoff" class="sheet" hidden><h2>交给读书搭子</h2><p>只读预览，尚未保存。核对后复制到对话，确认写入后重新生成工作台。</p><textarea readonly id="request-text" aria-label="对话请求"></textarea><button id="copy-request" class="pill">复制请求</button><button class="pill" id="dismiss-request">关闭</button></section>
+<section id="handoff" class="sheet" hidden><h2>交给读书搭子</h2><p>工作台只读，不会在此保存任何内容。核对后复制到与读书搭子的对话中执行。</p><textarea readonly id="request-text" aria-label="对话请求"></textarea><button id="copy-request" class="pill">复制请求</button><button class="pill" id="dismiss-request">关闭</button></section>
 </div>
-<footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>只读快照，不自动同步或上传。${mode==='demo'?'示例插图与封面已内嵌。':'保存内容请回到对话确认。'} · <a href="mailto:1711496337@qq.com?subject=${encodeURIComponent('读书搭子使用反馈')}" title="给 1711496337@qq.com 发邮件">邮件反馈</a></footer>
+<footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>只读快照，不自动同步、不上传，也不在本页保存修改。${mode==='demo'?'示例封面已内嵌。':''} · <a href="mailto:1711496337@qq.com?subject=${encodeURIComponent('读书搭子使用反馈')}" title="给 1711496337@qq.com 发邮件">邮件反馈</a></footer>
 ${noticeAtBottom?notice:''}
 </main>
 </div>

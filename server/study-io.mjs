@@ -16,7 +16,7 @@ import { dayKey, safeLink } from './domain.mjs';
 import { validDate } from './review-period.mjs';
 import { literal } from './reading-journey.mjs';
 import { invalid } from './cross-read.mjs';
-import { studySchema, annotations, references, dialogueChoices } from './study-schema.mjs';
+import { studySchema, annotations, references } from './study-schema.mjs';
 import { studyData, digest, rememberNoteKeys } from './study.mjs';
 
 const local = z.string().min(1).max(4096);
@@ -392,30 +392,6 @@ export function studyPlan(p, raw, identity) {
         return { title, date, kind, source };
       }),
     };
-  } else if (req.kind === 'dialogue') {
-    const original = pick(req.ref);
-    const hasThought = !!original.thought?.trim();
-    if (
-      !['笔记', '书评', '共读'].includes(original.kind) ||
-      original.date !== req.originalDate ||
-      original.date >= day ||
-      (!hasThought && !original.quote?.trim())
-    )
-      invalid('请选择有明确过去日期的划线、想法或共读记录。');
-    if (!dialogueChoices[hasThought ? 'thought' : 'quote'].includes(req.stance))
-      invalid('请按原记录选择回应，只有划线时不能推断当年的立场。');
-    const { kind, ...input } = req;
-    const item = { ...input, date: day, title: original.title };
-    const duplicate = s.dialogues.some(
-      (d) =>
-        d.ref === item.ref &&
-        d.date === day &&
-        d.stance === item.stance &&
-        d.reply === item.reply &&
-        d.letter === item.letter,
-    );
-    if (!duplicate) s.dialogues.push(item);
-    details = { kind, ...item, added: duplicate ? 0 : 1 };
   } else if (req.kind === 'topic') {
     req.topic.refs.forEach(pick);
     s.topics.push({ ...req.topic, date: day });
@@ -433,7 +409,7 @@ export function studyPlan(p, raw, identity) {
     else set.delete(req.ref);
     s[req.kind] = [...set];
   }
-  if (['star', 'dialogue', 'topic'].includes(req.kind)) rememberNoteKeys(s, data.notes);
+  if (['star', 'topic'].includes(req.kind)) rememberNoteKeys(s, data.notes);
   const next = studySchema.parse(s),
     revision = digest(identity, p, req, details, files, next);
   return {
@@ -466,19 +442,7 @@ export function selectedEvidence(profile, raw) {
     const result = { ref, date: row.date, kind: row.kind, truncated: false };
     for (const key of thoughtsOnly
       ? ['title', 'chapter', 'thought']
-      : [
-          'title',
-          'source',
-          'chapter',
-          'thought',
-          'letter',
-          'quote',
-          'question',
-          'next',
-          'reason',
-          'ai',
-          'body',
-        ]) {
+      : ['title', 'source', 'chapter', 'thought', 'quote', 'question', 'next', 'reason', 'ai', 'body']) {
       const value = row[key];
       if (!value) continue;
       result[key] = value.slice(

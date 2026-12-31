@@ -89,54 +89,33 @@ test('workspace dates use reader zone; annual totals never backfill missing days
   assert.deepEqual(d.days, {});
 });
 
-test('time letters only accept a dated past source and preserve independent versions', () => {
+test('dialogue letters are no longer writable or rendered, while legacy data parses safely', () => {
   const p = demoProfile();
   p.mode = 'live';
-  const snapshot = structuredClone(p.snapshot);
-  const [today, past] = studyData(p).notes;
-  const input = {
-    kind: 'dialogue',
-    ref: past.ref,
-    originalDate: past.date,
-    stance: '今天我认同',
-    reply: '经历过才懂',
-    letter: '慢一点',
+  const past = studyData(p).notes[1];
+  p.study = {
+    dialogues: [
+      {
+        ref: past.ref,
+        originalDate: past.date,
+        date: '2026-12-30',
+        stance: '还没想好',
+        reply: '历史回信',
+        title: past.title,
+      },
+    ],
   };
-  const plan = (changes = {}) => studyPlan(p, { ...input, ...changes }, 'A');
-  for (const changes of [
-    { ref: today.ref, originalDate: today.date },
-    { originalDate: '2000-01-01' },
-    { stance: '我依然认同' },
-    { reply: '   ' },
-    { letter: 'x'.repeat(1001) },
-    { date: past.date },
-  ])
-    assert.throws(() => plan(changes));
-  const first = plan();
-  assert.equal(first.details.date, today.date);
-  assert.equal(p.study, undefined);
-  assert.throws(() => plan({ reply: '另一条' }).apply(first.revision));
-  first.apply(first.revision);
-  const repeat = plan();
-  assert.equal(repeat.details.added, 0);
-  repeat.apply(repeat.revision);
-  const next = plan({ stance: '还没想好', reply: '需要更多例子' });
-  next.apply(next.revision);
-  const records = studyData(validateBackup(p, 'live')).records;
-  assert.deepEqual(
-    records.map((r) => r.thought),
-    ['经历过才懂', '需要更多例子'],
+  const backup = validateBackup(structuredClone(p), 'live');
+  assert.equal(
+    backup.study.dialogues.length,
+    1,
+    'legacy letters survive backup validation without data loss',
   );
-  assert.ok(records.every((r) => r.linked === past.ref && r.bookId === past.bookId));
-  assert.notEqual(records[0].ref, records[1].ref);
-  assert.equal(selectedEvidence(p, { refs: [records[0].ref] })[0].letter, '慢一点');
-  assert.deepEqual(p.snapshot, snapshot);
-  p.snapshot.notes[1].quote = '替换后的原文';
-  assert.throws(() => plan());
-  const orphan = studyData(p).records[0];
-  assert.equal(orphan.linked, undefined);
-  assert.match(orphan.source, /原记录已不在快照中/);
-  assert.equal(orphan.thought, '经历过才懂');
+  const data = studyData(backup);
+  assert.ok(!('dialogueChoices' in data));
+  assert.ok(!data.records.some((r) => r.kind === '时光回信'));
+  assert.throws(() => studyPlan(p, { kind: 'dialogue' }, 'A'));
+  assert.throws(() => studyPlan(p, { kind: 'unknown' }, 'A'));
 });
 
 test('thinking: only distinct personal wording across books creates a lead, never an excerpt or a future note', () => {
@@ -253,7 +232,6 @@ test('edited WeRead notes preserve old-version navigation but require fresh evid
   };
   apply({ kind: 'star', ref: old.ref, on: true });
   apply({ kind: 'topic', topic: { question: '旧问题', state: '正在探索', refs: [old.ref] } });
-  apply({ kind: 'dialogue', ref: old.ref, originalDate: old.date, stance: '还没想好', reply: '旧回信' });
   original.thought = '与旧版不同';
   const current = studyData(validateBackup(p, 'live'));
   const next = current.notes[1];
@@ -261,9 +239,6 @@ test('edited WeRead notes preserve old-version navigation but require fresh evid
   assert.equal(current.changedRefs[old.ref], next.ref);
   assert.equal(next.star, undefined);
   assert.equal(next.previousStar, true);
-  assert.equal(current.records[0].linked, undefined);
-  assert.equal(current.records[0].revised, next.ref);
-  assert.match(current.records[0].source, /回信对应旧版/);
   assert.deepEqual(current.topics[0].refs, [old.ref]);
   assert.throws(() => selectedEvidence(p, { refs: [old.ref], thoughtsOnly: true }), /重新选材/);
   assert.throws(
@@ -274,7 +249,6 @@ test('edited WeRead notes preserve old-version navigation but require fresh evid
   const confirmStar = studyPlan(revised, { kind: 'star', ref: next.ref, on: true }, 'space');
   confirmStar.apply(confirmStar.revision);
   assert.deepEqual(revised.study.star, [next.ref]);
-  assert.equal(studyData(revised).records[0].revised, next.ref);
   original.bookId = 'another-book';
   assert.deepEqual(studyData(p).changedRefs, {});
 });

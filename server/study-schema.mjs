@@ -27,7 +27,7 @@ export const topicSchema = z
     next: text.optional(),
   })
   .strict();
-export const dialogueChoices = {
+const dialogueChoices = {
   thought: ['我依然认同', '我的看法变了', '还没想好'],
   quote: ['今天我认同', '今天我有不同看法', '还没想好'],
 };
@@ -41,7 +41,6 @@ const dialogue = z
   })
   .strict();
 export const annotations = z.discriminatedUnion('kind', [
-  dialogue.extend({ kind: z.literal('dialogue') }),
   z.object({ kind: z.literal('topic'), topic: topicSchema }).strict(),
   z.object({ kind: z.enum(['star', 'exclude']), ref, on: z.boolean() }).strict(),
   z
