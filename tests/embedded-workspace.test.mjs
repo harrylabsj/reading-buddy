@@ -189,6 +189,7 @@ test('embedded liveAction invokes host callServerTool and hot-reloads workspace 
     document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'notes'),
     'click',
   );
+  fire(find(document.getElementById('recent-tabs'), (n) => n.textContent === '划线'), 'click');
   const firstNote = find(document.getElementById('recent-notes'), (n) => n.tagName === 'BUTTON');
   fire(firstNote, 'click');
   const starBtn = find(document.getElementById('archive'), (n) => n.tagName === 'BUTTON' && n.textContent === '☆ 收藏金句');

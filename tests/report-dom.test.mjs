@@ -1137,7 +1137,7 @@ test('studio: thinking page surfaces reader questions, deep thoughts, book clust
   assert.match(box.textContent, /《乡土中国》里的反复琢磨.*梳理这本书的思考脉络/s);
 });
 
-test('studio: notes lists ten dated entries only, prioritizes reader words, links full source and back', () => {
+test('studio: notes defaults to thoughts, separates highlights and keeps pagination on return', () => {
   const p = syntheticProfile(),
     s = p.snapshot,
     [seed] = s.notes;
@@ -1150,31 +1150,75 @@ test('studio: notes lists ten dated entries only, prioritizes reader words, link
   Object.assign(s.notes[12], { type: 'thought', thought: '最近的个人想法' });
   s.notes.push({ ...seed, id: 'missing', date: '' }, { ...seed, id: 'future', date: '2999-01-01' });
   const { get } = openStudyPage(p, 'notes'),
-    list = get('recent-notes');
-  assert.equal(list.children.length, 10);
-  assert.deepEqual(
-    list.children.map((n) => n.children[0].textContent),
-    s.notes
-      .slice(3, 13)
-      .reverse()
-      .map((n) => n.date),
-  );
-  assert.match(list.textContent, /最近的个人想法.*原文第12条/s);
-  assert.doesNotMatch(
-    get('page-notes').textContent,
-    /原文第13条|原文第3条|划线的原文|卡片正文|选择材料|继续展开/,
-  );
+    list = get('recent-notes'),
+    tabs = get('recent-tabs'),
+    more = get('recent-more');
+  assert.deepEqual(tabs.children.map((b) => b.textContent), ['想法', '划线']);
+  assert.equal(tabs.children[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(list.children.length, 1);
+  assert.match(list.textContent, /最近的个人想法/);
+  assert.doesNotMatch(list.textContent, /原文第|划线的原文|卡片正文/);
+  assert.equal(more.hidden, true);
   fire(list.children[0], 'click');
-  assert.match(get('archive').textContent, /原文第13条/);
+  assert.match(get('archive').textContent, /最近的个人想法.*原文第13条/s);
   clickText(get('archive'), '‹ 笔记');
   assert.ok(get('page-notes').classList.contains('active'));
-  const more = get('recent-more');
+  clickText(tabs, '划线');
+  assert.equal(tabs.children[1].getAttribute('aria-pressed'), 'true');
+  assert.match(get('recent-caption').textContent, /10 \/ 12/);
+  assert.deepEqual(
+    list.children.map((n) => n.children[0].textContent),
+    s.notes.slice(2, 12).reverse().map((n) => n.date),
+  );
+  assert.doesNotMatch(list.textContent, /最近的个人想法|原文第13条|划线的原文/);
   assert.equal(more.hidden, false);
-  assert.equal(more.textContent, '下一页');
   fire(more, 'click');
-  assert.equal(list.children.length, 13);
-  assert.match(list.textContent, /原文第3条/);
+  assert.equal(list.children.length, 12);
   assert.equal(more.hidden, true);
+  fire(list.children[11], 'click');
+  assert.match(get('archive').textContent, /原文第1条/);
+  clickText(get('archive'), '‹ 笔记');
+  assert.equal(list.children.length, 12);
+  clickText(tabs, '想法');
+  assert.equal(list.children.length, 1);
+  clickText(tabs, '划线');
+  assert.equal(list.children.length, 12);
+});
+
+test('studio: WeRead markup stays out of note previews and evidence without losing the original link', () => {
+  const p = syntheticProfile();
+  const url = 'weread://bestbookmark?bookId=a&chapterUid=49&rangeStart=51&rangeEnd=68';
+  const quote = `[某位[插图]老师的影响，值得反思[插图]](<${url}>)`;
+  const note = { ...p.snapshot.notes[0], quote, deepLink: url };
+  p.snapshot.notes = [note];
+  const { get } = openStudyPage(p, 'notes');
+  const list = get('recent-notes');
+  assert.equal(list.children.length, 0);
+  assert.match(get('recent-caption').textContent, /暂时没有带日期的想法/);
+  clickText(get('recent-tabs'), '划线');
+  assert.match(list.textContent, /某位老师的影响，值得反思/);
+  assert.doesNotMatch(list.textContent, /插图|weread:|\[|\]/);
+  fire(list.children[0], 'click');
+  const detail = get('archive');
+  assert.match(detail.textContent, /原文：某位老师的影响，值得反思/);
+  assert.doesNotMatch(detail.textContent, /插图|weread:|\[|\]/);
+  assert.equal(findIn(detail, (n) => n.tagName === 'A' && n.textContent.includes('回到原文')).href, url);
+  assert.equal(note.quote, quote);
+});
+
+test('studio: unwrap only WeRead bookmarks, preserving other brackets and explicit links', () => {
+  const p = syntheticProfile();
+  const url = 'weread://bestbookmark?bookId=a&chapterUid=49';
+  const other = '[参考](https://example.org)';
+  p.snapshot.notes = [
+    { ...p.snapshot.notes[1], thought: `我的[判断]：[第一行\n第二行](${url})，${other}` },
+    { ...p.snapshot.notes[0], quote: `[甲](<${url}>)与[乙](${url})` },
+  ];
+  const { data } = openStudyPage(p, 'notes');
+  assert.equal(data.notes[0].thought, `我的[判断]：第一行\n第二行，${other}`);
+  assert.equal(data.notes[0].deepLink, url);
+  assert.equal(data.notes[1].quote, '甲与乙');
+  assert.equal(data.notes[1].deepLink, p.snapshot.notes[1].deepLink);
 });
 
 test('studio: notes page explains basic-sync coverage and offers one-click single-book note load', () => {

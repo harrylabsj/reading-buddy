@@ -1386,14 +1386,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
   const datedNotes = notes
     .filter((n) => n.date && n.date <= today && (n.thought?.trim() || n.quote?.trim()))
     .sort((a, b) => b.date.localeCompare(a.date));
-  let recentLimit = 10;
-  function renderRecentNotes() {
-    const shown = datedNotes.slice(0, recentLimit);
-    $('recent-caption').textContent = datedNotes.length
-      ? recentLimit < datedNotes.length
-        ? `已显示最近 ${shown.length} / ${datedNotes.length} 条`
-        : `最近 ${datedNotes.length} 条`
-      : '暂时没有带日期的笔记。';
+  function renderRecentSync() {
     const syncBox = $('recent-sync');
     if (syncBox) {
       clear(syncBox);
@@ -1438,25 +1431,51 @@ export function mountStudy(D, $, el, go, safe, readers) {
         }
       }
     }
+  }
+  renderRecentSync();
+  // A thought's quoted context belongs in its detail, not in the highlight feed a second time.
+  const recentGroups = group(datedNotes, (n) => (n.thought?.trim() ? '想法' : '划线'));
+  const recentLimits = { 想法: 10, 划线: 10 };
+  let recentKind = '想法';
+  const recentTabs = clear($('recent-tabs'));
+  for (const kind of Object.keys(recentLimits)) {
+    const tab = button(
+      recentTabs,
+      kind,
+      () => {
+        recentKind = kind;
+        renderRecentNotes();
+      },
+      '',
+    );
+    tab.setAttribute('aria-controls', 'recent-notes');
+  }
+  function renderRecentNotes() {
+    for (const tab of recentTabs.children) {
+      const selected = tab.textContent === recentKind;
+      tab.classList.toggle('active', selected);
+      tab.setAttribute('aria-pressed', String(selected));
+    }
+    const rows = recentGroups.get(recentKind) || [];
+    const shown = rows.slice(0, recentLimits[recentKind]);
+    $('recent-caption').textContent = rows.length
+      ? shown.length < rows.length
+        ? `已显示最近 ${shown.length} / ${rows.length} 条`
+        : `最近 ${rows.length} 条`
+      : `暂时没有带日期的${recentKind}。`;
     const box = clear($('recent-notes'));
     for (const n of shown) {
       const row = button(box, '', () => showSource(n, 'notes'), 'note-leaf');
       add(row, 'time', '', n.date);
       const body = add(row, 'span');
-      add(body, 'strong', '', n.thought?.trim() || n.quote);
-      add(
-        body,
-        'small',
-        '',
-        [n.thought?.trim() ? '想法' : '划线', '《' + n.title + '》', n.chapter].filter(Boolean).join(' · '),
-      );
+      add(body, 'strong', '', recentKind === '想法' ? n.thought.trim() : n.quote);
+      add(body, 'small', '', ['《' + n.title + '》', n.chapter].filter(Boolean).join(' · '));
     }
-    const more = $('recent-more');
-    if (more) more.hidden = recentLimit >= datedNotes.length;
+    $('recent-more').hidden = shown.length >= rows.length;
   }
   renderRecentNotes();
-  $('recent-more')?.addEventListener('click', () => {
-    recentLimit += 10;
+  $('recent-more').addEventListener('click', () => {
+    recentLimits[recentKind] += 10;
     renderRecentNotes();
   });
   const includes = (v, q) =>
