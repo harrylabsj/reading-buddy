@@ -49,7 +49,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   });
   assert.deepEqual(manifest.tags.map(tag=>tag.zh),['微信读书','读书笔记','年度阅读报告']);
   assert.deepEqual(manifest.quickPrompts[2],{
-    zh:'我的2026年报告',
+    zh:'我的2026年度报告',
     en:'My 2026 annual reading report'
   });
   assert.equal(manifest.displayDescription.zh,'连接微信读书，懂你读过的书，记得你的每一次思考。整理划线和笔记，生成年度报告，陪你一起阅读和成长。');
@@ -62,7 +62,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   assert.ok(skill.includes('version: '+manifest.version));
   for(const text of [agent,skill])assert.match(text,/微信读书 API \*\*零请求\*\*/);
   for(const guide of [agent,skill]){
-    assert.match(guide,/我的2026年报告[\s\S]*?step":"start"[\s\S]*?独立审稿子任务/);
+    assert.match(guide,/我的2026年度报告[\s\S]*?step":"start"[\s\S]*?独立审稿子任务/);
     assert.match(guide,/只交付 `path` 指向的单个本机交互版 HTML 年报/);
     assert.ok(guide.includes('读书搭子的反馈邮箱是 '+manifest.author.email));
     assert.match(guide,/仅当读者主动询问.*邮件反馈.*不代发邮件/);
@@ -71,7 +71,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   }
   const bundle=readFileSync(join(out,'skills/reading-buddy-local/scripts/reading-buddy.mjs'),'utf8');
   for (const text of [agent,skill]) assert.match(text,/annual yearbook --input/);
-  assert.match(agent,/我的2026年报告.*annual yearbook/);
+  assert.match(agent,/我的2026年度报告.*annual yearbook/);
   assert.equal(/sync-incremental|READING_ALLOW_INCREMENTAL|scripts\/weread\.mjs/.test(bundle),false);
   assert.equal(bundle.includes('/api/agent/gateway'),false,'离线专家不打包微信读书网关入口');
   assert.deepEqual(manifest.dependencies,{mcpServers:'./.mcp.json'});
@@ -1264,7 +1264,7 @@ test('expert archive declares a private token form, routes sync through bundled 
       assert.equal((await call('cache',{command:'notes',args:['b1','--refresh']})).ok,false);
       const evidence=await call('cache',{command:'annual',args:['yearbook'],input:{year:2025,brief:{}}});
       assert.equal(evidence.state,'brief');
-      const automatic=await call('cache',{command:'annual',args:['yearbook'],input:{request:'我的2025年报告'}});
+      const automatic=await call('cache',{command:'annual',args:['yearbook'],input:{request:'我的2025年度报告'}});
       assert.equal(automatic.state,'writing');
       assert.equal(automatic.entries,0);
       assert.equal(automatic.stats.hours,3);
@@ -1470,13 +1470,13 @@ test('yearbook flow: restartable full scan, manuscript transfer and independent 
   const original=JSON.stringify(profile);
   writeFileSync(file,original);
   const call=(flow,extra={})=>run(cmd,{year,flow,...extra});
-  const first=run(cmd,{request:'我的2026年报告'});
+  const first=run(cmd,{request:'我的2026年度报告'});
   assert.deepEqual(first,call({step:'start'}));
-  for(const request of ['我的2026年报告。','2026年度报告','我的2026年度报告']){
+  for(const request of ['我的2026年度报告。','2026年度报告','我的2026年报告']){
     assert.deepEqual(run(cmd,{request}),first);
   }
-  run(cmd,{request:'我的2026年报告',backup:file},2);
-  run(cmd,{request:'我的2026年报告，顺便同步'},2);
+  run(cmd,{request:'我的2026年度报告',backup:file},2);
+  run(cmd,{request:'我的2026年度报告，顺便同步'},2);
   assert.equal(first.state,'reading');
   assert.ok(first.pages>1);
   assert.equal(first.entries,1);

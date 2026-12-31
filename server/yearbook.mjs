@@ -199,8 +199,8 @@ export function yearbook(input, current, dataDir, output, space = 'unconnected')
   // Accept the literal user intent without treating unrelated text as a report request.
   if (typeof input?.request === 'string' && Object.keys(input).length === 1) {
     const text = input.request.trim().replace(/。$/u, '');
-    const match = /^我的(\d{4})年报告$/u.exec(text) ?? /^(?:我的)?(\d{4})\s*年度(?:阅读|读书)?报告$/u.exec(text);
-    if (!match) invalid('请指定年报年份，例如「我的2026年报告」。');
+    const match = /^我的(\d{4})年度报告$/u.exec(text) ?? /^我的(\d{4})年报告$/u.exec(text) ?? /^(?:我的)?(\d{4})\s*年度(?:阅读|读书)?报告$/u.exec(text);
+    if (!match) invalid('请指定年报年份，例如「我的2026年度报告」。');
     input = { year: Number(match[1]), flow: { step: 'start' } };
   }
   const parsed = options.safeParse(input);

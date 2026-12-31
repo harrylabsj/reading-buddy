@@ -9,12 +9,12 @@
 
 当前候选物由项目根目录的 `npm run package:expert -- --release` 生成：
 
-- `dist/expert/release/reading-buddy-expert-3.0.3.zip`
-- `dist/expert/release/reading-buddy-expert-3.0.3.zip.sha256`
+- `dist/expert/release/reading-buddy-expert-3.1.0.zip`
+- `dist/expert/release/reading-buddy-expert-3.1.0.zip.sha256`
 
-## v3.0.3 本地候选验收
+## v3.1.0 本地候选验收
 
-使用隔离的本机测试快照生成“我的2026年报告”。确认只交付一份私有交互版 HTML，不另建 Markdown 或 assets 目录；页面可切换主题、翻页并按需保存分享卡。缺失资料时不发起网络请求。
+使用隔离的本机测试快照生成“我的2026年度报告”。确认只交付一份私有交互版 HTML，不另建 Markdown 或 assets 目录；核对逐批覆盖、断点续跑、独立审稿和分享卡隐私。缺失资料时不发起网络请求。
 
 ## v3.0.2 历史验收记录
 
@@ -69,7 +69,7 @@ v2.5.0 驳回结论为“未声明授权”。新包通过 dependencies.mcpServe
 
 提交审核、公开发布、上传灵感案例属于外部变更，需单独执行；本清单不构成发布完成声明。
 
-以下旧版记录只供追溯，当前独立包以 v3.0.3 的验收项为准。
+以下旧版记录只供追溯，当前独立包以 v3.1.0 的验收项为准。
 
 ## v0.9.2 留存与网关韧性
 
