@@ -473,7 +473,7 @@ ${reviews.map(localReviewPanel).join('')}
 <div class="panel" id="rv-finish-panel"><h2>读完，值得记一笔</h2><div id="rv-finished"></div><p class="muted small">仅展示有明确完成日期的记录；暂无记录不等于本期没有读完。</p></div>
 <div class="panel"><h2>已保存的复盘</h2><div id="rv-cards"></div></div>
 </section>
-<section id="handoff" class="sheet" hidden><h2>交给读书搭子</h2><p>工作台只读，不会在此保存任何内容。核对后复制到与读书搭子的对话中执行。</p><textarea readonly id="request-text" aria-label="对话请求"></textarea><button id="copy-request" class="pill">复制请求</button><button class="pill" id="dismiss-request">关闭</button></section>
+<section id="handoff" class="sheet" hidden><h2>带去和读书搭子聊</h2><p id="handoff-hint">已为你准备好一句话，切回读书搭子对话粘贴发送即可。</p><textarea readonly id="request-text" aria-label="发给读书搭子的话" rows="3"></textarea><button id="copy-request" class="pill primary">复制这句话</button><button class="pill" id="dismiss-request">关闭</button></section>
 </div>
 <footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>只读快照，不自动同步、不上传，也不在本页保存修改。${mode==='demo'?'示例封面已内嵌。':''} · <a href="mailto:1711496337@qq.com?subject=${encodeURIComponent('读书搭子使用反馈')}" title="给 1711496337@qq.com 发邮件">邮件反馈</a></footer>
 ${noticeAtBottom?notice:''}

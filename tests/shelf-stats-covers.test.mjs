@@ -373,8 +373,8 @@ test('workbench is strictly read-only, shelf three views work, and highlight/tho
   assert.match(get('archive').textContent, /划线 12 · 想法 3/);
   assert.match(get('archive').textContent, /本机还没有同步本书的笔记正文/);
   clickText(get('archive'), '同步这本书的笔记');
-  assert.match(get('request-text').value, /reading_weread_notes/);
-  assert.match(get('request-text').value, /"b1"/);
+  assert.match(get('request-text').value, /帮我同步《真实封面之书》的笔记/);
+  assert.doesNotMatch(get('request-text').value, /reading_weread_|taskId|confirmed=true/);
   clickText(get('archive'), '我的想法');
   assert.match(get('archive').textContent, /基础同步只含书架目录/);
 
@@ -470,8 +470,8 @@ test('calendar 划线 / 想法 tabs list loaded notes and offer single-book note
   assert.match(calText, /本月已载入的划线（1 条）/);
   assert.match(calText, /另一本书的划线/);
   clickText(document.getElementById('calendar'), '同步《真实封面之书》的笔记（目录 12）');
-  assert.match(document.getElementById('request-text').value, /reading_weread_notes/);
-  assert.match(document.getElementById('request-text').value, /"b1"/);
+  assert.match(document.getElementById('request-text').value, /帮我同步《真实封面之书》的笔记/);
+  assert.doesNotMatch(document.getElementById('request-text').value, /reading_weread_|taskId|confirmed=true/);
   clickText(document.getElementById('page-calendar'), '想法');
   assert.match(document.getElementById('calendar').textContent, /本月已载入的想法（0 条）/);
 });

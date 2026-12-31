@@ -1679,6 +1679,22 @@ th {
   border-left: 4px solid var(--pine);
   background: var(--card);
 }
+.resume-card.is-empty,
+.evolution.is-empty,
+.open-questions.is-empty,
+.sheet.is-empty {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--card) 75%, var(--paper));
+}
+.sync-fold {
+  margin-top: 12px;
+}
+.sync-fold > summary {
+  cursor: pointer;
+  color: var(--pine);
+  font-size: 13px;
+  font-weight: 500;
+}
 .resume-head {
   display: flex;
   align-items: center;

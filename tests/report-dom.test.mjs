@@ -900,7 +900,8 @@ test('studio: real-cover shelf has card/cover/shelf views, inline details and no
   assert.match(face.textContent, /封面未缓存/, '未缓存封面只显示朴素占位，绝不画假封面');
   assert.equal(face.style.backgroundImage, undefined);
   clickText(get('shelf-options'), '缓存原封面');
-  assert.match(get('request-text').value, /target="covers"/);
+  assert.match(get('request-text').value, /帮我缓存书架上的真实封面/);
+  assert.doesNotMatch(get('request-text').value, /reading_weread_|taskId|confirmed=true/);
   assert.equal(get('handoff').hidden, false);
   fire(face, 'click');
   assert.deepEqual(opened, []);
@@ -1253,7 +1254,8 @@ test('studio: resume card, book evolution timeline, open questions and dual-trac
   assert.match(steps[1].textContent, /修正[\s\S]*后来认为慢下来反而能看清关键问题/);
   assert.match(steps[1].textContent, /AI 提出的角度：挑一件重要决定延后半天/);
   clickText(evo, '导出这段思考到 Obsidian');
-  assert.match(get('request-text').value, /study preview/);
+  assert.match(get('request-text').value, /导出到 Obsidian，先给我看预览再写入/);
+  assert.doesNotMatch(get('request-text').value, /study preview|reading_weread_/);
 
   tab('topics');
   const openBox = findIn(get('topics'), hasClass('open-questions'));
@@ -1274,4 +1276,27 @@ test('studio: resume card, book evolution timeline, open questions and dual-trac
     'click',
   );
   assert.match(get('journal').textContent, /当天聊出的思考/);
+});
+
+test('studio: empty discussion state still surfaces warm entry guides with plain-language prompts', () => {
+  const p = syntheticProfile();
+  p.bookmarkEntries = [];
+  p.cards = [];
+  const { get, tab } = openStudyPage(p, 'today');
+  const hasClass = (cls) => (n) => String(n.className || '').split(/\s+/).includes(cls);
+  const resume = findIn(get('home'), hasClass('resume-card'));
+  assert.ok(resume, 'empty discussion state should still render resume guide card');
+  assert.match(resume.textContent, /上次聊到哪[\s\S]*还没有共读对话/);
+  clickText(resume, '查看单书档案');
+  const evo = findIn(get('archive'), hasClass('evolution'));
+  assert.ok(evo, 'empty book should still render evolution timeline guide');
+  assert.match(evo.textContent, /共读演变轴[\s\S]*还没有和读书搭子聊过/);
+  tab('topics');
+  const openBox = findIn(get('topics'), hasClass('open-questions'));
+  assert.ok(openBox, 'empty thinking page should still render open questions guide');
+  assert.match(openBox.textContent, /还没聊完的问题[\s\S]*自动收集你每次共读留下的/);
+  clickText(openBox, '去和搭子聊一个问题');
+  assert.doesNotMatch(get('request-text').value, /reading_weread_|taskId|confirmed=true|study /);
+  tab('calendar');
+  assert.match(get('journal').textContent, /当天聊出的思考[\s\S]*琥珀点/);
 });
