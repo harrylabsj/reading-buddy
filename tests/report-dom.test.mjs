@@ -564,9 +564,9 @@ test('offline workspace switches local review periods and hides stale statistics
   const get = (id) => document.getElementById(id);
   assert.match(html, /已有备份快照 · 2001-01-01/);
   assert.doesNotMatch(html.split('<script>')[0], /请同步以刷新|连接微信读书|待同步/);
-  assert.doesNotMatch(get('notes-count').textContent, /同步/);
+  assert.equal(get('notes-count'), null);
   assert.doesNotMatch(get('shelf-grid').textContent, /找这本书的读友|待同步/);
-  assert.doesNotMatch(get('notes-list').textContent, /谁也在认真读这里/);
+  assert.equal(get('notes-list'), null);
   assert.equal(
     document.querySelectorAll('[data-tab]').some((b) => b.dataset.tab === 'readers'),
     false,
@@ -827,10 +827,9 @@ test('studio: question history is evidence based and distinguishes discussion fr
     document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'topics'),
     'click',
   );
-  clickText(get('topics'), '问题库与跨书对照 →');
-  assert.match(get('topics').textContent, /长期问题库/);
+  assert.doesNotMatch(get('topics').textContent, /更多工具|问题库与跨书对照/);
   fire(
-    findIn(get('topics'), (n) => n.tagName === 'BUTTON' && n.textContent.startsWith(first.question)),
+    findIn(get('topics'), (n) => n.tagName === 'BUTTON' && n.textContent.includes(first.question)),
     'click',
   );
   const detail = findIn(get('topics'), (n) => n.id === 'topic-detail');
@@ -938,15 +937,13 @@ test('studio: search fields are hidden without hiding the shelf filters or mobil
   const { document } = renderReport(syntheticProfile(), { offlineExpert: true });
   const get = (id) => document.getElementById(id);
   assert.notEqual(get('global').getAttribute('hidden'), undefined);
-  for (const id of ['shelf-search', 'notes-search'])
-    assert.notEqual(get(id).parent.getAttribute('hidden'), undefined);
-  assert.ok(findIn(get('note-options'), (n) => n.placeholder === '筛选主题').hidden);
+  assert.notEqual(get('shelf-search').parent.getAttribute('hidden'), undefined);
+  assert.equal(get('notes-search'), null);
   fire(
     document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'topics'),
     'click',
   );
-  clickText(get('topics'), '问题库与跨书对照 →');
-  assert.ok(findIn(get('topics'), (n) => n.placeholder === '搜索长期问题').hidden);
+  assert.doesNotMatch(get('page-topics').textContent, /更多工具|浏览已载入资料/);
   assert.match(get('shelf-options').textContent, /筛选与排序/);
   assert.ok(
     document

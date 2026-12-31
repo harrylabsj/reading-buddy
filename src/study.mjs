@@ -1254,44 +1254,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
       [n.thought?.trim() ? '想法' : '划线', '《' + n.title + '》', n.chapter].filter(Boolean).join(' · '),
     );
   }
-  const noteBook = $('notes-book');
-  option(noteBook, '所有已载入笔记', 'all');
-  for (const id of unique(notes.map((n) => n.bookId)).slice(0, 1000))
-    option(noteBook, byId.get(id)?.title || id, id);
-  noteBook.value = 'all';
-  let noteKind = '划线与想法',
-    noteView = '卡片',
-    noteLimit = 50,
-    discussion = '全部讨论状态';
-  const nopts = $('note-options');
-  const kindFilters = {
-    划线与想法: isNote,
-    全部材料: () => true,
-    原书划线: (n) => isNote(n) && n.quote,
-    个人想法: (n) => isNote(n) && n.thought,
-    金句收藏: (n) => stars.has(n.ref) || n.previousStar,
-    共读判断: (n) => n.kind === '共读',
-    读书卡片: (n) => n.kind === '卡片',
-    书评: (n) => n.kind === '书评',
-    阅读实践: (n) => n.kind === '实践',
-  };
-  select(nopts, '笔记类型', Object.keys(kindFilters), noteKind, (v) => {
-    noteKind = v;
-    renderNotes();
-  });
-  select(nopts, '笔记样式', ['卡片', '列表'], noteView, (v) => {
-    noteView = v;
-    renderNotes();
-  });
-  select(nopts, '讨论状态', ['全部讨论状态', '已讨论', '未讨论'], discussion, (v) => {
-    discussion = v;
-    renderNotes();
-  });
-  const noteDate = field(nopts, '按日期筛选', '', 'date');
-  const theme = field(nopts, '筛选主题');
-  theme.hidden = true;
-  theme.autocomplete = 'off';
-  $('notes-search').placeholder = '书名、作者、章节、正文';
   const includes = (v, q) =>
     String(v || '')
       .toLowerCase()
@@ -1307,35 +1269,78 @@ export function mountStudy(D, $, el, go, safe, readers) {
       ...(related.get(n.ref) || []),
     ].some((t) => includes(t, q));
   }
-  function renderNotes(more = false) {
-    if (!more) noteLimit = 50;
-    const query = $('notes-search').value.trim().toLowerCase(),
-      q = theme.value.toLowerCase(),
-      id = noteBook.value;
-    const filtered = all.filter(
-      (n) =>
-        kindFilters[noteKind](n) &&
-        (id === 'all' || n.bookId === id || n.bookIds?.includes(id)) &&
-        (!noteDate.value || n.date === noteDate.value) &&
-        (!q || related.get(n.ref)?.some((t) => includes(t, q))) &&
-        (discussion === '全部讨论状态' ||
-          (discussion === '已讨论') === !!(n.discussed || n.kind === '共读')) &&
-        (!query || matches(n, query)),
-    );
-    $('notes-count').textContent =
-      `显示 ${Math.min(filtered.length, noteLimit)} / ${filtered.length} 条 · 仅已载入资料` +
-      (byBook.size > 1000 ? ' · 下拉最多 1000 本，可用书名检索' : '');
-    const list = clear($('notes-list'));
-    for (const n of filtered.slice(0, noteLimit)) entry(list, n, noteView === '列表');
-    if (!filtered.length) line(list, '没有匹配的资料。');
-    $('notes-more').hidden = filtered.length <= noteLimit;
+  let renderNotes = () => {};
+  const noteBook = $('notes-book'),
+    nopts = $('note-options'),
+    notesSearch = $('notes-search'),
+    notesList = $('notes-list');
+  if (noteBook && nopts && notesSearch && notesList) {
+    option(noteBook, '所有已载入笔记', 'all');
+    for (const id of unique(notes.map((n) => n.bookId)).slice(0, 1000))
+      option(noteBook, byId.get(id)?.title || id, id);
+    noteBook.value = 'all';
+    let noteKind = '划线与想法',
+      noteView = '卡片',
+      noteLimit = 50,
+      discussion = '全部讨论状态';
+    const kindFilters = {
+      划线与想法: isNote,
+      全部材料: () => true,
+      原书划线: (n) => isNote(n) && n.quote,
+      个人想法: (n) => isNote(n) && n.thought,
+      金句收藏: (n) => stars.has(n.ref) || n.previousStar,
+      共读判断: (n) => n.kind === '共读',
+      读书卡片: (n) => n.kind === '卡片',
+      书评: (n) => n.kind === '书评',
+      阅读实践: (n) => n.kind === '实践',
+    };
+    select(nopts, '笔记类型', Object.keys(kindFilters), noteKind, (v) => {
+      noteKind = v;
+      renderNotes();
+    });
+    select(nopts, '笔记样式', ['卡片', '列表'], noteView, (v) => {
+      noteView = v;
+      renderNotes();
+    });
+    select(nopts, '讨论状态', ['全部讨论状态', '已讨论', '未讨论'], discussion, (v) => {
+      discussion = v;
+      renderNotes();
+    });
+    const noteDate = field(nopts, '按日期筛选', '', 'date');
+    const theme = field(nopts, '筛选主题');
+    theme.hidden = true;
+    theme.autocomplete = 'off';
+    notesSearch.placeholder = '书名、作者、章节、正文';
+    renderNotes = function (more = false) {
+      if (!more) noteLimit = 50;
+      const query = notesSearch.value.trim().toLowerCase(),
+        q = theme.value.toLowerCase(),
+        id = noteBook.value;
+      const filtered = all.filter(
+        (n) =>
+          kindFilters[noteKind](n) &&
+          (id === 'all' || n.bookId === id || n.bookIds?.includes(id)) &&
+          (!noteDate.value || n.date === noteDate.value) &&
+          (!q || related.get(n.ref)?.some((t) => includes(t, q))) &&
+          (discussion === '全部讨论状态' ||
+            (discussion === '已讨论') === !!(n.discussed || n.kind === '共读')) &&
+          (!query || matches(n, query)),
+      );
+      $('notes-count').textContent =
+        `显示 ${Math.min(filtered.length, noteLimit)} / ${filtered.length} 条 · 仅已载入资料` +
+        (byBook.size > 1000 ? ' · 下拉最多 1000 本，可用书名检索' : '');
+      const list = clear(notesList);
+      for (const n of filtered.slice(0, noteLimit)) entry(list, n, noteView === '列表');
+      if (!filtered.length) line(list, '没有匹配的资料。');
+      $('notes-more').hidden = filtered.length <= noteLimit;
+    };
+    noteBook.addEventListener('change', () => renderNotes());
+    for (const n of [notesSearch, theme, noteDate]) n.addEventListener('input', () => renderNotes());
+    $('notes-more').addEventListener('click', () => {
+      noteLimit += 50;
+      renderNotes(true);
+    });
   }
-  noteBook.addEventListener('change', () => renderNotes());
-  for (const n of [$('notes-search'), theme, noteDate]) n.addEventListener('input', () => renderNotes());
-  $('notes-more').addEventListener('click', () => {
-    noteLimit += 50;
-    renderNotes(true);
-  });
   $('global').addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase(),
       box = clear($('search-results'));
@@ -2144,12 +2149,16 @@ export function mountStudy(D, $, el, go, safe, readers) {
     const openStates = new Set(['正在探索', '存在不同解释', '等待更多证据', '需要重新审视']);
     const openItems = [];
     const seenQuestions = new Set();
-    for (const t of [...topics.values()].filter((x) => !x.auto && openStates.has(x.state))) {
+    for (const t of [...topics.values()].filter(
+      (x) => (!x.auto && openStates.has(x.state)) || (x.auto && x.refs.length > 1),
+    )) {
       seenQuestions.add(t.question);
       openItems.push({
         question: t.question,
-        meta: `长期问题 · ${t.state} · ${t.refs.length} 条依据`,
-        summary: t.now || t.gap || '',
+        meta: t.auto
+          ? `共读问题 · ${t.refs.length} 条讨论`
+          : `长期问题 · ${t.state} · ${t.refs.length} 条依据`,
+        summary: t.now || t.gap || refs.get(t.refs[0])?.thought || '',
         open: () => openTopic(t.question),
         askText: `接着聊这个长期问题：${t.question}`,
       });
@@ -2209,9 +2218,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
         5,
       );
     }
-    const extras = add(box, 'details');
-    add(extras, 'summary', '', '更多工具');
-    button(extras, '问题库与跨书对照 →', () => openTopic(''), 'book-link');
   }
   const fields = {
     support: '支持材料',

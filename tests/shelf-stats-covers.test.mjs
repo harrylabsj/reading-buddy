@@ -386,9 +386,8 @@ test('workbench is strictly read-only, shelf three views work, and highlight/tho
   clickText(get('page-calendar'), '想法');
   assert.match(get('page-calendar').textContent, /基础同步不含笔记正文/);
 
-  // Read-only invariant across every page and sub-tab rendered above + thinking + topics.
+  // Read-only invariant across every page and sub-tab rendered above + thinking.
   for (const page of ['today', 'shelf', 'notes', 'topics', 'stats', 'calendar']) tab(page);
-  clickText(get('topics'), '问题库与跨书对照 →');
   const forbidden = new Set([
     '收藏金句',
     '选入主题',
@@ -608,11 +607,10 @@ test('fallback average counts recorded dates including explicit zero, never cale
   assert.doesNotMatch(statsText(), /日均约/);
 });
 
-test('read-only material filters live under thinking and skill guidance matches the report', () => {
+test('thinking page omits 更多工具 and 浏览已载入资料 and skill guidance matches the report', () => {
   const html = buildReport(fixtureProfile(), { offlineExpert: true });
   const skill = readFileSync('experts/reading-buddy-expert/skills/reading-buddy/SKILL.md', 'utf8');
-  assert.doesNotMatch(html + skill, /去选材料|page-materials|back-to-thinking/);
-  assert.match(skill, /思考 → 浏览已载入资料/);
+  assert.doesNotMatch(html + skill, /去选材料|page-materials|back-to-thinking|浏览已载入资料/);
   const topics = html.split('id="page-topics"')[1].split('</section>')[0];
-  assert.match(topics, /<summary>浏览已载入资料<\/summary>[\s\S]*id="notes-book"/);
+  assert.doesNotMatch(topics, /<summary>浏览已载入资料<\/summary>|id="notes-book"/);
 });
