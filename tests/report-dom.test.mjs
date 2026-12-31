@@ -1092,6 +1092,23 @@ test('studio: notes lists ten dated entries only, prioritizes reader words, link
   assert.equal(more.hidden, true);
 });
 
+test('studio: notes page explains basic-sync coverage and offers one-click single-book note load', () => {
+  const p = syntheticProfile();
+  p.snapshot.books.push({
+    bookId: 'pending-book',
+    title: '乡土中国',
+    author: '费孝通',
+    highlightCount: 5,
+    reviewCount: 2,
+    notesFetchedAt: null,
+  });
+  p.snapshot.notes = p.snapshot.notes.slice(0, 2);
+  const { get } = openStudyPage(p, 'notes');
+  const syncBox = get('recent-sync');
+  assert.match(syncBox.textContent, /基础同步只含书架目录与计数，不含笔记正文/);
+  assert.match(syncBox.textContent, /载入《乡土中国》的笔记（目录 7）/);
+});
+
 test('studio: today alone features the daily question, day review keeps the original discussion', () => {
   const p = syntheticProfile();
   p.bookmarkEntries = [

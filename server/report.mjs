@@ -449,6 +449,7 @@ ${bookmarkPanel(profile,offlineExpert,activity)}
 </section>
 <section class="page" id="page-notes">
 <div class="intro"><h1>笔记</h1><p id="recent-caption"></p></div>
+<div id="recent-sync"></div>
 <div id="recent-notes"></div>
 <button class="load-more" id="recent-more" hidden>下一页</button>
 </section>

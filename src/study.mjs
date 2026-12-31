@@ -1406,6 +1406,50 @@ export function mountStudy(D, $, el, go, safe, readers) {
         ? `已显示最近 ${shown.length} / ${datedNotes.length} 条`
         : `最近 ${datedNotes.length} 条`
       : '暂时没有带日期的笔记。';
+    const syncBox = $('recent-sync');
+    if (syncBox) {
+      clear(syncBox);
+      if (D.mode !== 'demo') {
+        const catalogBooks = books.filter((b) => (b.highlightCount || 0) + (b.reviewCount || 0) > 0);
+        const fetchedCount = catalogBooks.filter((b) => b.notesFetchedAt).length;
+        const pending = catalogBooks
+          .filter((b) => !b.notesFetchedAt)
+          .sort(
+            (a, b) =>
+              String(b.lastDate || '').localeCompare(String(a.lastDate || '')) ||
+              (b.highlightCount || 0) +
+                (b.reviewCount || 0) -
+                ((a.highlightCount || 0) + (a.reviewCount || 0)),
+          );
+        if (pending.length) {
+          line(
+            syncBox,
+            `基础同步只含书架目录与计数，不含笔记正文；当前仅 ${fetchedCount}/${catalogBooks.length} 本有笔记的书已载入正文，其余 ${pending.length} 本可按需单本载入。`,
+          );
+          const syncFold = add(syncBox, 'details', 'sync-fold');
+          if (datedNotes.length <= 5) syncFold.open = true;
+          add(syncFold, 'summary', '', `按书载入笔记正文（共 ${pending.length} 本待载入，每次仅一本）`);
+          const syncTools = tools(syncFold);
+          for (const b of pending.slice(0, 8)) {
+            const total = (b.highlightCount || 0) + (b.reviewCount || 0);
+            const short = b.title.length > 14 ? b.title.slice(0, 14) + '…' : b.title;
+            button(
+              syncTools,
+              `载入《${short}》的笔记（目录 ${total}）`,
+              () =>
+                liveAction(
+                  { operation: 'sync-notes', bookId: b.id },
+                  {
+                    busyText: '同步中…',
+                    fallbackPrompt: `帮我同步《${b.title}》的笔记，完成后更新本地工作台。`,
+                  },
+                ),
+              'pill',
+            );
+          }
+        }
+      }
+    }
     const box = clear($('recent-notes'));
     for (const n of shown) {
       const row = button(box, '', () => showSource(n, 'notes'), 'note-leaf');
