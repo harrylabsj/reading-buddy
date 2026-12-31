@@ -27,8 +27,8 @@
     "test:all": "npm run build:web && node scripts/test-all.mjs",
     "prepack": "npm run build",
     "verify": "npm run format:check && npm run test:all",
-    "format": "prettier --write src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs scripts/build-auth-probe.mjs scripts/auth-probe-server.mjs server/review-period.mjs tests/contracts.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs",
-    "format:check": "prettier --check src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs scripts/build-auth-probe.mjs scripts/auth-probe-server.mjs server/review-period.mjs tests/contracts.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs"
+    "format": "prettier --write src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs scripts/build-auth-probe.mjs scripts/auth-probe-server.mjs server/review-period.mjs server/study*.mjs tests/study.test.mjs tests/storage-failure.test.mjs tests/report-harness.mjs tests/contracts.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs",
+    "format:check": "prettier --check src server/mcp.mjs server/service.mjs server/versions.mjs scripts/test-all.mjs scripts/build-auth-probe.mjs scripts/auth-probe-server.mjs server/review-period.mjs server/study*.mjs tests/study.test.mjs tests/storage-failure.test.mjs tests/report-harness.mjs tests/contracts.test.mjs tests/history.test.mjs tests/diagnostics.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.0",

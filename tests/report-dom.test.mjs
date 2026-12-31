@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import vm from 'node:vm';
+import {executeReport} from './report-harness.mjs';
 
 // 在同进程加载 report 生成器前，先隔离 Skill 模式的数据/配置目录。
 process.env.READING_AUTH_MODE='skill';
@@ -13,92 +13,12 @@ process.env.READING_CONFIG_DIR=mkdtempSync(join(tmpdir(),'reading-report-dom-con
 const {buildReport}=await import('../server/report.mjs');
 const {demoReaders}=await import('../server/readers.mjs');
 
-/* ---------- 极简 DOM（仅实现本报告脚本用到的 API） ---------- */
-class El{
-  constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.parent=null;this.attributes={};this.listeners={};this.style={};this.dataset={};this._text='';}
-  set className(v){this.attributes.class=v;}
-  get className(){return this.attributes.class||'';}
-  setAttribute(k,v){this.attributes[k]=String(v);if(k.startsWith('data-')){const key=k.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase());this.dataset[key]=String(v);}}
-  getAttribute(k){return this.attributes[k];}
-  appendChild(n){n.parent=this;this.children.push(n);return n;}
-  get parentElement(){return this.parent;}
-  get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
-  after(n){
-    if(n.parent)n.parent.children.splice(n.parent.children.indexOf(n),1);
-    n.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this)+1,0,n);
-  }
-  replaceWith(n){if(!this.parent)return;const i=this.parent.children.indexOf(this);if(i>=0){this.parent.children[i]=n;n.parent=this.parent;}}
-  addEventListener(t,fn){(this.listeners[t]??=[]).push(fn);}
-  get classList(){const el=this;return{toggle(c,force){const set=new Set((el.className||'').split(/\s+/).filter(Boolean));const on=force===undefined?!set.has(c):!!force;on?set.add(c):set.delete(c);el.className=[...set].join(' ');return on;},add(c){this.toggle(c,true);},remove(c){this.toggle(c,false);},contains(c){return (el.className||'').split(/\s+/).includes(c);}};}
-  get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
-  set textContent(v){this.children=[];this._text=String(v??'');}
-  get value(){return this.attributes.value??this._value??'';}
-  set value(v){this._value=String(v);}
-  get hidden(){return !!this._hidden;}
-  set hidden(v){this._hidden=!!v;}
-  get disabled(){return !!this._disabled;}
-  set disabled(v){this._disabled=!!v;}
-  get id(){return this.attributes.id||'';}
-  walk(fn){fn(this);for(const c of this.children)c.walk&&c.walk(fn);}
-}
-class TextNode{constructor(t){this._text=String(t);this.children=[];this.parent=null;}get textContent(){return this._text;}}
-
-function parseHtml(html){
-  const root=new El('root');
-  const stack=[root];
-  const voidTags=new Set(['IMG','INPUT','META','BR','LINK','HR','SOURCE']);
-  const re=/<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
-  let m;
-  while((m=re.exec(html))){
-    const [,closing,tag,attrText,selfClose,text]=m;
-    if(text!==undefined){if(text.trim())stack[stack.length-1].appendChild(new TextNode(text));continue;}
-    if(closing){for(let i=stack.length-1;i>0;i--)if(stack[i].tagName===tag.toUpperCase()){stack.length=i;break;}continue;}
-    const el=new El(tag);
-    const attrRe=/([\w-]+)(?:="([^"]*)")?/g;let a;
-    while((a=attrRe.exec(attrText||'')))el.setAttribute(a[1],a[2]??'');
-    stack[stack.length-1].appendChild(el);
-    if(!selfClose&&!voidTags.has(el.tagName))stack.push(el);
-  }
-  return root;
-}
-function matches(el,sel){
-  if(!(el instanceof El))return false;
-  const m=sel.match(/^(?:([a-z][\w-]*))?((?:\.[\w-]+)*)\[([\w-]+)\]$/)||sel.match(/^(?:([a-z][\w-]*))?((?:\.[\w-]+)+)$/);
-  if(!m)return false;
-  const tag=m[1],classes=(m[2]||'').split('.').filter(Boolean),attr=m[3];
-  if(tag&&el.tagName!==tag.toUpperCase())return false;
-  const have=(el.className||'').split(/\s+/);
-  if(classes.some(c=>!have.includes(c)))return false;
-  if(attr&&!(attr in el.attributes))return false;
-  return true;
-}
-function makeDocument(root){
-  const all=[];root.walk(el=>{if(el instanceof El)all.push(el);});
-  return {
-    _root:root,
-    getElementById:id=>all.find(el=>el.attributes.id===id)||null,
-    querySelector:sel=>all.find(el=>matches(el,sel))||null,
-    querySelectorAll:sel=>all.filter(el=>matches(el,sel)),
-    createElement:tag=>new El(tag),
-    createTextNode:t=>new TextNode(t),
-  };
-}
 function fire(el,type,extra={}){for(const fn of el.listeners[type]||[])fn({target:el,...extra});}
 
 /** 生成报告并在迷你 DOM 中真实执行其页内脚本，返回可操作文档。 */
-function renderReport(profile,{mode='demo',offlineExpert=false,clipboard}={}){
-  const html=buildReport(profile,{mode,offlineExpert});
-  const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
-  assert.ok(scripts.length>=2,'报告应包含数据与交互两段脚本');
-  const root=parseHtml(html);
-  const document=makeDocument(root);
-  const opened=[];
-  const sandbox={document,open:url=>{opened.push(url);},URL}; // URL 在浏览器中原生存在；vm 裸上下文需显式提供
-  if(clipboard)sandbox.navigator={clipboard};
-  sandbox.window=sandbox;
-  const context=vm.createContext(sandbox);
-  for(const code of scripts)vm.runInContext(code,context);
-  return {document,opened,html};
+function renderReport(profile,{mode='demo',offlineExpert=false,clipboard,includeGrowth=false}={}){
+  const html=buildReport(profile,{mode,offlineExpert,includeGrowth});
+  return executeReport(html,clipboard);
 }
 
 function syntheticProfile(){
@@ -257,6 +177,15 @@ test('reader content and AI reasons render as text and unsafe links never appear
  const dangerous=[];grid.walk(el=>{if(['SCRIPT','IFRAME','IMG'].includes(el.tagName)||el.href?.startsWith('javascript:'))dangerous.push(el);});assert.equal(dangerous.length,0);
 });
 
+test('workspace does not turn a missing reader timestamp into 1970 or an invalid date',()=>{
+ for(const stamp of [null,undefined,'bad-date']){
+  const p=syntheticProfile(),session=demoReaders();session.fetchedAt=stamp;p.readerDiscoveries=[session];
+  const {document}=renderReport(p,{mode:'live'});
+  const coverage=document.getElementById('reader-coverage').textContent;
+  assert.match(coverage,/时间未记录/);assert.doesNotMatch(coverage,/1970|Invalid Date/);
+ }
+});
+
 test('workspace feedback is one opt-in footer mailto with no reader data',()=>{
   const p=syntheticProfile();
   p.snapshot.notes[0].deepLink='mailto:other@example.org?bcc=untrusted';
@@ -300,7 +229,8 @@ test('offline workspace switches local review periods and hides stale statistics
   assert.doesNotMatch(get('shelf-grid').textContent,/找这本书的读友|待同步/);
   assert.doesNotMatch(get('notes-list').textContent,/谁也在认真读这里/);
   assert.equal(document.querySelectorAll('[data-tab]').some(b=>b.dataset.tab==='readers'),false);
-  fire(get('open-review'),'click');
+  assert.equal(get('open-review'),null);
+  fire(document.querySelectorAll('[data-tab]').find(b=>b.dataset.tab==='review'),'click');
   assert.ok(get('page-review').classList.contains('active'));
   assert.match(get('local-weekly').textContent,/已存卡片/);
   assert.ok(get('rv-stats').hidden);
@@ -348,7 +278,7 @@ function readingProfile(){
 test('bookmark counts are scoped by book, revision and profile day in both workspace variants',()=>{
  const p=readingProfile();
  const [first]=p.bookmarkEntries;
- const render=offlineExpert=>renderReport(p,{mode:'live',offlineExpert}).html.split('<script>')[0];
+ const render=offlineExpert=>renderReport(p,{includeGrowth:true,mode:'live',offlineExpert}).html.split('<script>')[0];
  for(const offline of [true,false]){
   assert.match(render(offline),/已记录 1 条想法/);
   assert.doesNotMatch(render(offline),/已续谈|在 1 天里有记录/);
@@ -371,7 +301,7 @@ test('bookmark counts are scoped by book, revision and profile day in both works
 });
 test('offline prompts only copy book title and task after click and have a manual fallback',async()=>{
  const p=readingProfile(),writes=[];
- const {document}=renderReport(p,{mode:'live',offlineExpert:true,clipboard:{writeText:async text=>writes.push(text)}});
+ const {document}=renderReport(p,{includeGrowth:true,mode:'live',offlineExpert:true,clipboard:{writeText:async text=>writes.push(text)}});
  const buttons=document.querySelectorAll('[data-prompt]');
  assert.equal(buttons.length,5);
  assert.deepEqual(writes,[]);
@@ -383,7 +313,7 @@ test('offline prompts only copy book title and task after click and have a manua
  assert.match(writes[3],/书评论点.*选择《门灯》.*核对出处/);
  assert.doesNotMatch(writes.join(''),/私有|revision-|manual-a/);
  assert.match(document.getElementById('prompt-status').textContent,/已复制/);
- const fallback=renderReport(p,{mode:'live',offlineExpert:true}).document;
+ const fallback=renderReport(p,{includeGrowth:true,mode:'live',offlineExpert:true}).document;
  const field=fallback.getElementById('manual-prompt');
  let focused=false,selected=false;
  field.focus=()=>{focused=true;};field.select=()=>{selected=true;};
@@ -392,12 +322,12 @@ test('offline prompts only copy book title and task after click and have a manua
  assert.ok(!field.hidden&&focused&&selected);
  assert.match(fallback.getElementById('prompt-status').textContent,/手动复制/);
  p.bookmarkEntries[0].title='门灯" onclick="bad()<script>bad()</script>';
- const escaped=renderReport(p,{mode:'live',offlineExpert:true}).html;
+ const escaped=renderReport(p,{includeGrowth:true,mode:'live',offlineExpert:true}).html;
  assert.doesNotMatch(escaped,/ onclick="bad|<script>bad/);
 });
 test('workspace offers a fictional example only as an option and changes entry points when notes exist',()=>{
  const p=readingProfile();p.bookmarkEntries=[];
- const prompts=()=>renderReport(p,{mode:'live',offlineExpert:true}).document.querySelectorAll('[data-prompt]').map(b=>b.dataset.prompt);
+ const prompts=()=>renderReport(p,{includeGrowth:true,mode:'live',offlineExpert:true}).document.querySelectorAll('[data-prompt]').map(b=>b.dataset.prompt);
  assert.match(prompts()[0],/陪我读一句/);
  assert.equal(prompts()[1],'看虚构示例');
  p.snapshot=syntheticProfile().snapshot;
@@ -604,11 +534,12 @@ test('studio: growth is hidden without leaving navigation, local files or dangli
  for(const offlineExpert of [true,false]){
   const {document,html}=renderReport(profile,{offlineExpert});
   assert.ok(!document.querySelectorAll('[data-tab]').some(b=>b.dataset.tab==='growth'));
-  assert.notEqual(document.getElementById('page-growth').getAttribute('hidden'),undefined);
+  assert.equal(document.getElementById('page-growth'),null);
+  assert.doesNotMatch(html,/私人阅读教练|复制规划提问|id="open-review"/);
   assert.doesNotMatch(html,/本地资料与 Obsidian|导入指南|导出选定证据|go\('growth'\)/);
  }
- const {get}=openStudyPage(profile,'today');
- assert.match(get('page-growth').textContent,/私人阅读教练.*复制规划提问/s);
+ const legacy=renderReport(profile,{includeGrowth:true,offlineExpert:true});
+ assert.match(legacy.document.getElementById('page-growth').textContent,/私人阅读教练.*复制规划提问/s);
  const p=readingProfile();p.bookmarkEntries=[];
  assert.doesNotMatch(openStudyPage(p,'today').get('home').textContent,/导入指南|本地 Markdown/);
 });

@@ -9,13 +9,13 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from generate_report import generate
 from src.analyzer import analyze, TITLES, museum
 from src.demo_data import demo
 from src.models import Book, Day, Note
-from src.weread_client import load, Gateway, URL
+from src.sources import load
 
 
 class Pipeline(TestCase):
@@ -111,40 +111,22 @@ class Pipeline(TestCase):
         self.assertEqual(analyze([b])['signals'][3],'不同意')
 
 
-class Client(TestCase):
-    @patch('src.weread_client.urlopen')
-    def test_gateway(self,send):
-        send.return_value.__enter__.return_value.read.return_value=b'{"errcode":0}'
-        Gateway('测试').call('/book/readinfo',bookId='a')
-        req = send.call_args.args[0]
-        self.assertEqual(req.full_url,URL)
-        self.assertEqual(json.loads(req.data),dict(api_name='/book/readinfo',bookId='a',skill_version='1.0.7'))
+class OfflineOnly(TestCase):
+    def test_no_legacy_gateway_in_annual_engine(self):
+        src = Path(__file__).resolve().parents[1] / 'src'
+        self.assertFalse((src / 'weread_client.py').exists())
+        for path in src.glob('*.py'):
+            self.assertNotIn('i.weread.qq.com/api/agent/gateway', path.read_text('utf-8'))
 
-    def test_pagination_guard(self):
-        api=Gateway('')
-        api.call=MagicMock(return_value={'hasMore':1,'synckey':1})
-        with self.assertRaises(ValueError):
-            list(api.pages('/review/list/mine','reviews','synckey'))
+    def test_demo_cli_does_not_connect_even_with_credentials(self):
+        from generate_report import main
+        with TemporaryDirectory() as folder, patch.dict(os.environ, WEREAD_API_KEY='disabled'), \
+                patch('sys.argv', ['report', '--demo', '--out', folder]), \
+                patch('socket.socket.connect', side_effect=AssertionError('unexpected network')) as send:
+            main()
+            self.assertTrue(list(Path(folder).glob('*.html')))
+            send.assert_not_called()
 
-    def test_records(self):
-        api = Gateway('')
-        ts = 1767225600
-        calls = {
-            '/shelf/sync':{'books':[{'bookId':'a','title':'书'}]},
-            '/user/notebooks':{'books':[{'bookId':'a','book':{'title':'书'}}]},
-            '/book/readinfo':{'readDetail':{'data':[{'readTime':120,'readDate':ts}]}},
-            '/book/getprogress':{'book':{'progress':1,'chapterUid':5}},
-            '/book/bookmarklist':{'updated':[{'markText':'划线','createTime':ts}]},
-            '/review/list/mine':{'reviews':[{'review':{'abstract':'划线','content':'反问？','createTime':ts}}]},
-            '/book/bestbookmarks':{'items':[{'markText':'划线','totalCount':3}]},
-            '/book/chapterinfo':{'chapters':[{'title':'序','chapterUid':5}]},
-            '/book/info':{'publishTime':'2020-01','readerLink':'已返回','newRating':82},
-            '/store/search':{'results':[{'books':[{'bookInfo':{'title':'书','bookId':'a','soldout':0}}]}]}}
-        api.call=lambda name,**params:calls[name]
-        b,=api.fetch(2026)
-        self.assertEqual((b.progress,b.chapter,b.days[0].minutes),(1,'序',2))
-        self.assertEqual((b.notes[0].readers,b.notes[0].thought),(3,'反问？'))
-        self.assertIn('82 分',api.lookup('书'))
 
 class Insights(TestCase):
     def test_semantic_annotations(self):
@@ -212,7 +194,7 @@ class ReportIntegrity(TestCase):
         from generate_report import main
         for args in (['--year', '2026'], ['--demo', '--api-key', 'disabled']):
             with patch.dict(os.environ, WEREAD_API_KEY='disabled'), patch('sys.argv', ['report', *args]), \
-                    patch('sys.stderr'), patch('src.weread_client.urlopen') as send, self.assertRaises(SystemExit) as err:
+                    patch('sys.stderr'), patch('socket.socket.connect') as send, self.assertRaises(SystemExit) as err:
                 main()
             self.assertEqual(err.exception.code, 2)
             send.assert_not_called()

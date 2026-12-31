@@ -1,9 +1,30 @@
 import { createHash } from 'node:crypto';
 import { dayKey, safeLink } from './domain.mjs';
+import { comparisonLink } from './reading-comparison.mjs';
 import { dedupeBookmarkEntries } from './bookmarks.mjs';
 import { collectDays, validDate } from './review-period.mjs';
 import { dialogueChoices, states } from './study-schema.mjs';
 export const digest = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
+
+// Keep versioned refs for reads, exports and confirmations. Stable keys are only navigation hints.
+const weReadKey = (n) => digest('weread-note', n.bookId, n.id);
+const versionRef = (n, content) => digest('note', n.bookId, n.id, content);
+export function rememberNoteKeys(study, notes) {
+  if (!study) return;
+  const referenced = new Set([
+    ...study.star,
+    ...study.dialogues.map((d) => d.ref),
+    ...study.topics.flatMap((t) => t.refs),
+  ]);
+  if (study.noteKeys)
+    for (const ref of Object.keys(study.noteKeys)) if (!referenced.has(ref)) delete study.noteKeys[ref];
+  if (!referenced.size) return;
+  for (const n of notes) {
+    if (!/^[ht]-.+/.test(n.id)) continue;
+    const ref = n.ref ?? versionRef(n, digest(n.bookId, n.date, n.chapter, n.quote, n.thought));
+    if (referenced.has(ref)) (study.noteKeys ??= {})[ref] = weReadKey(n);
+  }
+}
 
 // The connector owns snapshot. Imported material is additive and survives refreshes.
 export function studySources(p) {
@@ -63,7 +84,7 @@ export function studySources(p) {
     seen.add(content);
     notes.push({
       id: n.id,
-      ref: digest(local ? 'md' : 'note', n.bookId, n.id, content),
+      ref: local ? digest('md', n.bookId, n.id, content) : versionRef(n, content),
       bookId: n.bookId,
       title: n.title ?? b.title,
       chapter: n.chapter,
@@ -92,6 +113,21 @@ export function studyData(p, cover = () => null) {
     byDiscussion = new Map();
   const favorite = new Set(p.favorites),
     star = new Set(p.study?.star);
+  const changedRefs = {};
+  if (p.study?.noteKeys) {
+    const current = new Map();
+    for (const note of notes) {
+      if (!/^[ht]-.+/.test(note.id)) continue;
+      const key = weReadKey(note);
+      current.set(key, current.has(key) ? null : note);
+    }
+    for (const [old, key] of Object.entries(p.study.noteKeys)) {
+      const note = current.get(key);
+      if (!note || old === note.ref) continue;
+      changedRefs[old] = note.ref;
+      if (star.has(old)) note.previousStar = true;
+    }
+  }
   for (const b of dedupeBookmarkEntries(p.bookmarkEntries)) {
     const id = b.key.startsWith('weread-') ? b.key.slice(7) : 'discussion:' + b.key;
     const book = addBook(id, b.title),
@@ -113,6 +149,8 @@ export function studyData(p, cover = () => null) {
         b.source.kind === 'discussion' ? '讨论摘要' : b.source.kind === 'manual' ? '手工摘录' : '选定笔记',
       star: favorite.has(b.id),
       compare: b.comparison?.difference,
+      comparisonUrl: b.comparison ? comparisonLink(b.comparison) : undefined,
+      comparisonEvidence: b.comparison ? `${b.comparison.name}：“${b.comparison.evidence}”` : undefined,
     };
     if (n && n.bookId === id) {
       row.linked = n.ref;
@@ -131,10 +169,13 @@ export function studyData(p, cover = () => null) {
         kind: '时光回信',
         ref: digest('dialogue', d),
         linked: available ? d.ref : undefined,
+        revised: available ? undefined : changedRefs[d.ref],
         bookId: available ? original.bookId : undefined,
         title: d.title,
         date: d.date,
-        source: `${d.stance} · 回望 ${d.originalDate}` + (available ? '' : ' · 原记录已不在快照中'),
+        source:
+          `${d.stance} · 回望 ${d.originalDate}` +
+          (available ? '' : changedRefs[d.ref] ? ' · 原笔记已修改，回信对应旧版' : ' · 原记录已不在快照中'),
         thought: d.reply,
         letter: d.letter,
       });
@@ -196,6 +237,7 @@ export function studyData(p, cover = () => null) {
     zone: p.settings.timeZone,
     annual: p.annualStats ?? [],
     topics: p.study?.topics ?? [],
+    changedRefs,
     excluded: p.study?.exclude ?? [],
     ten: p.study?.ten ?? {},
     portraitRefs: p.portrait?.selection?.ids ?? [],

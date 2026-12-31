@@ -124,7 +124,9 @@ export async function downloadText(name, text, mimeType = 'text/markdown') {
   setTimeout(() => URL.revokeObjectURL(u), 1000);
 }
 export async function exportBackup(mode) {
-  const p = embedded ? await perform('export', mode) : await fetchJson('/api/export?mode=' + mode);
+  const p = embedded
+    ? await perform('export', mode)
+    : await fetchJson('/api/export?mode=' + mode, { headers: { 'X-Reading-Token': csrf } });
   await downloadText('reading-buddy-' + mode + '.json', JSON.stringify(p, null, 2), 'application/json');
 }
 export async function sendToWorkBuddy(text) {

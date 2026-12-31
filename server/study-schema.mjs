@@ -94,6 +94,8 @@ export const studySchema = z.object({
     .array(dialogue.extend({ date: z.iso.date(), title: z.string().max(1000) }))
     .max(10000)
     .default([]),
+  // Version ref -> stable WeRead note key. Not an authorization to read a newer version.
+  noteKeys: z.record(ref, ref).optional(),
   star: z.array(ref).max(10000).default([]),
   exclude: z.array(ref).max(20000).default([]),
   ten: z.record(z.string().regex(/^\d{4}$/), z.array(ref).max(10)).default({}),

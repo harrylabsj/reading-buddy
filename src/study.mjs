@@ -74,13 +74,21 @@ export function mountStudy(D, $, el, go, safe, readers) {
         : s < 60
           ? s + ' 秒'
           : (s >= 3600 ? Math.floor(s / 3600) + ' 小时 ' : '') + Math.floor((s % 3600) / 60) + ' 分钟';
-  const dateLabel = (d) => d + ' · 星期' + '日一二三四五六'[new Date(d).getUTCDay()];
+  function dateLabel(d) {
+    const date = new Date(d);
+    if (!d || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== d) return '日期未记录';
+    return d + ' · 星期' + '日一二三四五六'[date.getUTCDay()];
+  }
   const byId = new Map(books.map((b) => [b.id, b]));
   const all = [...notes, ...records];
   const refs = new Map(all.map((n) => [n.ref, n]));
   const byDay = group(all, (n) => n.date),
     byBook = group(all, (n) => n.bookId),
-    linked = group(records, (n) => n.linked);
+    linked = group(records, (n) => n.linked),
+    olderLetters = group(
+      records.filter((n) => n.revised),
+      (n) => n.revised,
+    );
   for (const r of records)
     if (r.bookIds?.length > 1)
       for (const id of r.bookIds) {
@@ -164,10 +172,10 @@ export function mountStudy(D, $, el, go, safe, readers) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
-  function origin(box, url) {
+  function origin(box, url, label = '回到原文 ↗') {
     const href = safe(url);
     if (href) {
-      const a = add(box, 'a', 'pill', '回到原文 ↗');
+      const a = add(box, 'a', 'pill', label);
       a.href = href;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
@@ -254,10 +262,15 @@ export function mountStudy(D, $, el, go, safe, readers) {
     for (const [k, v] of textRows(n))
       add(row, 'p', k === '原文' ? 'quotation' : k.includes('AI') ? 'hint' : 'idea', k + '：' + v);
     const actions = tools(row);
+    if (n.comparisonEvidence) line(row, '同段读友 · ' + n.comparisonEvidence);
     origin(actions, n.deepLink);
+    origin(actions, n.comparisonUrl, '查看读友原始想法 ↗');
     if (canReply(n)) button(actions, '和过去的自己聊聊', () => dialogue(n));
     if (n.kind === '时光回信' && refs.has(n.linked))
       button(actions, '回看这段对话', () => dialogue(refs.get(n.linked)));
+    if (n.revised && refs.has(n.revised))
+      button(actions, '查看修改后的笔记', () => showSource(refs.get(n.revised)));
+    if (n.previousStar && !n.star) line(row, '你收藏过这条笔记的旧版。请核对新版后再收藏。');
     choose(actions, n);
     if (n.quote) {
       const star = button(actions, stars.has(n.ref) ? '★ 已收藏' : '收藏金句', () => {
@@ -287,6 +300,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
     title(box, '阅读证据');
     entry(box, n);
     for (const x of linked.get(n.ref) ?? []) entry(box, x);
+    for (const x of olderLetters.get(n.ref) ?? []) entry(box, x);
   }
   function perDay(d) {
     const all = byDay.get(d) || [],
@@ -338,6 +352,8 @@ export function mountStudy(D, $, el, go, safe, readers) {
         5,
       );
     }
+    for (const letter of olderLetters.get(n.ref) ?? [])
+      button(box, letter.date + ' · 查看写给旧版笔记的回信', () => showSource(letter), 'event');
     const now = sheet(box, '今天的我', 'dialogue');
     line(now, hasThought ? '再读这段话，你还认同当时的自己吗？' : '今天再读，你怎么看这句话？');
     const options = tools(now);
@@ -1098,7 +1114,7 @@ export function mountStudy(D, $, el, go, safe, readers) {
     全部材料: () => true,
     原书划线: (n) => isNote(n) && n.quote,
     个人想法: (n) => isNote(n) && n.thought,
-    金句收藏: (n) => stars.has(n.ref),
+    金句收藏: (n) => stars.has(n.ref) || n.previousStar,
     共读判断: (n) => n.kind === '共读',
     时光回信: (n) => n.kind === '时光回信',
     读书卡片: (n) => n.kind === '卡片',
@@ -1841,7 +1857,17 @@ export function mountStudy(D, $, el, go, safe, readers) {
     const versions = D.topics.filter((x) => x.question === t.question);
     const ids = unique([...versions.flatMap((x) => x.refs), ...t.refs]);
     const evidence = ids.map((id) => refs.get(id)).filter(Boolean);
-    if (ids.length > evidence.length) line(detail, '部分证据已不在快照中。');
+    const changed = ids.filter((id) => D.changedRefs[id]);
+    if (ids.length > evidence.length + changed.length) line(detail, '部分证据已不在快照中。');
+    for (const id of changed) {
+      const current = refs.get(D.changedRefs[id]);
+      button(
+        detail,
+        `《${current.title}》笔记已修改 · 核对新版（未替换原证据）`,
+        () => showSource(current),
+        'event',
+      );
+    }
     title(detail, '跨年度 · 观点时间线');
     const history = [
       ...versions.map((v) => ({ date: v.date, v })),
