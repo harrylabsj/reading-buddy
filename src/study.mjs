@@ -1240,20 +1240,35 @@ export function mountStudy(D, $, el, go, safe, readers) {
   const datedNotes = notes
     .filter((n) => n.date && n.date <= today && (n.thought?.trim() || n.quote?.trim()))
     .sort((a, b) => b.date.localeCompare(a.date));
-  const latest = datedNotes.slice(0, 10);
-  $('recent-caption').textContent = latest.length ? `最近 ${latest.length} 条` : '暂时没有带日期的笔记。';
-  for (const n of latest) {
-    const row = button($('recent-notes'), '', () => showSource(n, 'notes'), 'note-leaf');
-    add(row, 'time', '', n.date);
-    const body = add(row, 'span');
-    add(body, 'strong', '', n.thought?.trim() || n.quote);
-    add(
-      body,
-      'small',
-      '',
-      [n.thought?.trim() ? '想法' : '划线', '《' + n.title + '》', n.chapter].filter(Boolean).join(' · '),
-    );
+  let recentLimit = 10;
+  function renderRecentNotes() {
+    const shown = datedNotes.slice(0, recentLimit);
+    $('recent-caption').textContent = datedNotes.length
+      ? recentLimit < datedNotes.length
+        ? `已显示最近 ${shown.length} / ${datedNotes.length} 条`
+        : `最近 ${datedNotes.length} 条`
+      : '暂时没有带日期的笔记。';
+    const box = clear($('recent-notes'));
+    for (const n of shown) {
+      const row = button(box, '', () => showSource(n, 'notes'), 'note-leaf');
+      add(row, 'time', '', n.date);
+      const body = add(row, 'span');
+      add(body, 'strong', '', n.thought?.trim() || n.quote);
+      add(
+        body,
+        'small',
+        '',
+        [n.thought?.trim() ? '想法' : '划线', '《' + n.title + '》', n.chapter].filter(Boolean).join(' · '),
+      );
+    }
+    const more = $('recent-more');
+    if (more) more.hidden = recentLimit >= datedNotes.length;
   }
+  renderRecentNotes();
+  $('recent-more')?.addEventListener('click', () => {
+    recentLimit += 10;
+    renderRecentNotes();
+  });
   const includes = (v, q) =>
     String(v || '')
       .toLowerCase()

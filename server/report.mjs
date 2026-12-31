@@ -450,6 +450,7 @@ ${bookmarkPanel(profile,offlineExpert,activity)}
 <section class="page" id="page-notes">
 <div class="intro"><h1>笔记</h1><p id="recent-caption"></p></div>
 <div id="recent-notes"></div>
+<button class="load-more" id="recent-more" hidden>下一页</button>
 </section>
 <section class="page" id="page-readers">
 <div class="intro"><h1>谁也在认真读这里</h1><p>从一段有共鸣的想法，发现值得继续了解的人。</p></div>

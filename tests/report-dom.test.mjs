@@ -1085,6 +1085,13 @@ test('studio: notes lists ten dated entries only, prioritizes reader words, link
   assert.match(get('archive').textContent, /原文第13条/);
   clickText(get('archive'), '‹ 笔记');
   assert.ok(get('page-notes').classList.contains('active'));
+  const more = get('recent-more');
+  assert.equal(more.hidden, false);
+  assert.equal(more.textContent, '下一页');
+  fire(more, 'click');
+  assert.equal(list.children.length, 13);
+  assert.match(list.textContent, /原文第3条/);
+  assert.equal(more.hidden, true);
 });
 
 test('studio: today alone features the daily question, day review keeps the original discussion', () => {
