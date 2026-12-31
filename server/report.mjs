@@ -409,7 +409,7 @@ ${demoLight?`@media(prefers-color-scheme:light){.feature{background:linear-gradi
 <aside class="side" id="workspace-nav" hidden>
 <div class="brand">读书搭子<small>本机阅读报告</small></div>
 <nav aria-label="报告导航">
-${['today|今日阅读|今天','shelf|我的书房|书房','calendar|阅读回顾|回看','notes|笔记|笔记','topics|思考|思考','stats|阅读统计|统计'].map((item,i)=>{const [key,label,short]=item.split('|');return `<button data-tab="${key}" class="${i===0?'active ':''}${i>4?'secondary':''}"><span>${label}</span><b>${short}</b></button>`}).join('')}
+${['today|今日阅读|今天','shelf|我的书房|书房','calendar|阅读回顾|回看','notes|笔记|笔记','topics|思考|思考','stats|阅读统计|统计'].map((item,i)=>{const [key,label,short]=item.split('|');return `<button data-tab="${key}"${i===0?' class="active"':''}><span>${label}</span><b>${short}</b></button>`}).join('')}
 </nav><p class="foot">本机阅读空间 · 只读快照<br>不自动同步，不上传阅读资料</p>
 </aside>
 <main>

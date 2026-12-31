@@ -980,18 +980,17 @@ th {
   .brand small {
     display: none;
   }
-  .side nav button b,
-  .desk button {
+  .side nav button b {
     display: inline;
     font-weight: 500;
   }
-  .side nav button.secondary,
   .side nav button span {
     display: none;
   }
   .side nav button {
-    padding: 9px 11px;
-    font-size: 15px;
+    padding: 8px;
+    font-size: 14px;
+    white-space: nowrap;
   }
   .desk > span {
     margin-right: auto;
