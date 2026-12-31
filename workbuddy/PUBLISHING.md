@@ -1,5 +1,13 @@
 # 读书搭子 · WorkBuddy 发布记录
 
+## 2026-12-31 · 专家 v3.0.1 已重新提交审核（17:20）
+
+针对 v3.0.0 审核驳回（54.8/100，连接器能力边界未覆盖），修复并升级至 v3.0.1 重新提审原专家 `oe_cab59592a0d1949b`，基线 commit `8702268`。正式签名包 `dist/expert/release/reading-buddy-expert-3.0.1.zip`（3,814,675 字节，SHA-256 `3e6a2ea0c8ebb9976b121730d91369bd6700982f570ce7c9173b798cab77d213`，发布公钥指纹 `78ba6677e88a79407ec4f629eb9bf2eefc7e9786ec89b53eccbe118ce592b4ac`）。平台核对：读书搭子 / 海纳·读书专家，教育学习，工具 - 备忘录、工具 - 办公，免费，能力介绍、标签（微信读书、读书笔记、年度阅读报告）及三条快捷提问（接着聊上次那本书、打开本地读书工作台、我的2026年度报告）不变，版本号 3.0.1。回执“已提交审核，预计 7 个工作日内出结果”，[资产列表](https://open.workbuddy.cn/expert/all)回查“审核中 · v3.0.1”（最近编辑 2026-12-31 17:20，带撤回按钮）。证据：`outputs/v301-submitted.png`、`outputs/v301-under-review.png`。
+
+自 v3.0.0 基线变更：MCP 启动器在保留 Ed25519 公钥签名与三脚本 SHA-256 校验的前提下兼容非 `~/.workbuddy` 插件目录（`WORKBUDDY_PLUGIN_ROOT`/`CODEBUDDY_PLUGIN_ROOT`/`CLAUDE_PLUGIN_ROOT`/`cwd`），避免沙箱无 `~/.workbuddy` 时启动失败；`reading_workspace_action` 从 `z.discriminatedUnion` 改为标准扁平 `z.object` 修复 `inputSchema.properties` 为空的问题；专家与内置 Skill 补齐直连工具未加载时的离线降级与四条替代数据路径；工作台「笔记」页新增基础同步口径提示与一键单书载入笔记正文入口。审核通过前不代表 v3.0.1 已上架。
+
+本记录保存平台提交结果，不包含登录凭证、私人数据或重签发布包。
+
 ## 2026-12-31 · 专家 v3.0.0 已提交审核（15:05）
 
 更新原专家 `oe_cab59592a0d1949b`（提交前公开版本 v2.7.0，已于今日 14:57 审核通过公开），基线 commit `64deaed79eee59d62a50588a32570dd87715e42f`。正式签名包 `dist/expert/release/reading-buddy-expert-3.0.0.zip`（3,812,978 字节，SHA-256 `f296e886d7b5ab5b120f0771e16c9be37d5a547b0e86b084d141a4c275a12553`，发布公钥指纹 `78ba6677e88a79407ec4f629eb9bf2eefc7e9786ec89b53eccbe118ce592b4ac`）。平台核对：读书搭子 / 海纳·读书专家，教育学习，工具 - 备忘录、工具 - 办公，免费，能力介绍、标签（微信读书、读书笔记、年度阅读报告）及三条快捷提问（接着聊上次那本书、打开本地读书工作台、我的2026年度报告）不变，版本号 3.0.0。回执“已提交审核，预计 7 个工作日内出结果”，[资产列表](https://open.workbuddy.cn/expert/all)回查“审核中 · v3.0.0”（最近编辑 2026-12-31 15:05，带撤回按钮）。证据：`outputs/v300-submitted.png`、`outputs/v300-under-review.png`。
