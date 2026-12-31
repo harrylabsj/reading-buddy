@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { expertVersion } from './versions.mjs';
 
 const token = process.env.READING_BUDDY_WR_TOKEN || '';
@@ -156,6 +156,24 @@ function generateWorkspace(mode = 'live') {
         : ['workspace'];
   return runChild(args, true, undefined, { allowUnconfiguredLocal: mode === 'demo' || !configured });
 }
+function extractWorkspaceData(mode = 'live') {
+  const result = generateWorkspace(mode);
+  if (!result?.ok || typeof result.path !== 'string') return null;
+  const html = readFileSync(result.path, 'utf8');
+  const match = html.match(/<script>window\.__READING_REPORT__=(\{[\s\S]*?\});<\/script>/);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[1]);
+  } catch {
+    return null;
+  }
+}
+function runLocalStudy(args, input) {
+  const prefix = configured ? ['--weread-cache'] : [];
+  return runChild([...prefix, ...args], true, input, {
+    allowUnconfiguredLocal: !configured,
+  });
+}
 const bridgeCode = typeof __READING_MCP_BRIDGE__ === 'string' ? __READING_MCP_BRIDGE__ : '';
 server.registerResource(
   'reading-workspace',
@@ -208,6 +226,81 @@ server.registerTool(
       areas: result.areas,
       hint: '已通过 MCP Apps 返回内嵌工作台；若宿主未展示内嵌面板，可改用系统浏览器打开。',
     });
+  },
+);
+const uiActionInput = z.discriminatedUnion('operation', [
+  z.object({ operation: z.literal('refresh'), mode: z.enum(['live', 'demo']).default('live') }).strict(),
+  z.object({ operation: z.literal('sync-basic') }).strict(),
+  z.object({ operation: z.literal('cache-covers') }).strict(),
+  z
+    .object({
+      operation: z.literal('sync-notes'),
+      bookId: z.string().regex(/^[a-zA-Z0-9_-]{1,120}$/),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('toggle-star'),
+      ref: z.string().regex(/^[a-f0-9]{64}$/),
+      on: z.boolean(),
+      mode: z.enum(['live', 'demo']).default('live'),
+    })
+    .strict(),
+]);
+server.registerTool(
+  'reading_workspace_action',
+  {
+    description: '仅供内嵌阅读工作台界面执行实时本地/受保护同步操作，不返回私人正文给模型。',
+    inputSchema: uiActionInput,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  (input) => {
+    const mode = 'mode' in input ? input.mode : lastWorkspaceMode;
+    const uiError = (message) => ({ isError: true, content: [{ type: 'text', text: message }] });
+    let summary = '工作台已刷新';
+    if (input.operation === 'refresh') {
+      lastWorkspaceMode = mode;
+      summary = '已刷新本地工作台';
+    } else if (input.operation === 'toggle-star') {
+      if (mode === 'demo') return uiError('示例模式为只读演示，不保存收藏');
+      const req = { kind: 'star', ref: input.ref, on: input.on };
+      const preview = runLocalStudy(['study', 'preview', '--input', '-'], req);
+      if (!preview?.ok || !preview.revision)
+        return uiError(preview?.error?.message || preview?.message || '无法预览收藏变更');
+      const applied = runLocalStudy(
+        ['study', 'apply', '--consent', '--revision', preview.revision, '--input', '-'],
+        req,
+      );
+      if (!applied?.ok) return uiError(applied?.error?.message || applied?.message || '保存收藏失败');
+      summary = input.on ? '已收藏到金句' : '已取消金句收藏';
+    } else {
+      if (mode === 'demo') return uiError('示例模式不联网');
+      if (!configured) return uiError('尚未连接微信读书，请先在 WorkBuddy 连接设置中配置授权');
+      const taskId = randomUUID();
+      const onlineArgs =
+        input.operation === 'sync-basic'
+          ? ['sync', '--confirm-online', '--task-id', taskId]
+          : input.operation === 'cache-covers'
+            ? ['covers', '--confirm-online', '--task-id', taskId]
+            : ['notes', input.bookId, '--confirm-online', '--task-id', taskId];
+      const res = runChild(onlineArgs, false);
+      if (!res?.ok) return uiError(res?.message || '同步未完成，已保留本地快照');
+      summary =
+        input.operation === 'sync-basic'
+          ? res.cached
+            ? '本机缓存仍在有效期内（无需重复联网）'
+            : '已同步最新书架与阅读统计'
+          : input.operation === 'cache-covers'
+            ? `封面缓存完成（本次新缓存 ${res.downloaded ?? 0} 张）`
+            : `已同步笔记（当前已载入 ${res.count ?? 0} 条）`;
+    }
+    const readingData = extractWorkspaceData(mode);
+    if (!readingData) return uiError('操作已完成，但刷新界面数据失败');
+    return {
+      content: [{ type: 'text', text: summary }],
+      _meta: { readingData },
+    };
   },
 );
 await server.connect(new StdioServerTransport());

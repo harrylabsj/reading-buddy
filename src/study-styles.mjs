@@ -1005,10 +1005,20 @@ th {
   .desk button {
     padding: 8px;
   }
+  .desk .live-refresh-btn {
+    display: inline-flex;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  main {
+    padding: 16px 14px 28px;
+  }
   .sheet,
   .entry,
   .panel {
-    padding: 15px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
   }
   .book-grid {
     grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
@@ -1708,6 +1718,19 @@ th {
   box-shadow: 0 8px 24px rgba(32, 42, 37, 0.22);
   max-width: min(92vw, 460px);
   text-align: center;
+}
+.desk .live-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--pine);
+  border-color: var(--pine);
+}
+.star-btn.is-starred {
+  background: #f6eadb;
+  border-color: var(--amber);
+  color: var(--amber);
 }
 .resume-head {
   display: flex;

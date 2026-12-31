@@ -1231,8 +1231,9 @@ test('expert archive declares a private token form, routes sync through bundled 
     try{
       await c.connect(tr);
       const listed=await c.listTools();
-      assert.equal(listed.tools.length,8);
+      assert.equal(listed.tools.length,9);
       assert.ok(listed.tools.some(t=>t.name==='reading_open_workspace'));
+      assert.ok(listed.tools.some(t=>t.name==='reading_workspace_action'));
       for(const tool of listed.tools)assert.doesNotMatch(JSON.stringify(tool.inputSchema),/secret|token|apiKey|password/i);
       const call=async(name,args={})=>{
         const response=await c.callTool({name:'reading_weread_'+name,arguments:args});

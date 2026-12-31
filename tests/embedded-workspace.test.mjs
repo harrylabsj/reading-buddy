@@ -79,6 +79,10 @@ test('expert MCP exposes reading_open_workspace and ui://reading-buddy/workspace
   assert.ok(openTool, 'reading_open_workspace should be registered');
   assert.equal(openTool._meta?.ui?.resourceUri, 'ui://reading-buddy/workspace.html');
 
+  const actionTool = responses.get(2).result.tools.find((t) => t.name === 'reading_workspace_action');
+  assert.ok(actionTool, 'reading_workspace_action should be registered');
+  assert.deepEqual(actionTool._meta?.ui?.visibility, ['app']);
+
   const callResult = JSON.parse(responses.get(3).result.content[0].text);
   assert.equal(callResult.ok, true);
   assert.equal(callResult.embedded, true);
@@ -122,4 +126,61 @@ test('embedded bridge sends messages directly to host without popping up handoff
   assert.match(document.getElementById('copy-toast').textContent, /已发送到读书搭子对话/);
   sent.push(document.getElementById('request-text').value);
   assert.match(sent[0], /我想聊聊《山间来信》/);
+});
+
+test('embedded liveAction invokes host callServerTool and hot-reloads workspace state', async () => {
+  const p = demoProfile();
+  p.mode = 'live';
+  const html = buildReport(p, { mode: 'live', offlineExpert: true });
+  const injected = html.replace(
+    '</body>',
+    `<script>
+      window.__CALLED__ = [];
+      window.__READING_CALL_ACTION__ = async (args) => {
+        window.__CALLED__.push(args);
+        const next = JSON.parse(JSON.stringify(window.__READING_REPORT__));
+        if (args.operation === 'toggle-star') {
+          const hit = next.notes.find((n) => n.ref === args.ref);
+          if (hit) hit.star = args.on;
+        }
+        return { text: args.on ? '已收藏到金句' : '已取消金句收藏', data: next };
+      };
+      window.__READING_RELOAD__(window.__READING_REPORT__);
+    </script></body>`,
+  );
+  const { document } = executeReport(injected);
+  const fire = (el, type) => {
+    for (const fn of el.listeners[type] || []) fn({ target: el, currentTarget: el, preventDefault() {} });
+  };
+  const find = (root, pred) => {
+    if (pred(root)) return root;
+    for (const c of root.children || []) {
+      const hit = find(c, pred);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  fire(
+    document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'shelf'),
+    'click',
+  );
+  const cacheBtn = find(document.getElementById('shelf-options'), (n) => n.tagName === 'BUTTON' && n.textContent === '缓存原封面');
+  assert.ok(cacheBtn);
+  fire(cacheBtn, 'click');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(document.getElementById('handoff').hidden, true, 'liveAction should not open handoff modal');
+  assert.equal(document.getElementById('copy-toast').hidden, false);
+
+  // Open notes -> source evidence -> toggle star live
+  fire(
+    document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'notes'),
+    'click',
+  );
+  const firstNote = find(document.getElementById('recent-notes'), (n) => n.tagName === 'BUTTON');
+  fire(firstNote, 'click');
+  const starBtn = find(document.getElementById('archive'), (n) => n.tagName === 'BUTTON' && n.textContent === '☆ 收藏金句');
+  assert.ok(starBtn, 'embedded live mode should render star toggle button on quote entry');
+  fire(starBtn, 'click');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.match(document.getElementById('copy-toast').textContent, /已收藏到金句/);
 });

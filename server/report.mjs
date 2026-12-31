@@ -506,7 +506,8 @@ function barChart(node,period,goal){node.textContent='';if(!period){node.appendC
  area.appendChild(row);node.appendChild(area);}
 // 主导航
 var navButtons=document.querySelectorAll('[data-tab]');
-var draw;function switchPage(tab){$('search-results').hidden=true;$('handoff').hidden=true;if($('copy-toast'))$('copy-toast').hidden=true;navButtons.forEach(function(x){x.classList.toggle('active',x.dataset.tab===tab);});document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('active',p.id==='page-'+tab);});if(draw)draw(tab);window.scrollTo?.(0,0);}
+var draw,currentTab='today';
+function switchPage(tab){currentTab=tab;$('search-results').hidden=true;$('handoff').hidden=true;if($('copy-toast'))$('copy-toast').hidden=true;navButtons.forEach(function(x){x.classList.toggle('active',x.dataset.tab===tab);});document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('active',p.id==='page-'+tab);});if(draw)draw(tab);window.scrollTo?.(0,0);}
 navButtons.forEach(function(b){b.addEventListener('click',function(){switchPage(b.dataset.tab);});});
 // 发现读友：数据在生成时写入，页面不调用接口、不建立账户或关系网络。
 var readerViewName='popular',readerTarget=null;
@@ -604,6 +605,12 @@ function renderReview(){var p=D.historical[period]||D[period];var valid=p&&p.val
 document.querySelectorAll('[data-period]').forEach(function(b){b.addEventListener('click',function(){period=b.dataset.period;document.querySelectorAll('[data-period]').forEach(function(x){x.classList.toggle('active',x===b);});renderReview();});});
 renderReview();
 ${typeof __READING_STUDY_SCRIPT__==='string'?__READING_STUDY_SCRIPT__:`var ReadingWorkspace={mountStudy: ${mountStudy.toString()}};`}
+window.__READING_RELOAD__=function(nextData,targetTab){
+ if(nextData){window.__READING_REPORT__=D=nextData;}
+ draw=ReadingWorkspace.mountStudy(D,$,el,switchPage,safeLinkUrl,openReaders);
+ if(targetTab)switchPage(targetTab);
+ else if(draw)draw(currentTab);
+};
 draw=ReadingWorkspace.mountStudy(D,$,el,switchPage,safeLinkUrl,openReaders);
 $('workspace-layout').classList.add('ready');
 $('workspace-nav').hidden=false;

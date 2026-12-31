@@ -249,18 +249,52 @@ export function mountStudy(D, $, el, go, safe, readers) {
     }
     copyOrFallback(value, btn);
   }
-  $('dismiss-request').addEventListener('click', () => ($('handoff').hidden = true));
-  $('copy-request').addEventListener('click', async () => {
-    const t = $('request-text');
-    try {
-      await navigator.clipboard.writeText(t.value);
-      $('copy-request').textContent = '已复制';
-    } catch {
-      t.focus();
-      t.select();
-      $('copy-request').textContent = '已选中，请手动复制';
+  function liveAction(args, { busyText = '处理中…', fallbackPrompt = '' } = {}) {
+    if (typeof window !== 'undefined' && typeof window.__READING_CALL_ACTION__ === 'function') {
+      const btn = activeButton;
+      const prev = btn?.textContent;
+      if (btn) {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.textContent = busyText;
+      }
+      window
+        .__READING_CALL_ACTION__(args)
+        .then(({ text, data }) => {
+          if (data && typeof window.__READING_RELOAD__ === 'function') window.__READING_RELOAD__(data);
+          showToast(text || '已完成');
+        })
+        .catch((err) => {
+          showToast(err?.message || '操作未完成，已保留当前内容');
+        })
+        .finally(() => {
+          if (btn) {
+            btn.disabled = false;
+            if (prev != null) btn.textContent = prev;
+          }
+        });
+      return;
     }
-  });
+    if (fallbackPrompt) ask(fallbackPrompt);
+  }
+  if ($('dismiss-request') && !$('dismiss-request').dataset?.bound) {
+    if ($('dismiss-request').dataset) $('dismiss-request').dataset.bound = '1';
+    $('dismiss-request').addEventListener('click', () => ($('handoff').hidden = true));
+  }
+  if ($('copy-request') && !$('copy-request').dataset?.bound) {
+    if ($('copy-request').dataset) $('copy-request').dataset.bound = '1';
+    $('copy-request').addEventListener('click', async () => {
+      const t = $('request-text');
+      try {
+        await navigator.clipboard.writeText(t.value);
+        $('copy-request').textContent = '已复制';
+      } catch {
+        t.focus();
+        t.select();
+        $('copy-request').textContent = '已选中，请手动复制';
+      }
+    });
+  }
   function download(name, text) {
     const a = el('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
@@ -351,6 +385,24 @@ export function mountStudy(D, $, el, go, safe, readers) {
     if (n.comparisonEvidence) line(row, '同段读友 · ' + n.comparisonEvidence);
     origin(actions, n.deepLink);
     origin(actions, n.comparisonUrl, '查看读友原始想法 ↗');
+    if (
+      n.quote &&
+      D.mode !== 'demo' &&
+      typeof window !== 'undefined' &&
+      typeof window.__READING_CALL_ACTION__ === 'function'
+    ) {
+      const starred = stars.has(n.ref);
+      button(
+        actions,
+        starred ? '★ 已收藏' : '☆ 收藏金句',
+        () =>
+          liveAction(
+            { operation: 'toggle-star', ref: n.ref, on: !starred, mode: D.mode },
+            { busyText: starred ? '取消中…' : '收藏中…' },
+          ),
+        'pill star-btn' + (starred ? ' is-starred' : ''),
+      );
+    }
     button(actions, '分享卡', () => share([n], n.date));
     for (const q of related.get(n.ref) ?? []) button(actions, q, () => openTopic(q));
     const details = add(row, 'details');
@@ -775,7 +827,11 @@ export function mountStudy(D, $, el, go, safe, readers) {
     button(
       opts,
       '缓存原封面',
-      () => ask('帮我缓存书架上的真实封面，完成后更新本地工作台。'),
+      () =>
+        liveAction(
+          { operation: 'cache-covers' },
+          { busyText: '缓存中…', fallbackPrompt: '帮我缓存书架上的真实封面，完成后更新本地工作台。' },
+        ),
       'pill cover-cache-btn',
     );
   }
@@ -1308,7 +1364,14 @@ export function mountStudy(D, $, el, go, safe, readers) {
             button(
               catalog,
               '同步这本书的笔记',
-              () => ask(`帮我同步《${b.title}》的笔记，完成后更新本地工作台。`),
+              () =>
+                liveAction(
+                  { operation: 'sync-notes', bookId: b.id },
+                  {
+                    busyText: '同步中…',
+                    fallbackPrompt: `帮我同步《${b.title}》的笔记，完成后更新本地工作台。`,
+                  },
+                ),
               'pill primary',
             );
         }
@@ -1583,7 +1646,14 @@ export function mountStudy(D, $, el, go, safe, readers) {
             button(
               syncTools,
               `同步《${short}》的笔记（目录 ${total}）`,
-              () => ask(`帮我同步《${b.title}》的笔记，完成后更新本地工作台。`),
+              () =>
+                liveAction(
+                  { operation: 'sync-notes', bookId: b.id },
+                  {
+                    busyText: '同步中…',
+                    fallbackPrompt: `帮我同步《${b.title}》的笔记，完成后更新本地工作台。`,
+                  },
+                ),
               'pill',
             );
           }
