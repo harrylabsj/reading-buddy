@@ -9,7 +9,7 @@
 | `notes <bookId> --list` / `notes <bookId> --note-ids <id,id>` | 查目录，或查选定笔记的有限摘要 |
 | `draft --notes <id,id>` / `save-card --input <JSON 文件>` | 准备草稿，确认后传入 title、body、kind、noteIds 和 origin 保存 |
 | `review --period <周期>` | 默认只提供目录与可核实的统计，按下文选材和导出 |
-| `workspace --open` | 从已有材料生成本机工作台，注明快照日期 |
+| `workspace --open` | 手工空间从已有资料生成并用系统浏览器打开，注明快照日期；账户空间用 `reading_weread_cache` 并传 `args:["--open"]`，不再另开内嵌预览 |
 | `readers-list` / `reading-compare --input <JSON 文件>` | 使用本地已缓存的同段证据 |
 | `book-review --input <JSON 文件>` | 校验引文并预览；确认后用 `--output <路径.md>` 导出 |
 | `bookmark-continue [key]` | 恢复唯一讨论记录或列出多本书供选择续谈 |

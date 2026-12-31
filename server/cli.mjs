@@ -14,7 +14,7 @@ import {realpathSync,existsSync} from 'node:fs';
 import {basename,dirname,join,resolve} from 'node:path';
 import {linkSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {z} from 'zod';
-import {spawn} from 'node:child_process';
+import {openLocalReport} from './open-report.mjs';
 import {randomUUID} from 'node:crypto';
 import {crossRead} from './cross-read.mjs';
 import {readingAction} from './reading-actions.mjs';
@@ -231,8 +231,6 @@ function exportPrivate(target,content,allowIdentical=false){
   } finally { rmSync(temporary,{force:true}); }
 }
 const exitFor=e=>e?.status===429?5:e?.status===401||e?.status===403?3:e?.status===404?4:e?.status===400||e instanceof z.ZodError?2:1;
-async function openLocalReport(file){const command=process.platform==='darwin'?'open':process.platform==='win32'?'explorer.exe':'xdg-open';return new Promise(resolve=>{const child=spawn(command,[file],{stdio:'ignore',shell:false});child.once('error',()=>resolve(false));child.once('exit',code=>resolve(code===0));});}
-
 export async function runCli(argv,io={}){
   const out=io.stdout||(text=>console.log(text));
   const failOut=(code,message,extra={})=>{(io.stderr||((text)=>console.error(text)))(JSON.stringify({ok:false,error:{code,message,...extra}}));return code;};
@@ -658,7 +656,7 @@ export async function runCli(argv,io={}){
       const html=buildReport(p,{mode,offlineExpert,syncError});
       const target=writePrivate(prepareOutput(output),html);
       const opened=isTrue(args.open)?await (io.openFile||openLocalReport)(target):false;
-      return send({ok:true,path:target,mode,opened,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,generatedAt:new Date().toISOString(),warnings:p.snapshot?.warnings||[],syncError,areas:reportMod.reportAreas(p,{offlineExpert,mode}),note:'工作台为本机只读快照；更新时再次运行 workspace。未能自动打开时可用返回路径打开。'});
+      return send({ok:true,path:target,mode,opened,snapshotAvailable:!!p.snapshot,syncedAt:p.snapshot?.syncedAt||null,generatedAt:new Date().toISOString(),warnings:p.snapshot?.warnings||[],syncError,areas:reportMod.reportAreas(p,{offlineExpert,mode}),note:opened?'已请求系统浏览器打开完整工作台。请勿再次以内嵌预览替代浏览器。':'已生成本机只读快照。请用系统浏览器打开返回路径；内嵌预览仅显示摘要。'});
     }
     if(offlineExpert&&cmd==='history'){
       return send({ok:true,profiles:profileHistory(),note:'先由读者确认具体历史空间和归属，再恢复。'});

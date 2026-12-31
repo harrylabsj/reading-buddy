@@ -249,6 +249,31 @@ ${rows.join('\n')}
 </main></body></html>`;
 }
 
+// This must be ordinary HTML: a host can allow JavaScript but block inline
+// scripts via CSP. In that case even <noscript> stays hidden.
+function workspacePreview({books,notes,days,records,today,primaryBookId},syncedAt){
+ const short=value=>{
+   const text=String(value??'').trim();
+   return esc(text.length>120?text.slice(0,120).replace(/[\uD800-\uDBFF]$/,'')+'…':text);
+ };
+ const recent=books.filter(b=>b.id===primaryBookId||b.lastDate||b.progress>0)
+   .sort((a,b)=>Number(b.id===primaryBookId)-Number(a.id===primaryBookId)||b.lastDate.localeCompare(a.lastDate)).slice(0,4);
+ const entries=notes.filter(n=>n.date&&n.date<=today&&(n.thought?.trim()||n.quote?.trim()))
+   .sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
+ const seconds=days[today]?.seconds;
+ const time=seconds==null?'今日时长未记录':seconds>0&&seconds<60?`今日阅读 ${seconds} 秒`:`今日阅读 ${Math.floor(seconds/60)} 分钟`;
+ const material=books.length||notes.length||records.length||Object.keys(days).length;
+ return `<section id="workspace-preview" aria-label="阅读工作台静态摘要">
+<h1>读书搭子</h1>
+<p class="hint">静态预览 · 用系统浏览器打开本地 HTML 文件，查看完整书架、笔记和思考。</p>
+<div class="sheet"><h2>${material?time:'当前空间尚未载入阅读资料'}</h2>
+<p>${material?`已载入 ${books.length} 本书 · ${notes.length} 条笔记`:'可先贴一段摘录，或在对话中选择已有资料。'}</p>
+${syncedAt?`<small>快照时间 ${esc(beijingTime(syncedAt))}</small>`:''}</div>
+${recent.length?`<div class="sheet"><h2>最近阅读</h2>${recent.map(b=>`<p>《${short(b.title)}》 <small>${b.done?'已读完':b.progress==null?'进度未记录':esc(b.progress)+'%'}</small></p>`).join('')}</div>`:''}
+${entries.length?`<div class="sheet"><h2>最近笔记</h2>${entries.map(n=>`<div class="card-row"><small>${esc(n.date)} · 《${short(n.title)}》 · ${n.thought?.trim()?'想法':'划线'}</small><p>${short(n.thought?.trim()||n.quote)}</p></div>`).join('')}</div>`:''}
+</section>`;
+}
+
 export function buildReport(profile,{mode='live',generatedAt=new Date().toISOString(),syncError=null,offlineExpert=false,includeGrowth=false}={}){
  const settings=profile.settings,snapshot=profile.snapshot,today=dayKey(new Date(Number.isFinite(Date.parse(generatedAt))?generatedAt:Date.now()),settings.timeZone);
  const areas=reportAreas(profile,{offlineExpert,mode});
@@ -361,12 +386,16 @@ footer{margin-top:40px;border-top:1px solid var(--line);padding:20px 0;font-size
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:480px){.review-stats strong{font-size:24px}}
 ${studyStyles}
+#workspace-layout:not(.ready){display:block;min-height:0}
+#workspace-layout:not(.ready) main{max-width:760px}
+#workspace-preview h1{font:600 26px/1.6 var(--serif)}
+#workspace-preview .sheet p{margin-top:8px}
 ${demoLight?`@media(prefers-color-scheme:light){.feature{background:linear-gradient(100deg,#f0e5ce 20%,#faf3e6c7),url("${demoLight}") right center/cover}}`:''}
 </style>
 </head>
 <body>
-<div class="layout">
-<aside class="side">
+<div class="layout" id="workspace-layout">
+<aside class="side" id="workspace-nav" hidden>
 <div class="brand">读书搭子<small>本机阅读报告</small></div>
 <nav aria-label="报告导航">
 ${['today|今日阅读|今天','shelf|我的书房|书房','calendar|阅读回顾|回看','notes|笔记|笔记','topics|思考|思考','stats|阅读统计|统计'].map((item,i)=>{const [key,label,short]=item.split('|');return `<button data-tab="${key}" class="${i===0?'active ':''}${i>4?'secondary':''}"><span>${label}</span><b>${short}</b></button>`}).join('')}
@@ -374,6 +403,8 @@ ${['today|今日阅读|今天','shelf|我的书房|书房','calendar|阅读回�
 </aside>
 <main>
 ${noticeAtBottom?'':notice}
+${workspacePreview(data,snapshot?.syncedAt)}
+<div id="workspace-interactive" hidden>
 <header class="desk"><span>${esc(today)} · ${mode==='demo'?'虚构示例':'私人书房'}</span><input type="search" hidden autocomplete="off" id="global" aria-label="全局搜索" placeholder="搜索书名、想法、问题…"><button data-tab="stats">统计</button></header>
 <div id="search-results" class="sheet" hidden></div>
 <section class="page active" id="page-today">
@@ -434,11 +465,11 @@ ${reviews.map(localReviewPanel).join('')}
 <div class="panel"><h2>已保存的复盘</h2><div id="rv-cards"></div></div>
 </section>
 <section id="handoff" class="sheet" hidden><h2>交给读书搭子</h2><p>只读预览，尚未保存。核对后复制到对话，确认写入后重新生成工作台。</p><textarea readonly id="request-text" aria-label="对话请求"></textarea><button id="copy-request" class="pill">复制请求</button><button class="pill" id="dismiss-request">关闭</button></section>
+</div>
 <footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>只读快照，不自动同步或上传。${mode==='demo'?'示例插图与封面已内嵌。':'保存内容请回到对话确认。'} · <a href="mailto:1711496337@qq.com?subject=${encodeURIComponent('读书搭子使用反馈')}" title="给 1711496337@qq.com 发邮件">邮件反馈</a></footer>
 ${noticeAtBottom?notice:''}
 </main>
 </div>
-<noscript><p class="notice">此报告的筛选与切换需要浏览器脚本支持；数据本身已完整保存在生成它的本机。</p></noscript>
 <script>window.__READING_REPORT__=${jsonForScript(data)};</script>
 <script>
 (function(){
@@ -563,6 +594,10 @@ document.querySelectorAll('[data-period]').forEach(function(b){b.addEventListene
 renderReview();
 ${typeof __READING_STUDY_SCRIPT__==='string'?__READING_STUDY_SCRIPT__:`var ReadingWorkspace={mountStudy: ${mountStudy.toString()}};`}
 draw=ReadingWorkspace.mountStudy(D,$,el,switchPage,safeLinkUrl,openReaders);
+$('workspace-layout').classList.add('ready');
+$('workspace-nav').hidden=false;
+$('workspace-interactive').hidden=false;
+$('workspace-preview').hidden=true;
 })();
 </script>
 </body>

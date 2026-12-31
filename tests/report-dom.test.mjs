@@ -543,3 +543,22 @@ test('studio: growth is hidden without leaving navigation, local files or dangli
  const p=readingProfile();p.bookmarkEntries=[];
  assert.doesNotMatch(openStudyPage(p,'today').get('home').textContent,/导入指南|本地 Markdown/);
 });
+
+test('workspace starts with useful escaped HTML when srcdoc blocks both scripts and enhances only after mount',()=>{
+ const p=syntheticProfile(),s=p.snapshot;
+ s.books[0].title='纸书 </section><img src=x onerror=bad()>';
+ s.notes[0].quote='摘录 </script><script>bad()</script>';
+ const html=buildReport(p,{mode:'live',offlineExpert:true});
+ const staticPage=html.split('<script>')[0];
+ const fallback=staticPage.match(/<section id="workspace-preview"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+ assert.ok(fallback,'a blocked inline script does not trigger noscript');
+ assert.match(fallback,/浏览器/);assert.match(fallback,/纸书 &lt;\/section&gt;/);
+ assert.match(fallback,/摘录 &lt;\/script&gt;/);assert.doesNotMatch(fallback,/<script|<img|<button|href=|卡片正文/);
+ assert.match(staticPage,/id="workspace-interactive" hidden/);
+ const {document}=executeReport(html);
+ assert.equal(document.getElementById('workspace-preview').hidden,true);
+ assert.equal(document.getElementById('workspace-interactive').hidden,false);
+ assert.equal(document.getElementById('workspace-nav').hidden,false);
+ const empty=readingProfile();empty.bookmarkEntries=[];
+ assert.match(buildReport(empty,{offlineExpert:true}).split('<script>')[0],/当前空间尚未载入阅读资料/);
+});

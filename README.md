@@ -7,7 +7,7 @@
 | 形态 | 本地版本 | 能力与入口 |
 | --- | --- | --- |
 | Node 核心 | 1.1.0 | `package.json`；本地 HTTP 开发预览、MCP 服务和内嵌应用 |
-| 双模式专家（含内置 Skill） | 2.6.0 | `experts/reading-buddy-expert/`；摘录共读、私人教练、实践、书评、本地年度认知年鉴和讨论回顾，按需直连微信读书 |
+| 双模式专家（含内置 Skill） | 2.6.1 | `experts/reading-buddy-expert/`；摘录共读、私人教练、实践、书评、本地年度认知年鉴和讨论回顾，按需直连微信读书 |
 | 独立 Skill | 0.9.2 | `skills/reading-buddy/`；本地 CLI、按需同步、阅读工作台与公开想法对读 |
 | 新构建连接器 | 0.3.0 | `npm run package:connector` → `dist/connector/`；stdio、凭证表单、交互看板和任务工具 |
 | 历史连接器 | 0.2.0 | `workbuddy/`；仓库保留的预构建包，不随源码自动更新 |
@@ -46,7 +46,7 @@ npm start
 
 ## 本机阅读工作台
 
-用本地专家 `workspace --open` 打开当前资料空间的私有 HTML 快照。桌面六栏；移动端常用五栏加统计。「我的成长」暂时隐藏，阅读教练仍可在对话中使用。时间戳显示北京时间，笔记按资料空间时区归日。首页和日历仅用有出处的日期；热力图的空缺不当作零。原文链接由读者主动打开。全局、书架、笔记和长期问题的搜索入口暂时隐藏，保留筛选和排序。
+用户要求打开工作台时，专家用 `workspace --open` 请求系统浏览器打开当前资料空间的私有 HTML 快照。只生成时省略 `--open`。WorkBuddy 内嵌预览若限制脚本，会显示静态摘要；交互功能请在系统浏览器使用。桌面六栏；移动端常用五栏加统计。「我的成长」暂时隐藏，阅读教练仍可在对话中使用。时间戳显示北京时间，笔记按资料空间时区归日。首页和日历仅用有出处的日期；热力图的空缺不当作零。原文链接由读者主动打开。全局、书架、笔记和长期问题的搜索入口暂时隐藏，保留筛选和排序。
 
 - 工作台页尾的「邮件反馈」会打开默认邮件应用，只填收件人和主题，不附带阅读资料。也可在对话中询问反馈邮箱。
 - 「我的书房」默认展示实体书架。点击封面在该排下方查看进度、本地笔记数并进入单书档案，再次点击可收起。没有内嵌封面时本机排版，不加载远端图片。视图菜单可切换封面、详情卡片、列表和年度书墙。
@@ -63,11 +63,12 @@ npm start
 
 ```sh
 npm run build:expert
-npm run package:expert
+npm run package:expert            # 临时签名，仅测试
 npm run test:expert
+npm run package:expert -- --release  # 正式签名，输出到 dist/expert/release/
 ```
 
-`dist/expert/reading-buddy-expert-<版本>.zip` 包含专家元数据、头像、Agent 定义、内置 Skill 和带 Token 表单的本地 MCP。WorkBuddy 5.14.2 macOS 本机实测已通过官方表单授权和未授权召唤，见 workbuddy/PUBLISHING.md。无需另装连接器，不导入微信读书凭证。可以直接讨论粘贴的摘录、经授权自动记住讨论并接着聊，或在确认归属后导入备份。不把独立 CLI 的授权和同步能力当作专家能力。
+`dist/expert/release/reading-buddy-expert-<版本>.zip` 包含专家元数据、头像、Agent 定义、内置 Skill 和带 Token 表单的本地 MCP。WorkBuddy 5.14.2 macOS 本机实测已通过官方表单授权和未授权召唤，见 workbuddy/PUBLISHING.md。无需另装连接器，不导入微信读书凭证。可以直接讨论粘贴的摘录、经授权自动记住讨论并接着聊，或在确认归属后导入备份。不把独立 CLI 的授权和同步能力当作专家能力。
 
 ## 微信读书请求保护
 
