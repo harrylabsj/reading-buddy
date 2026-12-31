@@ -109,3 +109,6 @@ v0.8 优先帮助读者比较具体段落的两种读法。先取得读者判断
 
 ## 2026-12-31 Obsidian 风格阅读统计与笔记正文空态
 `server/weread.mjs` `periodResponse`、`server/domain.mjs` `normalizePeriod`/`periodSchema` 和 `server/report.mjs` 透传新增官方可选字段：`dayAverageReadTime`（秒）、`compare`（日均环比比率）、`registTime`、`readTimes`、`readStat`（读过/读完/笔记合计；官方不拆划线和想法）、`readLongest`（映射为 `topBooks`）、`preferTime`（24 项，顺序为 6..23,0..5）/`preferTimeWord`、`preferCategory`（映射 `{title,readingCount,readingTime}`，秒单位）/`preferCategoryWord`、`preferAuthor`、`preferPublisher`。缺失字段不编造 0，保留缺省。统计页首屏展示 Hero、KPI、阅读节奏、柱状图/月历(月)/热力图(年)、Top N（有数据时）与偏好分析（有数据时），年/全部模式只读本地逐日记录并标注口径；年度工具收进 `<details>`。单书档案 `划线` / `我的想法` 与回看 `划线` / `想法` 在笔记正文未同步时显示覆盖说明；单书档案提供「同步这本书的笔记」`ask()` 入口（对应一次单书 `reading_weread_notes`，不遍历）。
+
+## 2026-12-31 我的书房分类与清晰度（取代 140px 缩略图约定）
+按微信读书书架真实分组呈现，未分组书籍保留在顶层。参照 Obsidian 微信读书插件，默认横向分类卡片使用叠放封面、分组名、本数和书名预览，封面视图使用拼图，拟物视图使用书立。进入分组和返回时保留当前视图。使用本机高清封面，报告优先内嵌分组预览，浏览不联网。

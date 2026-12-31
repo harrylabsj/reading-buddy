@@ -5,7 +5,7 @@ import {z} from 'zod';
 import {withGatewayLimit} from './gateway-limit.mjs';
 import {createHash} from 'node:crypto';
 import {getKey,readProfile,updateProfile,accountId,acquireSyncLease,learnedSkillVersion,persistLearnedSkillVersion,recordGatewayFailure,recordSyncSuccess} from './storage.mjs';
-import {normalizePeriod,normalizeShelf,finite,safeLink,safeCover,dayKey,safeSlice} from './domain.mjs';
+import {normalizePeriod,normalizeShelf,normalizeShelfFolders,finite,safeLink,safeCover,dayKey,safeSlice} from './domain.mjs';
 const gateway='https://i.weread.qq.com/api/agent/gateway';
 // A protocol hint can change the wire version, not the request/response schema.
 const directExpert=typeof __READING_DIRECT_EXPERT__!=='undefined'?__READING_DIRECT_EXPERT__:process.env.READING_AUTH_MODE==='expert-direct';
@@ -198,7 +198,7 @@ const periodResponse=z.object({
  preferAuthor:z.array(z.object({name:z.string().max(100),count:count})).max(30).optional(),
  preferPublisher:z.array(z.object({name:z.string().max(100),count:count})).max(40).optional()
 });
-const shelfResponse=z.object({books:z.array(z.object({bookId})),albums:z.array(z.unknown()).optional()});
+const shelfResponse=z.object({books:z.array(z.object({bookId})),albums:z.array(z.unknown()).optional(),archive:z.array(z.object({name:z.string().max(200).optional(),bookIds:z.array(z.union([z.string(),z.number()])).max(10000).optional()})).max(500).optional()});
 const notebookResponse=z.object({
  books:z.array(z.object({bookId,readingProgress:count.max(100).nullish()})),
  totalBookCount:count.int(),totalNoteCount:count.int()
@@ -244,7 +244,7 @@ async function performSync(job){
    const prior=p.snapshot,books=shelf?normalizeShelf(shelf,nb?.books||[],prior?.books||[]):prior?.books||[];
    if(weekly)for(const entry of weekly.readLongest||[]){const b=books.find(b=>b.id===String(entry.book?.bookId));if(b)b.weeklySeconds=finite(entry.readTime);}
    else if(prior?.weekly?.end===today){const old=new Map(prior.books.map(b=>[b.id,b.weeklySeconds]));for(const b of books)b.weeklySeconds=old.get(b.id)??null;}
-   p.snapshot={syncedAt:new Date().toISOString(),syncScope:'basic',books,notes:prior?.notes||[],dailyHistory:retainDays(prior),weekly:weekly?normalizePeriod(weekly,'weekly',zone):prior?.weekly||null,monthly:monthly?normalizePeriod(monthly,'monthly',zone):prior?.monthly||null,
+   p.snapshot={syncedAt:new Date().toISOString(),syncScope:'basic',books,folders:shelf?(shelf.archive!==undefined?normalizeShelfFolders(shelf):(prior?.folders||[])):(prior?.folders||[]),notes:prior?.notes||[],dailyHistory:retainDays(prior),weekly:weekly?normalizePeriod(weekly,'weekly',zone):prior?.weekly||null,monthly:monthly?normalizePeriod(monthly,'monthly',zone):prior?.monthly||null,
     totals:{notebookBooks:nb?finite(nb.totalBookCount):prior?.totals.notebookBooks??null,notes:nb?finite(nb.totalNoteCount):prior?.totals.notes??null,ebooks:shelf?(shelf.books||[]).length:prior?.totals.ebooks??null,albums:shelf?(shelf.albums||[]).length:prior?.totals.albums??null,articles:shelf?(shelf.mp&&Object.keys(shelf.mp).length?1:0):prior?.totals.articles??null},warnings:[...new Set([...warnings,...(prior?.warnings||[]).filter(w=>w.includes('历史缓存已保留'))])].slice(-30)};
    if(!books.some(b=>b.id===p.settings.primaryBookId))p.settings.primaryBookId=books.find(b=>!b.done&&b.progress>0)?.id||books.find(b=>!b.done)?.id||books[0]?.id||null;
   });

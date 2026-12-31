@@ -598,7 +598,9 @@ export function mountStudy(D, $, el, go, safe, readers) {
     smart = '全部书籍',
     category = '全部分类',
     shelfYear = '全部年份',
+    activeFolderId = null,
     limit = 60;
+  const shelfFolders = () => (Array.isArray(D.folders) ? D.folders : []);
   const opts = $('shelf-options'),
     pick = $('shelf-pick'),
     grid = $('shelf-grid');
@@ -651,10 +653,19 @@ export function mountStudy(D, $, el, go, safe, readers) {
       sort = v;
       shelf();
     });
-    select(filters, '分类', ['全部分类', ...unique(books.map((b) => b.category))], category, (v) => {
-      category = v;
-      shelf();
-    });
+    select(
+      filters,
+      '分类',
+      [
+        '全部分类',
+        ...unique([...shelfFolders().map((f) => f.name), ...books.map((b) => b.category).filter(Boolean)]),
+      ],
+      category,
+      (v) => {
+        category = v;
+        shelf();
+      },
+    );
     select(
       filters,
       '年份',
@@ -727,7 +738,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
   function attachShelfBoards() {
     if (!boardsHost || view !== '拟物视图') return;
     clear(boardsHost);
-    if (!grid.clientWidth || !selectedBookRowSample()) return;
     const items = [...grid.children].filter((c) => c.tagName === 'ARTICLE');
     const rows = [];
     for (const item of items) {
@@ -735,16 +745,12 @@ export function mountStudy(D, $, el, go, safe, readers) {
       const row = rows.find((r) => Math.abs(r.top - item.offsetTop) < 8);
       if (row) {
         row.bottom = Math.max(row.bottom, item.offsetTop + item.offsetHeight);
-        row.count++;
-      } else rows.push({ top: item.offsetTop, bottom: item.offsetTop + item.offsetHeight, count: 1 });
+      } else rows.push({ top: item.offsetTop, bottom: item.offsetTop + item.offsetHeight });
     }
     for (const row of rows) {
       const board = add(boardsHost, 'div', 'shelf-board');
       board.style.top = row.bottom - 10 + 'px';
     }
-  }
-  function selectedBookRowSample() {
-    return [...grid.children].some((c) => c.tagName === 'ARTICLE' && c.offsetHeight > 0);
   }
   if (typeof ResizeObserver !== 'undefined') {
     let width;
@@ -758,19 +764,134 @@ export function mountStudy(D, $, el, go, safe, readers) {
       attachShelfBoards();
     }).observe(grid);
   }
+  function folderPreviews(item, maxCount) {
+    return item.books.filter((b) => b.cover?.startsWith('data:image/')).slice(0, maxCount);
+  }
+  function renderFolderCard(parent, item, hasFilter) {
+    const card = add(parent, 'article', 'folder-card-wrap'),
+      btn = button(
+        card,
+        '',
+        () => {
+          activeFolderId = item.folder.id;
+          shelf();
+        },
+        'folder-card-btn',
+      );
+    btn.title = `打开文件夹 ${item.folder.name}，${item.books.length} 本`;
+    btn.setAttribute('aria-label', btn.title);
+    const stack = add(btn, 'div', 'folder-stack');
+    const covers = folderPreviews(item, 3);
+    if (covers.length) {
+      covers.forEach((b, i) => {
+        const img = add(stack, 'img', 'folder-stack-cover ' + ['is-front', 'is-mid', 'is-back'][i]);
+        img.alt = '';
+        img.src = b.cover;
+      });
+    } else add(stack, 'span', 'folder-stack-empty', '封面未缓存');
+    const info = add(btn, 'div', 'folder-info'),
+      titleRow = add(info, 'div', 'folder-info-title');
+    add(titleRow, 'span', 'folder-icon');
+    add(titleRow, 'strong', 'folder-name', item.folder.name);
+    add(info, 'span', 'folder-count-line', `${item.books.length} 本`);
+    add(
+      info,
+      'span',
+      'folder-preview',
+      item.books.length
+        ? item.books
+            .slice(0, 4)
+            .map((b) => `《${b.title}》`)
+            .join('')
+        : '文件夹内暂无书籍',
+    );
+    if (hasFilter) add(info, 'span', 'folder-match', `匹配 ${item.matched} 本`);
+  }
+  function renderFolderCollage(parent, item, inShelf, hasFilter) {
+    const card = add(parent, 'article', 'folder-tile-item'),
+      btn = button(
+        card,
+        '',
+        () => {
+          activeFolderId = item.folder.id;
+          shelf();
+        },
+        'folder-tile-btn',
+      );
+    btn.title = `打开文件夹 ${item.folder.name}，${item.books.length} 本`;
+    btn.setAttribute('aria-label', btn.title);
+    add(btn, 'span', 'folder-back');
+    const coversBox = add(btn, 'div', 'folder-covers');
+    const covers = folderPreviews(item, inShelf ? 3 : 4);
+    coversBox.setAttribute('data-count', String(covers.length));
+    coversBox.setAttribute('aria-hidden', 'true');
+    for (const b of covers) {
+      const cell = add(coversBox, 'span', 'folder-cell'),
+        img = add(cell, 'img', 'folder-cover');
+      img.alt = '';
+      img.src = b.cover;
+    }
+    if (!covers.length) add(coversBox, 'span', 'folder-empty');
+    add(coversBox, 'span', 'folder-count-badge', String(item.books.length));
+    add(btn, 'strong', 'folder-grid-title', item.folder.name);
+    if (hasFilter) add(btn, 'span', 'folder-match', `匹配 ${item.matched} 本`);
+    const face = add(btn, 'span', 'folder-face');
+    add(face, 'span', 'folder-face-name', item.folder.name);
+    add(face, 'span', 'folder-face-count', `${item.books.length} 本`);
+  }
+  function renderBookItem(parent, b) {
+    const card = add(
+      parent,
+      'article',
+      'book-card ' + (view === '卡片视图' ? 'card-item' : view === '封面视图' ? 'cover-item' : 'shelf-item'),
+    );
+    const face = button(
+      card,
+      '',
+      () => (selectedBook === face ? showPick() : showPick(b, face)),
+      view === '卡片视图' ? 'card-cover-wrap' : view === '封面视图' ? 'cover-card' : 'shelf-book',
+    );
+    const label = [b.title, b.author, progress(b)].filter(Boolean).join(' · ');
+    face.setAttribute('aria-label', label);
+    face.setAttribute('aria-pressed', 'false');
+    face.setAttribute('aria-controls', 'shelf-pick');
+    face.title = label;
+    if (view === '卡片视图') {
+      cover(face, b, 'card-cover');
+      const details = add(card, 'div', 'card-details');
+      button(details, b.title, () => openBook(b), 'book-name card-title');
+      add(details, 'p', 'card-author', b.author || '未注明作者');
+      add(details, 'p', 'card-meta', `划线 ${b.highlightCount ?? '—'} · 想法 ${b.reviewCount ?? '—'}`);
+      add(details, 'p', 'card-meta', progress(b) + (b.lastDate ? ' · 最近阅读 ' + b.lastDate : ''));
+    } else if (view === '封面视图') {
+      cover(face, b, 'cover-card-img');
+      add(face, 'span', 'cover-gloss');
+      add(card, 'span', 'sr-only', b.title);
+    } else {
+      cover(face, b, 'shelf-cover');
+      add(face, 'span', 'book-sheen');
+      add(card, 'span', 'sr-only', b.title);
+    }
+  }
   function shelf(extend = false) {
     if (!extend) limit = 60;
     showPick();
     selectedBook = undefined;
     boardsHost = null;
-    const box = clear(grid),
+    const folders = shelfFolders(),
+      box = clear(grid),
       q = $('shelf-search').value.trim().toLowerCase();
+    let activeFolder = folders.find((f) => f.id === activeFolderId) || null;
+    if (!activeFolder) activeFolderId = null;
     const stamp = (b) => (shelfState === 'finished' && b.finishDate ? b.finishDate : b.lastDate);
+    const categoryFolder = folders.find((f) => f.name === category),
+      categoryIds = categoryFolder ? new Set(categoryFolder.bookIds.map(String)) : null;
     const rows = books.filter(
       (b) =>
         (!q || (b.title + b.author).toLowerCase().includes(q)) &&
         (shelfYear === '全部年份' || stamp(b)?.startsWith(shelfYear)) &&
-        (category === '全部分类' || b.category === category) &&
+        (category === '全部分类' ||
+          (categoryIds ? categoryIds.has(String(b.id)) : b.category === category)) &&
         rules[smart](b, counts.get(b.id)) &&
         (shelfState === 'all' ||
           (shelfState === 'finished'
@@ -798,72 +919,106 @@ export function mountStudy(D, $, el, go, safe, readers) {
             ? a.author.localeCompare(b.author, 'zh')
             : recent(a, b)),
     );
-    const basis = {
-      深读榜: '按本地记录条数',
-      想法最多: '按个人想法数',
-      值得重读: '有收藏，或已读完且有想法记录',
-      影响我的书: '主动选择或有实践记录',
-      反复讨论: '至少两条共读记录',
-      待续问题: '有待续提问，不代表未解决',
-    };
-    const cachedCount = books.filter((b) => b.cover?.startsWith('data:image/')).length;
-    $('shelf-count').textContent =
-      `显示 ${Math.min(limit, rows.length)} / ${rows.length} 本 · ` +
-      (basis[smart] ||
-        (view === '卡片视图'
-          ? '点封面查看详情，点书名打开单书档案'
-          : view === '封面视图'
-            ? '点封面查看书籍详情'
-            : '点封面查看详情')) +
-      ` · 已缓存原封面 ${cachedCount} 本`;
+    const hasFilter =
+      shelfState !== 'all' ||
+      smart !== '全部书籍' ||
+      category !== '全部分类' ||
+      shelfYear !== '全部年份' ||
+      !!q;
+    let items = [],
+      folderBookCount = 0;
+    if (activeFolder) {
+      const ids = new Set(activeFolder.bookIds.map(String)),
+        fullCount = books.filter((b) => ids.has(String(b.id))).length;
+      folderBookCount = fullCount;
+      items = rows.filter((b) => ids.has(String(b.id))).map((b) => ({ kind: 'book', book: b }));
+      const nav = add(box, 'div', 'folder-nav'),
+        headTools = tools(nav);
+      button(
+        headTools,
+        '← 全部书架',
+        () => {
+          activeFolderId = null;
+          shelf();
+        },
+        'pill',
+      );
+      add(headTools, 'strong', 'folder-nav-name', activeFolder.name);
+      line(headTools, `文件夹内共 ${fullCount} 本 · 当前显示 ${Math.min(limit, items.length)} 本`);
+    } else if (folders.length) {
+      const groupedIds = new Set(),
+        folderIdSets = new Map(folders.map((f) => [f.id, new Set(f.bookIds.map(String))])),
+        folderFullBooks = new Map(
+          folders.map((f) => {
+            const ids = folderIdSets.get(f.id);
+            for (const id of ids) groupedIds.add(id);
+            return [
+              f.id,
+              books
+                .filter((b) => ids.has(String(b.id)))
+                .sort((a, b) => (b.lastRead || 0) - (a.lastRead || 0)),
+            ];
+          }),
+        ),
+        loose = rows.filter((b) => !groupedIds.has(String(b.id))).map((b) => ({ kind: 'book', book: b })),
+        folderItems = [];
+      for (const f of folders) {
+        const all = folderFullBooks.get(f.id) || [],
+          matched = rows.filter((b) => folderIdSets.get(f.id).has(String(b.id))).length;
+        if (hasFilter && !matched) continue;
+        folderItems.push({
+          kind: 'folder',
+          folder: f,
+          books: all,
+          matched,
+          recent: all.reduce((m, b) => Math.max(m, b.lastRead || 0), 0),
+          title: f.name,
+        });
+      }
+      for (const it of loose) {
+        it.recent = it.book.lastRead || 0;
+        it.title = it.book.title;
+      }
+      items = [...loose, ...folderItems].sort((a, b) =>
+        sort === '书名'
+          ? a.title.localeCompare(b.title, 'zh')
+          : b.recent - a.recent || a.title.localeCompare(b.title, 'zh'),
+      );
+    } else {
+      items = rows.map((b) => ({ kind: 'book', book: b }));
+    }
+    const visible = items.slice(0, limit),
+      cachedCount = books.filter((b) => b.cover?.startsWith('data:image/')).length;
+    if (activeFolder)
+      $('shelf-count').textContent =
+        `《${activeFolder.name}》 · 当前条件显示 ${visible.length} / ${folderBookCount} 本 · 已缓存高清原封面 ${cachedCount} 本`;
+    else if (folders.length)
+      $('shelf-count').textContent =
+        `书架分组 ${folders.length} 个 · 显示 ${visible.length} / ${items.length} 项 · 点文件夹进入分类，点封面查看书籍详情 · 已缓存高清原封面 ${cachedCount} 本`;
+    else
+      $('shelf-count').textContent =
+        `显示 ${visible.length} / ${rows.length} 本 · 点封面查看详情，点书名打开单书档案 · 已缓存高清原封面 ${cachedCount} 本`;
     box.className =
       view === '封面视图'
-        ? 'book-grid cover-grid'
+        ? 'book-grid cover-grid folder-mixed'
         : view === '拟物视图'
-          ? 'book-grid cover-grid shelf-mode'
+          ? 'book-grid cover-grid shelf-mode folder-mixed'
           : 'book-grid card-grid';
-    for (const b of rows.slice(0, limit)) {
-      const card = add(
-        box,
-        'article',
-        'book-card ' +
-          (view === '卡片视图' ? 'card-item' : view === '封面视图' ? 'cover-item' : 'shelf-item'),
-      );
-      const face = button(
-        card,
-        '',
-        () => (selectedBook === face ? showPick() : showPick(b, face)),
-        view === '卡片视图' ? 'card-cover-wrap' : view === '封面视图' ? 'cover-card' : 'shelf-book',
-      );
-      const label = [b.title, b.author, progress(b)].filter(Boolean).join(' · ');
-      face.setAttribute('aria-label', label);
-      face.setAttribute('aria-pressed', 'false');
-      face.setAttribute('aria-controls', 'shelf-pick');
-      face.title = label;
-      if (view === '卡片视图') {
-        cover(face, b, 'card-cover');
-        const details = add(card, 'div', 'card-details');
-        button(details, b.title, () => openBook(b), 'book-name card-title');
-        add(details, 'p', 'card-author', b.author || '未注明作者');
-        add(details, 'p', 'card-meta', `划线 ${b.highlightCount ?? '—'} · 想法 ${b.reviewCount ?? '—'}`);
-        add(details, 'p', 'card-meta', progress(b) + (b.lastDate ? ' · 最近阅读 ' + b.lastDate : ''));
-      } else if (view === '封面视图') {
-        cover(face, b, 'cover-card-img');
-        add(face, 'span', 'cover-gloss');
-        add(card, 'small', 'cover-card-title', b.title);
-      } else {
-        cover(face, b, 'shelf-cover');
-        add(face, 'span', 'book-sheen');
-      }
+    for (const item of visible) {
+      if (item.kind === 'folder') {
+        if (view === '卡片视图') renderFolderCard(box, item, hasFilter);
+        else renderFolderCollage(box, item, view === '拟物视图', hasFilter);
+      } else renderBookItem(box, item.book);
     }
-    if (view === '拟物视图' && rows.length) {
+    if (view === '拟物视图' && visible.length) {
       boardsHost = add(box, 'div', 'shelf-boards');
       attachShelfBoards();
     }
     for (const tab of document.querySelectorAll('[data-shelf]'))
       tab.classList.toggle('active', tab.dataset.shelf === shelfState);
-    if (!rows.length) line(box, '当前条件下没有书籍。');
-    $('shelf-more').hidden = rows.length <= limit;
+    if (!visible.length) line(box, '当前条件下没有书籍或文件夹。');
+    $('shelf-more').hidden = items.length <= limit;
+    $('shelf-more').textContent = folders.length ? '再看 60 项' : '再看 60 本';
   }
   document.querySelectorAll('[data-shelf]').forEach((b) =>
     b.addEventListener('click', () => {

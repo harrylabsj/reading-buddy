@@ -88,6 +88,16 @@ export function normalizeShelf(raw, notebookRows = [], previous = []) {
       detailFetchedAt: prior?.detailFetchedAt || null, notesSync: prior?.notesSync || null };
   }).sort((a, b) => (b.lastRead || 0) - (a.lastRead || 0));
 }
+export function normalizeShelfFolders(raw) {
+  if (!Array.isArray(raw?.archive)) return [];
+  return raw.archive.slice(0, 500).map((f, i) => ({
+    id: `folder-${i}`,
+    name: safeSlice(f?.name || `书单 ${i + 1}`, 120) || `书单 ${i + 1}`,
+    bookIds: Array.isArray(f?.bookIds)
+      ? [...new Set(f.bookIds.map(String))].filter(id => id && id.length <= 120).slice(0, 5000)
+      : [],
+  }));
+}
 
 const iso = z.string().datetime();
 const nullableNumber = z.number().finite().nonnegative().nullable();
@@ -111,7 +121,7 @@ const annualStat=z.object({year:z.number().int().min(2015).max(9998),syncedAt:is
   totalSeconds:z.number().nonnegative(),readDays:z.number().int().min(0).max(366).nullable(),
   monthly:z.array(z.number().nonnegative().nullable()).length(12)});
 export const profileSchema = z.object({ study:studySchema.optional(), schema: z.literal(1), annualStats:z.array(annualStat).max(200).optional(), portrait:portraitSchema.optional(), practice:practiceSchema.optional(), actions:actionsSchema.optional(), coach:coachSchema.optional(), favorites:z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1000).optional(), mode: z.enum(['live', 'demo']), settings: settingsSchema,
-  snapshot: z.object({ syncedAt: iso, syncScope:z.enum(['basic','full']).optional(), books: z.array(bookSchema).max(20000), notes: z.array(noteSchema).max(100000), weekly: periodSchema, monthly: periodSchema, dailyHistory: historySchema.optional(), totals: z.object({ notebookBooks: nullableNumber, notes: nullableNumber, ebooks: nullableNumber, albums: nullableNumber, articles: nullableNumber }), warnings: z.array(z.string().max(500)).max(30) }).nullable(),
+  snapshot: z.object({ syncedAt: iso, syncScope:z.enum(['basic','full']).optional(), books: z.array(bookSchema).max(20000), folders: z.array(z.object({ id: z.string().max(40), name: z.string().max(120), bookIds: z.array(z.string().max(120)).max(5000) })).max(500).optional(), notes: z.array(noteSchema).max(100000), weekly: periodSchema, monthly: periodSchema, dailyHistory: historySchema.optional(), totals: z.object({ notebookBooks: nullableNumber, notes: nullableNumber, ebooks: nullableNumber, albums: nullableNumber, articles: nullableNumber }), warnings: z.array(z.string().max(500)).max(30) }).nullable(),
   bookmarkEntries:z.array(bookmarkEntrySchema).max(10000).default([]), readerDiscoveries:z.array(readerSessionSchema).max(10).default([]), cards: z.array(cardSchema).max(10000), reflections: z.array(z.object({ noteId: z.string().max(200), text: z.string().max(10000), updatedAt: iso })).max(50000) });
 export function newProfile(mode = 'live') { return { schema: 1, mode, settings: { goal: 30, timeZone: 'Asia/Shanghai', primaryBookId: null }, snapshot: null, bookmarkEntries:[], readerDiscoveries:[], cards: [], reflections: [] }; }
 export function validateBackup(raw, expectedMode) {

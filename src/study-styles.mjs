@@ -1822,4 +1822,563 @@ th {
     content: "3";
   }
 }
+
+/* Obsidian 书架分组三视图：文件夹横向卡 / 2×2 拼图 / 书立白盒层板 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.folder-nav {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 2px 0 8px;
+}
+.folder-nav-name {
+  font: 600 20px/1.35 var(--serif);
+  color: var(--ink);
+}
+.folder-nav p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.folder-icon {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: #78827b;
+}
+.folder-icon::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -3px;
+  width: 7px;
+  height: 4px;
+  border-radius: 2px 2px 0 0;
+  background: #78827b;
+}
+
+/* 卡片视图：书籍横向卡（封面在左 72×98，详情在右） */
+.book-grid.card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(254px, 100%), 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.book-grid.card-grid > .card-item {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f6f4ee;
+}
+.book-grid.card-grid .card-cover-wrap {
+  display: block;
+  width: 72px;
+  flex: 0 0 72px;
+  height: 98px;
+  padding: 0;
+  border-radius: 7px;
+}
+.book-grid.card-grid .card-cover {
+  display: block;
+  width: 72px;
+  height: 98px;
+  aspect-ratio: auto;
+  object-fit: cover;
+  border-radius: 7px;
+  box-shadow: 0 2px 6px rgba(40, 30, 15, 0.16);
+}
+.book-grid.card-grid .card-cover-wrap .cover-ph {
+  width: 72px;
+  height: 98px;
+  padding: 4px;
+  border-radius: 7px;
+}
+.book-grid.card-grid .card-cover-wrap .cover-ph small {
+  font-size: 10px;
+}
+.book-grid.card-grid .card-cover-wrap .cover-ph em {
+  display: none;
+}
+.book-grid.card-grid .card-details {
+  flex: 1;
+  min-width: 0;
+}
+.book-grid.card-grid .card-details .card-title {
+  margin: 0 0 3px;
+  min-height: 0;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+/* 卡片视图：文件夹横向卡（三封扇形叠放 + 名称、本数、书名预览） */
+.book-grid.card-grid > .folder-card-wrap {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.folder-card-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f6f4ee;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    transform 0.15s ease;
+}
+.folder-card-btn:hover {
+  background: #eeebe2;
+}
+.folder-stack {
+  position: relative;
+  width: 88px;
+  height: 108px;
+  flex: 0 0 88px;
+}
+.folder-stack-cover {
+  position: absolute;
+  top: 6px;
+  width: 66px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 4px;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 4px 10px -4px rgba(0, 0, 0, 0.3);
+}
+.folder-stack-cover.is-front {
+  left: 21px;
+  transform: rotate(2deg);
+  z-index: 3;
+}
+.folder-stack-cover.is-mid {
+  left: 10px;
+  transform: rotate(-2deg);
+  filter: brightness(0.9);
+  z-index: 2;
+}
+.folder-stack-cover.is-back {
+  left: 0;
+  transform: rotate(-7deg);
+  filter: brightness(0.78);
+  z-index: 1;
+}
+.folder-stack-empty {
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--muted);
+  position: absolute;
+  top: 6px;
+  left: 11px;
+  width: 66px;
+  height: 96px;
+  border: 1px dashed #c8c1b2;
+  border-radius: 4px;
+  background: #fbfaf6;
+}
+.folder-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.folder-info-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.folder-name {
+  overflow: hidden;
+  font: 600 15px/1.35 var(--serif);
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-count-line {
+  font-size: 12px;
+  color: var(--muted);
+}
+.folder-preview {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #9a9387;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-match {
+  font-size: 11.5px;
+  color: var(--pine);
+}
+
+/* 封面视图：文件夹 2×2 拼图 + 本数角标；散书 3:4 原封 */
+.book-grid.folder-mixed:not(.shelf-mode) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100px, 100%), 1fr));
+  gap: 14px 12px;
+  margin-top: 8px;
+}
+.book-grid.cover-grid.folder-mixed:not(.shelf-mode) > .book-card,
+.book-grid.cover-grid.folder-mixed:not(.shelf-mode) > .folder-tile-item {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.folder-tile-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.folder-covers {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  padding: 7px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #efede6;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.folder-tile-btn:hover .folder-covers {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.1);
+}
+.folder-covers[data-count="1"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.folder-covers[data-count="2"] {
+  grid-template-rows: minmax(0, 1fr);
+}
+.folder-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #fbfaf6;
+}
+.folder-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.folder-empty {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+.folder-empty::after {
+  content: "封面未缓存";
+}
+.folder-count-badge {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 23px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: 1px solid #e2ddd2;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #2f3631;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+.folder-grid-title,
+.folder-face,
+.folder-back {
+  display: none;
+}
+
+/* 拟物视图：书立白盒与单封面立在透视白色层板上 */
+.book-grid.shelf-mode {
+  --shelf-slot: 168px;
+  --shelf-plank: 60px;
+  grid-template-columns: repeat(auto-fill, minmax(min(112px, 100%), 1fr));
+  column-gap: 22px;
+  row-gap: var(--shelf-plank);
+  align-items: end;
+  margin: 0 8px;
+  padding: 26px 34px var(--shelf-plank);
+  background: transparent;
+}
+.book-grid.shelf-mode > .shelf-item,
+.book-grid.shelf-mode > .folder-tile-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: var(--shelf-slot);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.shelf-mode .shelf-book {
+  display: block;
+  position: relative;
+  width: auto;
+  height: var(--shelf-slot);
+  padding: 0;
+  border: 0;
+  border-radius: 2px 4px 4px 2px;
+  background: transparent;
+  box-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.18),
+    2px 3px 4px rgba(0, 0, 0, 0.12),
+    6px 10px 16px -6px rgba(0, 0, 0, 0.32);
+}
+.shelf-mode .shelf-cover {
+  display: block;
+  width: auto;
+  height: var(--shelf-slot);
+  max-width: 118px;
+  object-fit: cover;
+  border-radius: 2px 4px 4px 2px;
+  box-shadow: none;
+}
+.shelf-mode .shelf-book > .cover-ph {
+  display: flex;
+  width: 92px;
+  height: var(--shelf-slot);
+  border-radius: 3px;
+}
+.shelf-mode .shelf-book .book-sheen {
+  border-radius: inherit;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.3) 0, rgba(0, 0, 0, 0.1) 2px, rgba(255, 255, 255, 0.25) 3.5px, rgba(0, 0, 0, 0.08) 8px, transparent 11px),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.14), transparent 35%);
+}
+.shelf-mode .folder-tile-btn {
+  width: 104px;
+  height: var(--shelf-slot);
+  overflow: visible;
+}
+.shelf-mode .folder-tile-btn:hover .folder-covers {
+  transform: none;
+  box-shadow: none;
+}
+.shelf-mode .folder-back {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: -9px;
+  bottom: 52%;
+  z-index: 0;
+  height: 9px;
+  background: linear-gradient(180deg, #cfcfd5, #e9e9ed);
+  clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+}
+.shelf-mode .folder-covers {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: auto;
+  height: auto;
+  aspect-ratio: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.shelf-mode .folder-cell {
+  position: absolute;
+  bottom: 30%;
+  width: 62%;
+  aspect-ratio: 2 / 3;
+  border-radius: 2px;
+  background: #e5e5ea;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22);
+}
+.shelf-mode .folder-cell:nth-child(1) {
+  left: 4%;
+  transform: rotate(-4deg);
+}
+.shelf-mode .folder-cell:nth-child(2) {
+  left: 19%;
+}
+.shelf-mode .folder-cell:nth-child(3) {
+  left: 34%;
+  transform: rotate(4deg);
+}
+.shelf-mode .folder-cell:nth-child(n + 4),
+.shelf-mode .folder-empty,
+.shelf-mode .folder-count-badge,
+.shelf-mode .folder-grid-title,
+.shelf-mode .folder-match {
+  display: none;
+}
+.shelf-mode .folder-covers[data-count="1"] .folder-cell {
+  left: 19%;
+}
+.shelf-mode .folder-covers[data-count="2"] .folder-cell:nth-child(1) {
+  left: 10%;
+}
+.shelf-mode .folder-covers[data-count="2"] .folder-cell:nth-child(2) {
+  left: 28%;
+  transform: rotate(4deg);
+}
+.shelf-mode .folder-cover {
+  border-radius: inherit;
+}
+.shelf-mode .folder-face {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 52%;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: 3px 2px 3px 3px;
+  background: linear-gradient(180deg, #ffffff, #ececf0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.06),
+    0 1px 1px rgba(0, 0, 0, 0.14),
+    8px 12px 18px -8px rgba(0, 0, 0, 0.34);
+  color: #3a3a3c;
+  line-height: 1.3;
+}
+.folder-face-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-face-count {
+  color: #8e8e93;
+  font-size: 11px;
+}
+.shelf-mode .shelf-boards {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.shelf-mode .shelf-board {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 24px;
+  transform: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.shelf-mode .shelf-board::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: 11px;
+  background: linear-gradient(180deg, #dcd7cd, #ece8df);
+  clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 100%, 0 100%);
+}
+.shelf-mode .shelf-board::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 0;
+  right: 0;
+  height: 14px;
+  border-radius: 2px 2px 7px 7px;
+  background: linear-gradient(180deg, #f7f4ee, #e5e0d5);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
+    0 10px 14px -8px rgba(60, 45, 25, 0.25),
+    0 22px 30px -14px rgba(60, 45, 25, 0.16);
+}
+@media (max-width: 640px) {
+  .book-grid.shelf-mode {
+    --shelf-slot: 126px;
+    --shelf-plank: 50px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 12px;
+    padding-inline: 16px;
+  }
+  .shelf-mode .shelf-cover {
+    height: var(--shelf-slot);
+    max-width: 92px;
+  }
+  .shelf-mode .folder-tile-btn {
+    width: 84px;
+  }
+  .folder-face-name {
+    font-size: 11px;
+  }
+  .folder-face-count {
+    font-size: 10px;
+  }
+}
 `;

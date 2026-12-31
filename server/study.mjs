@@ -212,7 +212,8 @@ export function studyData(p, cover = () => null) {
   }
   for (const n of notes.concat(records)) if (star.has(n.ref)) n.star = true;
   return {
-    books: [...books.values()].map((b) => ({ ...b, cover: cover(b.cover) })),
+    books: [...books.values()].map((b) => ({ ...b, cover: cover(b.cover, b.id) })),
+    folders: Array.isArray(p.snapshot?.folders) ? p.snapshot.folders : [],
     notes,
     days,
     records,

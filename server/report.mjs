@@ -10,7 +10,7 @@ import {localReview} from './local-review.mjs';
 import {comparisonLink} from './reading-comparison.mjs';
 import {bookmarkActivity,listBookmarks} from './bookmarks.mjs';
 import {readerView,demoReaders} from './readers.mjs';
-import {readCachedCover} from './covers.mjs';
+import {readCachedCover,priorityBooks} from './covers.mjs';
 import {writePrivate} from './storage.mjs';
 import {dayKey,periodRange,safeLink} from './domain.mjs';
 import {mkdirSync,readFileSync} from 'node:fs';
@@ -284,13 +284,16 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const notice=`<div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，书籍和笔记均为虚构。':offlineExpert?localNotice:`数据更新于 ${snapshot?.syncedAt?beijingTime(snapshot.syncedAt):'尚未同步'}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`}${mode==='demo'?'':' 需要最新内容时，让读书搭子“更新我的阅读工作台”。'}${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${!offlineExpert&&(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${offlineExpert&&snapshot?.warnings?.length?'<br>这份备份可能不完整，仅展示已载入的资料。':(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>`;
  const demoCoverUri=mode==='demo'?assetDataUri('demo-book'):null;
  const demoLight=mode==='demo'?assetDataUri('reading-light'):null;
- let embeddedCovers=0;
- const study=studyData(profile,cover=>{
+ // Reserve folder previews before recent books without changing the shelf order.
+ const embedded=new Map();
+ for(const book of priorityBooks(profile)){
+  if(embedded.size>=400)break;
+  const cached=readCachedCover(book.cover);
+  if(cached)embedded.set(book.id,cached);
+ }
+ const study=studyData(profile,(cover,id)=>{
   if(cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png')return demoCoverUri;
-  if(embeddedCovers>=400)return null;
-  const cached=readCachedCover(cover);
-  if(cached)embeddedCovers++;
-  return cached;
+  return embedded.get(id)??null;
  });
  const hasMaterial=study.books.length||study.records.length||Object.keys(study.days).length;
  if(!includeGrowth){delete study.portraitRefs;delete study.plans;delete study.due;}

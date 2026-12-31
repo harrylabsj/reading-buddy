@@ -13,7 +13,7 @@ process.env.READING_DATA_DIR = dataRoot;
 process.env.READING_CONFIG_DIR = configRoot;
 process.env.WEREAD_API_KEY = '';
 
-const { normalizePeriod, validateBackup } = await import('../server/domain.mjs');
+const { normalizePeriod, normalizeShelfFolders, validateBackup } = await import('../server/domain.mjs');
 const { buildReport } = await import('../server/report.mjs');
 const { cacheBookCovers, readCachedCover, isAllowedCoverUrl } = await import('../server/covers.mjs');
 const { executeReport } = await import('./report-harness.mjs');
@@ -47,8 +47,8 @@ function findAll(root, fn) {
 function makeRealJpeg(dir) {
   const ppm = join(dir, 'sample.ppm'),
     jpg = join(dir, 'sample.jpg');
-  const w = 120,
-    h = 180,
+  const w = 285,
+    h = 410,
     pixels = Buffer.alloc(w * h * 3);
   for (let i = 0; i < w * h; i++) {
     pixels[i * 3] = (i % w) * 2;
@@ -236,7 +236,7 @@ test('local cover cache downloads only allowlisted static covers, embeds data UR
   const first = await cacheBookCovers({ profile: p, fetchImpl: mockFetch });
   assert.equal(first.downloaded, 1);
   assert.equal(first.attempted, 1);
-  assert.deepEqual(fetched, [url], '只请求白名单封面 CDN');
+  assert.deepEqual(fetched, [url.replace('/t6_', '/t7_')], '优先请求白名单 t7 高清封面 CDN');
   // Redirect handling: allow WeChat Reading COS hop, refuse redirect to arbitrary external host.
   const cosUrl = 'https://res.weread.qq.com/wrepub/ok_book_parsecover',
     badRedirectUrl = 'https://res.weread.qq.com/wrepub/bad_book_parsecover',
@@ -474,4 +474,115 @@ test('calendar 划线 / 想法 tabs list loaded notes and offer single-book note
   assert.match(document.getElementById('request-text').value, /"b1"/);
   clickText(document.getElementById('page-calendar'), '想法');
   assert.match(document.getElementById('calendar').textContent, /本月已载入的想法（0 条）/);
+});
+
+test('shelf archive folders persist, HD covers take priority, and three views group by WeRead folders', async (t) => {
+  if (process.platform !== 'darwin') return t.skip('缩略图压缩依赖 macOS sips');
+  const p = fixtureProfile();
+  const folders = normalizeShelfFolders({
+    archive: [{ name: '文学小说', bookIds: [p.snapshot.books[1].id, p.snapshot.books[0].id, 12345] }],
+  });
+  assert.deepEqual(folders, [
+    { id: 'folder-0', name: '文学小说', bookIds: [p.snapshot.books[1].id, p.snapshot.books[0].id, '12345'] },
+  ]);
+  p.snapshot.folders = folders;
+  p.snapshot.books[0].cover = 'https://cdn.weread.qq.com/weread/cover/81/t6_folderprio_b1.jpg';
+  p.snapshot.books[1].cover = 'https://cdn.weread.qq.com/weread/cover/81/t6_b2.jpg';
+  assert.equal(validateBackup(JSON.parse(JSON.stringify(p)), 'live').snapshot.folders.length, 1);
+
+  const jpeg = makeRealJpeg(mkdtempSync(join(tmpdir(), 'hd-cover-test-')));
+  const urlB1 = p.snapshot.books[0].cover,
+    urlB2 = p.snapshot.books[1].cover;
+  const t7B1 = urlB1.replace('/t6_', '/t7_'),
+    t7B2 = urlB2.replace('/t6_', '/t7_');
+  const requested = [];
+  const mockFetch = async (u) => {
+    requested.push(String(u));
+    return new Response(jpeg, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+  };
+  p.snapshot.books.push({
+    ...p.snapshot.books[1],
+    id: 'b-outside',
+    cover: 'https://cdn.weread.qq.com/weread/cover/81/t6_outside.jpg',
+    lastRead: Math.floor(Date.now() / 1000) + 99999,
+  });
+  const r = await cacheBookCovers({ profile: p, limit: 2, fetchImpl: mockFetch });
+  assert.equal(r.downloaded, 2);
+  assert.deepEqual(
+    new Set(requested),
+    new Set([t7B2, t7B1]),
+    '按文件夹预览优先级拉取 t7 高清封面，组外最新书不抢先',
+  );
+
+  const { buildReport } = await import('../server/report.mjs');
+  const { document } = executeReport(buildReport(p, { mode: 'live', offlineExpert: true }));
+  const get = (id) => document.getElementById(id);
+  const tab = (id) =>
+    fire(
+      document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === id),
+      'click',
+    );
+  tab('shelf');
+
+  // 卡片视图：顶层是文件夹卡（叠放封面 + 名称 + N 本 + 预览），点进文件夹后显示夹内书籍与返回栏。
+  const folderBtn = findAll(get('shelf-grid'), (n) => n.getAttribute?.('class') === 'folder-card-btn')[0];
+  assert.ok(folderBtn, '默认卡片视图按书架分组显示文件夹卡');
+  assert.match(folderBtn.textContent, /文学小说/);
+  assert.match(folderBtn.textContent, /2 本/);
+  assert.match(folderBtn.textContent, /《/);
+  assert.equal(folderBtn.title, '打开文件夹 文学小说，2 本');
+  assert.equal(findAll(get('shelf-grid'), (n) => n.getAttribute?.('class') === 'card-cover-wrap').length, 1, '未分组书籍保留在顶层');
+  fire(folderBtn, 'click');
+  assert.ok(findAll(get('shelf-grid'), (n) => n.getAttribute?.('class') === 'folder-nav').length === 1);
+  assert.match(get('shelf-count').textContent, /《文学小说》/);
+  const bookFaces = findAll(get('shelf-grid'), (n) => n.getAttribute?.('class') === 'card-cover-wrap');
+  assert.equal(bookFaces.length, 2);
+  assert.ok(
+    findAll(
+      get('shelf-grid'),
+      (n) =>
+        n.tagName === 'IMG' &&
+        n.getAttribute?.('class') === 'card-cover' &&
+        String(n.src).startsWith('data:image/jpeg'),
+    ).length >= 2,
+    '夹内书籍内嵌高清本地封面',
+  );
+  clickText(get('shelf-grid'), '← 全部书架');
+
+  // 封面视图：2×2 拼图 + 本数角标。
+  fire(findAll(get('shelf-options'), (n) => n.getAttribute?.('data-shelf-view') === '封面视图')[0], 'click');
+  const collage = findAll(get('shelf-grid'), (n) => n.getAttribute?.('class') === 'folder-covers')[0];
+  assert.ok(collage);
+  assert.equal(collage.getAttribute('data-count'), '2');
+
+  fire(findAll(get('shelf-grid'), (n) => n.getAttribute?.('class') === 'folder-tile-btn')[0], 'click');
+  clickText(get('shelf-grid'), '← 全部书架');
+  assert.equal(findAll(get('shelf-grid'), (n) => n.getAttribute?.('class') === 'folder-tile-btn').length, 1);
+
+  // 拟物视图：白盒正面显示分类名与本数。
+  fire(findAll(get('shelf-options'), (n) => n.getAttribute?.('data-shelf-view') === '拟物视图')[0], 'click');
+  assert.equal(
+    findAll(get('shelf-grid'), (n) => n.getAttribute?.('class') === 'folder-face-name')[0].textContent,
+    '文学小说',
+  );
+  assert.ok(urlB2 && readCachedCover(urlB2)?.startsWith('data:image/jpeg'));
+});
+
+test('cover throttling stops the queue and never falls back to another size', async () => {
+  const books = Array.from({ length: 10 }, (_, i) => ({
+    id: String(i), cover: 'https://cdn.weread.qq.com/cover/t6_throttle' + i + '.jpg',
+  }));
+  const calls = [];
+  const result = await cacheBookCovers({
+    profile: { snapshot: { books } },
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return new Response(null, { status: 429 });
+    },
+  });
+  assert.equal(result.limited, true);
+  assert.equal(result.attempted, 4);
+  assert.equal(result.remaining, 6);
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every((url) => url.includes('/t7_')));
 });
