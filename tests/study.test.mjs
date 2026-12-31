@@ -151,6 +151,13 @@ test('thinking: only distinct personal wording across books creates a lead, neve
   ])
     assert.deepEqual(find([a, { ...b, ...change }]), []);
   assert.equal(find([{ ...a, date: '' }, b]).length, 1);
+  assert.deepEqual(
+    find([
+      { ...a, thought: '人的无法为了如此重新。' },
+      { ...b, thought: '人的无法为了如此重新。' },
+    ]),
+    [],
+  );
   const many = Array.from({ length: 500 }, (_, i) => ({ ...b, ref: String(i) }));
   assert.deepEqual(thoughtTrails([a, ...many], today), { sampled: 500, trails: [] });
 });
