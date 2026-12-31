@@ -1115,7 +1115,7 @@ test('studio: today omits daily question widget while day review keeps the origi
     { ...readingProfile().bookmarkEntries[0], savedAt: p.snapshot.syncedAt, question: '什么时候应该先听？' },
   ];
   const { get } = openStudyPage(p, 'today');
-  assert.doesNotMatch(get('home').textContent, /今日一问/);
+  assert.doesNotMatch(get('home').textContent, /今日一问|值得继续/);
   clickText(get('home'), '打开今日卡片');
   assert.match(get('journal').textContent, /什么时候应该先听/);
   assert.doesNotMatch(get('page-calendar').textContent, /今日一问|下次接续|那年今日|今天/);

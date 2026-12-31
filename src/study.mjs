@@ -711,13 +711,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
       }
       button(trace, '打开今日卡片', () => openDay(today));
     } else line(trace, '今天还没有留下笔记或讨论。');
-    const almost = list.find(near),
-      pending = discussions.find((n) => n.next);
-    if (almost || pending) {
-      const more = sheet(box, '值得继续');
-      if (pending) button(more, pending.next, () => showSource(pending), 'book-link');
-      if (almost) bookLine(more, almost);
-    }
     line(box, '仅统计已载入资料 · ' + D.zone + ' 归日 · 不自动补抓');
   }
   // Books and notes share one index; only the visible page becomes DOM.
