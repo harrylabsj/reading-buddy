@@ -457,3 +457,21 @@ test('stats page renders Obsidian-style hero, KPIs, rhythm, views, Top N and pre
   clickText(get('stats'), '周');
   assert.match(get('stats').textContent, /比上周日均 ↓ 5%/);
 });
+
+test('calendar 划线 / 想法 tabs list loaded notes and offer single-book note sync', () => {
+  const p = fixtureProfile();
+  const { document } = executeReport(buildReport(p, { mode: 'live', offlineExpert: true }));
+  fire(
+    document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'calendar'),
+    'click',
+  );
+  clickText(document.getElementById('page-calendar'), '划线');
+  const calText = document.getElementById('calendar').textContent;
+  assert.match(calText, /本月已载入的划线（1 条）/);
+  assert.match(calText, /另一本书的划线/);
+  clickText(document.getElementById('calendar'), '同步《真实封面之书》的笔记（目录 12）');
+  assert.match(document.getElementById('request-text').value, /reading_weread_notes/);
+  assert.match(document.getElementById('request-text').value, /"b1"/);
+  clickText(document.getElementById('page-calendar'), '想法');
+  assert.match(document.getElementById('calendar').textContent, /本月已载入的想法（0 条）/);
+});
