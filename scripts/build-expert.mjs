@@ -39,6 +39,16 @@ const skill = spawnSync(process.execPath, [join(root, 'scripts/build-skill.mjs')
 });
 if (skill.status !== 0) throw skill.error || Error('无法构建专家的本地 Skill。');
 
+const mcpBridge = await build({
+  entryPoints: [join(root, 'src/study-mcp-bridge.mjs')],
+  bundle: true,
+  minify: true,
+  platform: 'browser',
+  format: 'iife',
+  target: 'es2022',
+  write: false,
+  charset: 'utf8',
+});
 await build({
   entryPoints: [join(root, 'server/expert-weread-mcp.mjs')],
   bundle: true,
@@ -47,6 +57,9 @@ await build({
   format: 'esm',
   target: 'es2022',
   outfile: join(out, 'reading-weread.mjs'),
+  define: {
+    __READING_MCP_BRIDGE__: JSON.stringify(mcpBridge.outputFiles[0].text),
+  },
   banner: {
     js: "import {createRequire as createNodeRequire} from 'node:module';const require=createNodeRequire(import.meta.url);",
   },
