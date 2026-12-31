@@ -89,6 +89,7 @@ test('expert MCP exposes reading_open_workspace and ui://reading-buddy/workspace
   assert.deepEqual(resource._meta?.ui?.csp, { connectDomains: [], resourceDomains: [] });
   assert.match(resource.text, /__READING_SEND_MESSAGE__/);
   assert.match(resource.text, /WorkBuddy 内嵌/);
+  assert.equal([...resource.text.matchAll(/<script>/g)].length, 3);
 });
 
 test('embedded bridge sends messages directly to host without popping up handoff modal', async () => {

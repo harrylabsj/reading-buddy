@@ -169,7 +169,7 @@ server.registerResource(
       html = readFileSync(result.path, 'utf8');
       if (bridgeCode) {
         const safeBridge = bridgeCode.replace(/<\/script/gi, '<\\/script');
-        html = html.replace(/<\/body>/i, `<script>${safeBridge}</script></body>`);
+        html = html.replace(/<\/body>/i, () => `<script>${safeBridge}</script></body>`);
       }
     }
     return {
