@@ -474,7 +474,8 @@ ${reviews.map(localReviewPanel).join('')}
 <div class="panel" id="rv-finish-panel"><h2>读完，值得记一笔</h2><div id="rv-finished"></div><p class="muted small">仅展示有明确完成日期的记录；暂无记录不等于本期没有读完。</p></div>
 <div class="panel"><h2>已保存的复盘</h2><div id="rv-cards"></div></div>
 </section>
-<section id="handoff" class="sheet" hidden><h2>带去和读书搭子聊</h2><p id="handoff-hint">已为你准备好一句话，切回读书搭子对话粘贴发送即可。</p><textarea readonly id="request-text" aria-label="发给读书搭子的话" rows="3"></textarea><button id="copy-request" class="pill primary">复制这句话</button><button class="pill" id="dismiss-request">关闭</button></section>
+<section id="handoff" class="sheet" hidden><h2>带去和读书搭子聊</h2><p id="handoff-hint">浏览器未允许自动复制，请手动复制下面这句话，切回读书搭子对话粘贴发送即可。</p><textarea readonly id="request-text" aria-label="发给读书搭子的话" rows="3"></textarea><button id="copy-request" class="pill primary">复制这句话</button><button class="pill" id="dismiss-request">关闭</button></section>
+<div id="copy-toast" class="copy-toast" role="status" aria-live="polite" hidden></div>
 </div>
 <footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>只读快照，不自动同步、不上传，也不在本页保存修改。${mode==='demo'?'示例封面已内嵌。':''} · <a href="mailto:1711496337@qq.com?subject=${encodeURIComponent('读书搭子使用反馈')}" title="给 1711496337@qq.com 发邮件">邮件反馈</a></footer>
 ${noticeAtBottom?notice:''}
@@ -505,7 +506,7 @@ function barChart(node,period,goal){node.textContent='';if(!period){node.appendC
  area.appendChild(row);node.appendChild(area);}
 // 主导航
 var navButtons=document.querySelectorAll('[data-tab]');
-var draw;function switchPage(tab){$('search-results').hidden=true;$('handoff').hidden=true;navButtons.forEach(function(x){x.classList.toggle('active',x.dataset.tab===tab);});document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('active',p.id==='page-'+tab);});if(draw)draw(tab);window.scrollTo?.(0,0);}
+var draw;function switchPage(tab){$('search-results').hidden=true;$('handoff').hidden=true;if($('copy-toast'))$('copy-toast').hidden=true;navButtons.forEach(function(x){x.classList.toggle('active',x.dataset.tab===tab);});document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('active',p.id==='page-'+tab);});if(draw)draw(tab);window.scrollTo?.(0,0);}
 navButtons.forEach(function(b){b.addEventListener('click',function(){switchPage(b.dataset.tab);});});
 // 发现读友：数据在生成时写入，页面不调用接口、不建立账户或关系网络。
 var readerViewName='popular',readerTarget=null;

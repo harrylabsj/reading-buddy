@@ -1695,6 +1695,21 @@ th {
   font-size: 13px;
   font-weight: 500;
 }
+.copy-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: var(--pine);
+  color: var(--paper);
+  padding: 10px 20px;
+  border-radius: 999px;
+  font-size: 13px;
+  box-shadow: 0 8px 24px rgba(32, 42, 37, 0.22);
+  max-width: min(92vw, 460px);
+  text-align: center;
+}
 .resume-head {
   display: flex;
   align-items: center;

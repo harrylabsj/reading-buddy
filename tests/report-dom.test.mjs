@@ -987,9 +987,9 @@ test('studio: thinking starts with cross-book reader words and saves only the ch
   const refs = data.notes.slice(0, 2).map((n) => n.ref);
   clickText(box, '请搭子提炼');
   const request = get('request-text').value;
-  assert.ok(request.includes(JSON.stringify({ refs, thoughtsOnly: true })));
+  assert.match(request, /帮我提炼我在.*潮汐表.*2024-02-01.*关于「等待」的 2 条个人想法/);
   assert.match(request, /AI 提炼 · 待我确认/);
-  assert.doesNotMatch(request, /时间还给别人|在做准备|书摘/);
+  assert.doesNotMatch(request, /study read|thoughtsOnly|[a-f0-9]{64}|时间还给别人|在做准备|书摘/);
   assert.doesNotMatch(box.textContent, /写下我的判断|预览保存思考|草稿仅在本页保留/);
   const textareas = [];
   box.walk((n) => {
@@ -1045,11 +1045,9 @@ test('studio: single idea, no personal thoughts and manual selection across diff
   clickText(chooser, '放在一起读');
   assert.match(box.textContent, /我选的想法/);
   clickText(box, '请搭子提炼');
-  assert.ok(
-    get('request-text').value.includes(
-      JSON.stringify({ refs: [data.notes[1].ref, data.notes[0].ref], thoughtsOnly: true }),
-    ),
-  );
+  const customReq = get('request-text').value;
+  assert.match(customReq, /帮我提炼我在.*这 2 条个人想法/);
+  assert.doesNotMatch(customReq, /study read|thoughtsOnly|[a-f0-9]{64}/);
   clickText(box, '回到推荐');
   assert.equal(get('handoff').hidden, true);
 });
@@ -1303,4 +1301,64 @@ test('studio: empty discussion state still surfaces warm entry guides with plain
   assert.doesNotMatch(get('request-text').value, /reading_weread_|taskId|confirmed=true|study /);
   tab('calendar');
   assert.match(get('journal').textContent, /当天聊出的思考[\s\S]*琥珀点/);
+});
+
+test('studio: silent clipboard copy skips handoff modal and shows toast; failure falls back to modal', async () => {
+  const p = syntheticProfile();
+  let copied = '';
+  const { document } = executeReport(buildReport(p, { mode: 'live', offlineExpert: true }), {
+    writeText: async (text) => {
+      copied = text;
+    },
+  });
+  const get = (id) => document.getElementById(id);
+  fire(
+    document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'topics'),
+    'click',
+  );
+  const btn = findIn(get('topics'), (n) => n.tagName === 'BUTTON' && n.textContent === '请搭子提炼');
+  fire(btn, 'click');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.match(copied, /帮我提炼我在.*个人想法/);
+  assert.doesNotMatch(copied, /study read|thoughtsOnly|[a-f0-9]{64}/);
+  assert.equal(get('handoff').hidden, true, 'silent copy should not pop up the handoff modal');
+  assert.equal(btn.textContent, '已复制 ✓');
+  assert.equal(get('copy-toast').hidden, false);
+  assert.match(get('copy-toast').textContent, /已复制，切回读书搭子对话粘贴发送即可/);
+
+  const failing = executeReport(buildReport(p, { mode: 'live', offlineExpert: true }), {
+    writeText: async () => {
+      throw Error('denied');
+    },
+  });
+  const getF = (id) => failing.document.getElementById(id);
+  fire(
+    failing.document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'topics'),
+    'click',
+  );
+  clickText(getF('topics'), '请搭子提炼');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(getF('handoff').hidden, false, 'denied clipboard should fall back to manual copy modal');
+});
+
+test('studio: shelf reading tab lists recent books sorted by progress descending', () => {
+  const p = syntheticProfile();
+  const nowSec = Math.floor(Date.parse(p.snapshot.weekly.end + 'T08:00:00Z') / 1000);
+  const oldSec = Math.floor(Date.parse('2023-01-10T08:00:00Z') / 1000);
+  const seed = p.snapshot.books[0];
+  p.snapshot.books = [
+    { ...seed, id: 'old-95', title: '两年前弃坑的书', progress: 95, done: false, lastRead: oldSec },
+    { ...seed, id: 'recent-30', title: '今天刚开的书', progress: 30, done: false, lastRead: nowSec },
+    { ...seed, id: 'recent-75', title: '上周读大半的书', progress: 75, done: false, lastRead: nowSec - 5 * 86400 },
+    { ...seed, id: 'done-100', title: '已读完的书', progress: 100, done: true, lastRead: nowSec },
+    { ...seed, id: 'unread-0', title: '还没翻开的书', progress: 0, done: false, lastRead: nowSec },
+  ];
+  const { get } = openStudyPage(p, 'shelf');
+  clickText(get('shelf-tabs'), '继续阅读');
+  const gridText = get('shelf-grid').textContent;
+  assert.match(get('shelf-count').textContent, /最近在读 2 本 · 按进展度排序/);
+  assert.ok(gridText.includes('上周读大半的书'));
+  assert.ok(gridText.includes('今天刚开的书'));
+  assert.ok(gridText.indexOf('上周读大半的书') < gridText.indexOf('今天刚开的书'));
+  assert.doesNotMatch(gridText, /两年前弃坑的书|已读完的书|还没翻开的书/);
 });
