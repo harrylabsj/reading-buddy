@@ -108,7 +108,7 @@ globalThis.fetch = async (url, init) => {
   try {
     await c.connect(tr);
     const listed = await c.listTools();
-    assert.equal(listed.tools.length, 7);
+    assert.equal(listed.tools.length, 9);
     const desc = Object.fromEntries(listed.tools.map((tool) => [tool.name, tool.description]));
     assert.match(desc.reading_weread_sync, /打开本地阅读工作台.*15 分钟/);
     assert.match(desc.reading_weread_cache, /先按流程调用一次 reading_weread_sync/);
