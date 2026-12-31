@@ -2256,8 +2256,9 @@ export function mountStudy(D, $, el, go, safe, readers) {
       go('shelf');
     });
     button(tasks, '年度一问', () => ask(`帮我整理 ${statYear} 年的「年度一问」选材目录。`));
-    button(tasks, '生成认知年鉴', () => ask(`帮我用本地缓存生成 ${statYear} 年度认知年鉴。`), 'pill primary');
-    button(tasks, '查找已有年鉴', () => ask(`帮我查一下本机有没有已经生成好的 ${statYear} 年年度认知年鉴。`));
+    button(tasks, '生成年度报告', () => ask(`我的${statYear}年度报告`), 'pill primary');
+    button(tasks, '只看统计', () => ask(`我的${statYear}年度报告，只看统计，不分析笔记正文。`));
+    button(tasks, '查找已有年报', () => ask(`帮我查一下本机有没有已经生成好的 ${statYear} 年度报告。`));
   }
   let topicName = '',
     relation = '全部',

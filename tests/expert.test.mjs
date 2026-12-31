@@ -91,6 +91,7 @@ test('expert candidate archive is complete and does not contain a credential fix
   assert.equal(listed.status,0,listed.stderr);
   for(const name of ['reading-buddy-expert/.codebuddy-plugin/plugin.json','reading-buddy-expert/agents/reading-buddy-expert.md','reading-buddy-expert/skills/reading-buddy-local/scripts/reading-buddy.mjs'])assert.match(listed.stdout,new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   assert.match(listed.stdout,/scripts\/yearbook\/expert.py/);
+  assert.doesNotMatch(listed.stdout,/generate_report\.py|workbuddy-annual-report\.zip/);
   assert.doesNotMatch(listed.stdout,/weread_client|__pycache__|profile-|annual_cognitive_report|node_modules|workbuddy\/|SUBMISSION\.md/);
   const shaFile=`reading-buddy-expert-${expertVersion}.zip.sha256`;
   assert.match(readFileSync(join(root,'dist','expert',shaFile),'utf8'),/^[a-f0-9]{64}  reading-buddy-expert-[\d.]+\.zip\n$/);
@@ -794,7 +795,7 @@ test('bundled direct entry requires consent, caches basic data, resumes one page
   profile.snapshot.notes[0].date='2026-04-01';
   writeFileSync(file,JSON.stringify(profile));
   const report=run('--weread-cache','annual','yearbook','--input',yearInput);
-  assert.equal(report.state,'ready',JSON.stringify(report));
+  assert.equal(report.state,'reading',JSON.stringify(report));
   assert.equal(calls().length,7,'年鉴不刷新已选账户');
   assert.equal(readFileSync(file,'utf8'),JSON.stringify(profile));
   const old=new Date(Date.now()-3600000).toISOString();
@@ -846,7 +847,16 @@ test('yearbook: cached year without bookmarks works offline, with measured hours
   const catalog=run(['annual','catalog'],input);
   assert.equal(catalog.records.length,0);
   assert.equal(catalog.cache.available,true);
-  const r=run(cmd,input);
+  const first=run(cmd,input);
+  assert.equal(first.state,'reading');
+  assert.deepEqual(run(['annual','report'],input),first);
+  assert.deepEqual(run(cmd,{request:'我的2026年度报告'}),first);
+  assert.equal(run(['annual','locate'],input).state,'unlisted');
+  const stats={...input,statisticsOnly:true};
+  run(cmd,{...stats,flow:{step:'start'}},2);
+  const r=run(cmd,stats);
+  assert.equal(r.analysis,'statistics');
+  assert.equal(r.reviewed,false);
   assert.equal(r.state,'ready');
   assert.deepEqual([r.books,r.notes,r.hours],[1,1,1.5]);
   assert.deepEqual(r.files,[r.path]);
@@ -856,14 +866,15 @@ test('yearbook: cached year without bookmarks works offline, with measured hours
   if(process.platform!=='win32')assert.equal(statSync(r.path).mode&0o777,0o600);
   const html=readFileSync(r.path,'utf8');
   assert.doesNotMatch(html,/不可输出的旧年正文|\/api\/agent\/gateway/);
-  assert.match(html,/id="next-slide"/);
-  assert.match(html,/id="png"/);
-  assert.match(html,/仅限本年证据/);
+  assert.doesNotMatch(html,/id="next-slide"|id="archive"|仅限本年证据|当前空间的书|书中的疑问|你是什么样的人？<\/h2>/);
+  assert.match(html,/年度阅读统计/);
+  assert.match(html,/<details id="reading-data" open>/);
+  for(const plot of ['chart-hours','chart-thoughts','chart-notes']) assert.ok(html.includes('id="'+plot+'"'));
   assert.match(html,/default-src 'none'/);
   const output=join(dir,'private');
-  assert.equal(run(['annual','report','--output',output],input).state,'ready');
+  assert.equal(run(['annual','report','--output',output],stats).state,'ready');
   if(process.platform!=='win32')assert.equal(statSync(output).mode&0o777,0o700);
-  run([...cmd,'--output',output],input,2);
+  run([...cmd,'--output',output],stats,2);
   run([...cmd,'--mode','demo'],input,2);
   run(['sync-incremental','book','--confirm-online'],null,2);
   assert.equal(run(cmd,input,0,'other').state,'empty');
@@ -880,18 +891,21 @@ test('yearbook: explicit backup is read-only and selected judgments do not inclu
   const year=Number(new Intl.DateTimeFormat('en',{timeZone:p.settings.timeZone,year:'numeric'}).format(new Date(p.bookmarkEntries[0].savedAt)));
   const cmd=['annual','yearbook'];
   assert.equal(run(cmd,{year}).state,'empty');
-  const r=run(cmd,{year,bookmarkIds:[chosen.id]});
-  assert.equal(r.hours,null);
-  assert.match(readFileSync(r.path,'utf8'),/只输出这一条判断/);
-  assert.doesNotMatch(readFileSync(r.path,'utf8'),/绝不带入的判断/);
+  const selected={year,bookmarkIds:[chosen.id]};
+  const r=run(cmd,selected);
+  assert.equal(r.state,'reading');
+  const sample=run(cmd,{...selected,flow:{step:'read',run:r.run,page:1}});
+  assert.match(JSON.stringify(sample.records),/只输出这一条判断/);
+  assert.doesNotMatch(JSON.stringify(sample.records),/绝不带入的判断/);
   run(cmd,{year:year-1,bookmarkIds:[chosen.id]},2);
   const backup=join(dir,'backup.json');
   const data=JSON.stringify(annualFixture('只属于备份的书'));
   writeFileSync(backup,data);
   const b=run(cmd,{year:2026,backup,theme:'starry',template:'steady'});
-  assert.equal(b.template,'steady');
-  assert.match(readFileSync(b.path,'utf8'),/只属于备份的书/);
-  assert.doesNotMatch(readFileSync(b.path,'utf8'),/只输出这一条判断/);
+  assert.equal(b.state,'reading');
+  const batch=run(cmd,{year:2026,backup,flow:{step:'read',run:b.run,page:1}});
+  assert.match(JSON.stringify(batch.records),/只属于备份的书/);
+  assert.doesNotMatch(JSON.stringify(batch.records),/只输出这一条判断/);
   assert.equal(readFileSync(file,'utf8'),original);
   assert.equal(readFileSync(backup,'utf8'),data);
   writeFileSync(backup,JSON.stringify(demoProfile()));
@@ -901,7 +915,8 @@ test('yearbook: explicit backup is read-only and selected judgments do not inclu
 test('yearbook: explicit JSON, scoped Markdown and daily reports, no scanning or invented hours',t=>{
   const {run,dir}=isolatedExpert(t);
   const cmd=['annual','yearbook'],year=2026,input=join(root,'annual-report/example.json');
-  assert.equal(run(cmd,{year,input}).books,3);
+  assert.equal(run(cmd,{year,input}).state,'reading');
+  assert.equal(run(cmd,{year,input,statisticsOnly:true}).books,3);
   const obsidian=join(dir,'notes'),dailyDir=join(dir,'days');
   for(const d of [obsidian,dailyDir])mkdirSync(d);
   const note='---\ntitle: 指定笔记\nlastReadDate: 2026-02-01\nnoteCount: 99\n---\n# 读书笔记\n> 一段来自笔记的划线\n⏱ 2026-01-01\n';
@@ -914,11 +929,11 @@ test('yearbook: explicit JSON, scoped Markdown and daily reports, no scanning or
   }
   writeFileSync(join(dailyDir,'missing.md'),'date: 2026-02-02\n累计阅读时长：45小时');
   writeFileSync(join(dailyDir,'day.md'),'date: 2026-02-01\n阅读时长：1小时30分钟');
-  const r=run(cmd,{year,obsidian,dailyDir});
+  const r=run(cmd,{year,obsidian,dailyDir,statisticsOnly:true});
   assert.deepEqual([r.books,r.notes,r.hours],[1,1,1.5]);
   assert.match(r.coverage,/日统计 1 天/);
   assert.doesNotMatch(readFileSync(r.path,'utf8'),/范围外的书/);
-  const daily=run(cmd,{year,dailyDir});
+  const daily=run(cmd,{year,dailyDir,statisticsOnly:true});
   assert.equal(daily.hours,1.5);
   assert.doesNotMatch(readFileSync(daily.path,'utf8'),/翻开 0 本/);
   run(cmd,{year,input,obsidian},2);
@@ -1153,7 +1168,7 @@ test('annual sync is one opt-in call and a cache-only report cannot backfill mis
     return JSON.parse(r.stdout||r.stderr);
   }
   const report=year=>{
-    writeFileSync(join(dir,'req.json'),JSON.stringify({year}));
+    writeFileSync(join(dir,'req.json'),JSON.stringify({year,statisticsOnly:true}));
     return run('--weread-cache','annual','yearbook','--input',join(dir,'req.json'));
   };
   const task=run('doctor').taskId;
@@ -1172,6 +1187,7 @@ test('annual sync is one opt-in call and a cache-only report cannot backfill mis
   assert.deepEqual(run('doctor').annualYears,[2024]);
   const result=report(2024);
   assert.equal(result.state,'ready',JSON.stringify(result));
+  writeFileSync(join(dir,'req.json'),JSON.stringify({year:2024}));
   const catalog=run('--weread-cache','annual','catalog','--input',join(dir,'req.json'));
   assert.equal(catalog.cache.available,true);
   assert.equal(catalog.cache.annualSyncedAt,first.syncedAt);
@@ -1179,9 +1195,10 @@ test('annual sync is one opt-in call and a cache-only report cannot backfill mis
   assert.match(result.coverage,/有效阅读 5 天/);
   const html=readFileSync(result.path,'utf8');
   const data=JSON.parse(html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.deepEqual(data.rhythm.monthly_hours.slice(0,2),[0.5,null]);
-  assert.equal(data.rhythm.annual_read_days,5);
-  assert.match(html,/<strong>5 天<\/strong><span>有效阅读天数/);
+  assert.deepEqual(Object.keys(data).sort(),['editions','source','year']);
+  assert.match(html,/1 月 · 0.5 小时/);
+  assert.match(html,/2 月 · 未记录/);
+  assert.match(html,/<b>5<\/b>个阅读日/);
   assert.equal(report(2023).state,'empty');
   const file=join(dir,readdirSync(dir).find(n=>/^profile-[a-f0-9]{20}\.json$/.test(n)));
   assert.doesNotMatch(readFileSync(file,'utf8'),/never-cache/);
@@ -1345,8 +1362,8 @@ annualSeconds: 3600
  for(const [,k] of body.matchAll(/\[\[([^\]]+)\]\]/g))assert.ok(files.includes(k+'.md'));
  assert.equal(statSync(target).mode&0o777,0o700);assert.equal(statSync(join(target,files[0])).mode&0o777,0o600);
  apply(exp,plan.revision,2);assert.equal(readFileSync(book,'utf8'),content);
- const annual=run(['annual','yearbook'],{year:2026});assert.equal(annual.state,'ready');assert.equal(annual.hours,1.2);
- assert.equal(run(['annual','locate'],{year:2026}).path,annual.path);assert.equal(run(['annual','locate'],{year:2026},0,'b').state,'unlisted');
+ const annual=run(['annual','yearbook'],{year:2026,statisticsOnly:true});assert.equal(annual.state,'ready');assert.equal(annual.hours,1.2);
+ assert.equal(run(['annual','locate'],{year:2026,statisticsOnly:true}).path,annual.path);assert.equal(run(['annual','locate'],{year:2026,statisticsOnly:true},0,'b').state,'unlisted');
 });
 
 test('cached WorkBuddy launcher accepts signed upgrades, rejects stale signatures and modified entry points', async t=>{
@@ -1446,6 +1463,10 @@ test('yearbook: host writes the feature using bounded local evidence and verifie
   assert.equal(r.analysis,'model');
   const html=readFileSync(r.path,'utf8');
   assert.match(html,/独特的年报标题/);
+  assert.match(html,/<details id="reading-data">/);
+  assert.match(html,/id="chart-hours"/);
+  assert.match(html,/id="chart-thoughts"/);
+  assert.match(html,/id="chart-notes"/);
   assert.doesNotMatch(html,/书中的疑问|id="archive"/);
   const shareData=html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1];
   assert.doesNotMatch(shareData,/仅限本年证据|一段只属于这位读者的开场|阅读样本/);
@@ -1512,6 +1533,9 @@ test('yearbook flow: restartable full scan, manuscript transfer and independent 
   assert.equal(result.state,'ready');
   assert.equal(result.reviewed,true);
   assert.deepEqual(result.analysisCoverage,{entries:1,pages:first.pages,thoughts:1,highlights:1});
+  const statsReport=run(cmd,{request:'我的2026年度报告，只看统计，不分析笔记正文。'});
+  assert.equal(statsReport.analysis,'statistics');
+  assert.equal(run(['annual','locate'],{year,statisticsOnly:true}).path,statsReport.path);
   assert.equal(run(['annual','locate'],{year}).path,result.path);
   assert.equal(readFileSync(file,'utf8'),original);
   const html=readFileSync(result.path,'utf8');

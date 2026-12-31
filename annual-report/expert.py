@@ -10,7 +10,10 @@ def deny_network(event, args):
 
 
 sys.addaudithook(deny_network)
-from generate_report import generate
+from collections import Counter
+from src.private_output import write_private
+from src.analyzer import build_rhythm
+from src.render_html import render
 from src.editorial import brief, checked, review_evidence
 from src.sources import daily_summary, load, load_daily_reports, load_obsidian, snapshot_books
 
@@ -96,12 +99,27 @@ def run(req):
         gate = review_evidence(books,year,daily,req['story'],req.get('review'))
         if gate['state']!='approved':
             return gate
-    extra = json.loads(Path(req['insights']).read_text('utf-8-sig')) if 'insights' in req else None
-    result = generate(books, year, req['out'], source, insights=extra, daily=daily,
-                      template=req['template'], theme=req['theme'],story=story)
-    return dict(state='ready', analysis='model' if story else 'local', reviewed=bool(story), analysisCoverage=req.get('analysisCoverage'), year=year, syncedAt=synced, coverage=source,
-                books=result['stats']['total_books'], notes=result['stats']['total_notes'],
-                hours=result['rhythm']['total_hours'], template=result['template'])
+    if story:
+        source += ' · 模型精读，原文由本机核对'
+    elif not req.get('statisticsOnly'):
+        raise ValueError('普通年报必须完成精读和独立审稿')
+    # The expert only needs aggregate counts plus the reviewed text. Never build
+    # legacy personal archives, prompts or an unreviewed narrative as a fallback.
+    notes = [n for book in active for n in book.notes if n.date.startswith(f'{year}-')]
+    counts = Counter(int(n.date[5:7]) for n in notes)
+    thoughts = Counter(int(n.date[5:7]) for n in notes if n.thought.strip())
+    journal = dict(counts=counts, monthly_thoughts=thoughts)
+    if story:
+        journal['story'] = story
+    else:
+        journal['statisticsOnly'] = True
+    timing = build_rhythm(active,year,daily)
+    result = dict(year=year, source=source, journal=journal, rhythm=timing,
+                  stats=dict(total_books=len(active),total_notes=len(notes)))
+    write_private(Path(req['out']) / f'{year}_annual_cognitive_report.html', render(result,{}))
+    return dict(state='ready', analysis='model' if story else 'statistics', reviewed=bool(story),
+                analysisCoverage=req.get('analysisCoverage'), year=year, syncedAt=synced, coverage=source,
+                books=len(active), notes=len(notes), hours=timing['total_hours'])
 
 
 if __name__ == '__main__':

@@ -500,11 +500,12 @@ export async function runCli(argv,io={}){
     }
     if(offlineExpert&&cmd==='annual'){
       const input=inputJson();
-      const receipt=year=>join(dataDir,`profile-${accountId()}.annual-${year}.json`);
+      const receipt=(year,stats=false)=>join(dataDir,`profile-${accountId()}.annual${stats?"-stats":""}-${year}.json`);
       if(rest[0]==='locate'){
-        const {year}=z.object({year:z.number().int().min(1000).max(9998)}).strict().parse(input);
-        if(mode!=='live'||!existsSync(receipt(year)))return send({ok:true,state:'unlisted'});
-        const {path}=JSON.parse(readFileSync(receipt(year),'utf8'));
+        const {year,statisticsOnly}=z.object({year:z.number().int().min(1000).max(9998),statisticsOnly:z.boolean().optional()}).strict().parse(input);
+        const record=receipt(year,statisticsOnly);
+        if(mode!=='live'||!existsSync(record))return send({ok:true,state:'unlisted'});
+        const {path}=JSON.parse(readFileSync(record,'utf8'));
         return send(existsSync(path)&&lstatSync(path).isFile()?{ok:true,state:'ready',path}:{ok:true,state:'missing'});
       }
       // Existing explicit bookmark selections stay on the private 年度一问 route.
@@ -515,7 +516,7 @@ export async function runCli(argv,io={}){
         const result=yearbook(input,()=>readProfile(mode),dataDir,
           args.output===undefined?undefined:ensureSafeOutput(args.output),accountId());
         if(result.path&&!input.backup&&!input.input&&!input.obsidian&&!input.dailyDir)
-          storage.writeJson(receipt(input.year),{path:result.path});
+          storage.writeJson(receipt(result.year,result.analysis==='statistics'),{path:result.path});
         return send({ok:true,...result});
       }
       const profile=readProfile(mode);
@@ -524,7 +525,7 @@ export async function runCli(argv,io={}){
         const stats=profile.annualStats?.find(row=>row.year===input.year);
         data.cache={available:!!profile.snapshot||!!profile.study?.books.length||!!profile.study?.days.length||!!stats,syncedAt:profile.snapshot?.syncedAt??null,
           annualSyncedAt:stats?.syncedAt??null,
-          hint:'这是讨论记录目录，不代表阅读缓存。年度认知年鉴请用 annual yearbook，无需讨论记录。'};
+          hint:'这是讨论记录目录，不代表阅读缓存。年度报告请用 annual yearbook，无需讨论记录。'};
       }
       if(args.output===undefined){
         if(JSON.stringify(data).length>24000)throw badArgs('请缩小选材范围，或使用 --output 在本机导出。');

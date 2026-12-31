@@ -1,9 +1,8 @@
 """读书搭子年度认知年鉴入口：支持多数据源清洗、4 套自适应模板与 3 套唯美视觉皮肤。"""
 import argparse
-import os
 import json
 import sys
-from tempfile import NamedTemporaryFile
+from src.private_output import write_private
 from pathlib import Path
 from src.insights import apply_insights, validate_extensions
 from src.sources import load_obsidian, load_daily_reports, load_snapshot, load
@@ -18,17 +17,6 @@ DEMO_OUTPUT = Path(__file__).resolve().parent / 'output'
 
 def private_output(year):
     return Path.home() / '.reading-buddy' / 'annual-reports' / str(year)
-
-
-def write_private(target, text):
-    # Create privately from the first byte; replacing also fixes old file modes.
-    tmp = NamedTemporaryFile(dir=target.parent, mode='w', encoding='utf8', delete=False)
-    try:
-        with tmp:
-            tmp.write(text)
-        os.replace(tmp.name, target)
-    finally:
-        Path(tmp.name).unlink(missing_ok=True)
 
 
 def generate(books, year, out, source='本地记录 · 离线分析，书城未核验', lookup=None,

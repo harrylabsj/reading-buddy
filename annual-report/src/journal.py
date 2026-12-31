@@ -170,10 +170,65 @@ def dialogue(j):
     return f'「{w}」的另一面',body
 
 
+def monthly_plot(values, title, unit, plot_id="rhythm-svg"):
+    """Pre-render the curve so restrictive HTML previews need no script to show the data."""
+    peak = max(x for x in values if x is not None)
+    peak_index = values.index(peak)
+    path, marks = [], []
+    for i, value in enumerate(values):
+        x = 25 + i * 30
+        caption = f'{i + 1} 月 · {value} {unit}' if value is not None else f'{i + 1} 月 · 未记录'
+        dot = ''
+        if value is not None:
+            y = round(153 - 108 * value / (peak or 1), 2)
+            cmd = 'M' if i == 0 or values[i - 1] is None else 'L'
+            path.append(f'{cmd}{x} {y}')
+            dot = f'<circle cx="{x}" cy="{y}" r="5"/>'
+            if i == peak_index and peak:
+                dot += f'<text x="{x}" y="{y - 14}" font-weight="bold">{value}</text>'
+        marks.append(
+            f'<g class="month-mark" tabindex="0" aria-label="{caption}">'
+            f'<rect x="{x - 15}" width="30" height="185" fill="transparent"/>'
+            f'<path d="M{x} 25 V153" stroke="currentColor" stroke-dasharray="2 4"/>'
+            f'{dot}<text x="{x}" y="175">{i + 1}</text>'
+            f'<text class="month-tip" x="190" y="16">{caption}</text></g>'
+        )
+    return (f'<div class="canvas-stage monthly-plot anim"><h3>{title}</h3>'
+            f'<svg id="{plot_id}" viewBox="0 0 380 190" role="group" aria-label="{title}">'
+            f'<path d="{" ".join(path)}" stroke="var(--curve)" stroke-width="2.5" fill="none"/>'
+            f'{"".join(marks)}</svg></div>')
+
+
+def thought_months(j):
+    if 'monthly_thoughts' in j:
+        return j['monthly_thoughts']
+    return Counter(int(d[5:7]) for d,_,_ in j['thoughts'])
+
+
+def data_appendix(r):
+    journal = r['journal']
+    notes, thoughts = journal['counts'], thought_months(journal)
+    series = [
+        ('hours', '阅读时长', '小时', r['rhythm']['monthly_hours']),
+        ('thoughts', '个人想法', '条', [thoughts.get(i) for i in range(1,13)]),
+        ('notes', '全部笔记', '条', [notes.get(i) for i in range(1,13)]),
+    ]
+    plots = []
+    for key, title, unit, values in series:
+        if any(v is not None for v in values):
+            plots.append(monthly_plot(values, f'{title} · {unit}', unit, f'chart-{key}'))
+    if not plots:
+        return ''
+    opened = ' open' if journal.get('statisticsOnly') else ''
+    return (f'<details id="reading-data"{opened}><summary>阅读记录 · 月度图表与明细</summary>'
+            '<small>点选月份查看数值。曲线断开表示该月缺少记录，零值会保留。</small>'
+            + ''.join(plots) + monthly_table(r['rhythm']['monthly_hours'],notes,thoughts) + '</details>')
+
+
 def rhythm(r,j):
     hours = r['rhythm']['monthly_hours']
     counts = j['counts']
-    thoughts = Counter(int(d[5:7]) for d,_,_ in j['thoughts'])
+    thoughts = thought_months(j)
     measured = [(v,i) for i,v in enumerate(hours,1) if v is not None]
     lead = ''
     heading = '有记录的月份'
@@ -187,14 +242,21 @@ def rhythm(r,j):
                 heading = f'少读了 {peak-hours[n-1]:.1f} 小时，多写了 {thoughts[n]-thoughts[m]} 条想法'
                 lead = f'{m} 月读了 {peak:g} 小时，留下 {thoughts[m]} 条想法。{n} 月读了 {hours[n-1]:g} 小时，却留下 {thoughts[n]} 条。'
                 social = (heading,lead,'你最想提笔的那个月，读得最久吗？')
-                for month in (m,n):
+                for month in ((m,n) if 'thoughts' in j else ()):
                     top,num = Counter(t for d,t,_ in j['thoughts'] if int(d[5:7])==month).most_common(1)[0]
                     lead+=f'{month} 月写得最多的是《{top}》，共 {num} 条。'
     elif counts:
         m,num = counts.most_common(1)[0]
         heading = f'{m} 月留下的 {num} 条记录'
     body = f'<p>{escape(lead)}</p>' if lead else ''
-    body+='<table><thead><tr><th>月份</th><th>小时</th><th>个人想法</th><th>笔记</th></tr></thead><tbody>'
+    if 'thoughts' in j:
+        body += monthly_table(hours,counts,thoughts)
+    return (heading,body),social
+
+
+def monthly_table(hours, counts, thoughts):
+    peak = max((h for h in hours if h is not None), default=0)
+    body='<table><thead><tr><th>月份</th><th>小时</th><th>个人想法</th><th>笔记</th></tr></thead><tbody>'
     def bar(value,maximum):
         if value is None:
             return '<td>—</td>'
@@ -202,9 +264,9 @@ def rhythm(r,j):
     for i,h in enumerate(hours,1):
         if h is None and not counts[i]:
             continue
-        body+=f'<tr><th>{i} 月</th>'+bar(h,max(measured,default=(0,0))[0])+bar(thoughts.get(i),max(thoughts.values(),default=0))+f'<td>{counts.get(i,"—")}</td></tr>'
+        body+=f'<tr><th>{i} 月</th>'+bar(h,peak)+bar(thoughts.get(i),max(thoughts.values(),default=0))+f'<td>{counts.get(i,"—")}</td></tr>'
     body+='</tbody></table><small>色条按各列最高值绘制。— 表示没有对应记录。笔记按日期统计，含想法和划线的同一条只计一次。时长含已记录的听书时间。</small>'
-    return (heading,body),social
+    return body
 
 
 def returns(j):
@@ -289,21 +351,26 @@ def compose(r):
 def metrics(r):
     rh = r['rhythm']
     return [(v,k) for v,k in [(rh.get('total_hours'),'小时阅读'),(rh.get('annual_read_days'),'个阅读日'),
-            (r['stats']['total_books'] or None,'本书有记录'),(len(r['journal']['thoughts']) or None,'条个人想法')] if v is not None]
+            (r['stats']['total_books'] or None,'本书有记录'),(sum(thought_months(r['journal']).values()) or None,'条个人想法')] if v is not None]
 
 
 def render_journal(r,image):
-    if 'story' in r['journal']:
+    statistics = r['journal'].get('statisticsOnly', False)
+    if statistics or 'story' in r['journal']:
         from .editorial import feature
-        title,line,source,main,cards = feature(r,r['journal']['story'])
+        title,line,source,main,cards = feature(r,r['journal'].get('story'))
         method = '正文由 AI 选读本年材料，已完成审稿。带日期的原话由本机核对，解读仅供参考。分享图不包含笔记正文。'
     else:
         title,line,source,main,cards = compose(r)
         method = '本地规则版。相同正文只参与一次选题。重复用词不代表观点相同。'
+    if statistics:
+        method = '纯统计版只汇总已记录的时长、书目和笔记数量，不分析正文，不生成阅读画像。'
     heading = ''.join(f'<em>{v}</em>' if v.isdecimal() else escape(v) for v in re.split(r'([0-9]+)',title))
     stats = ''.join(f'<div><b>{v:g}</b>{k}</div>' for v,k in metrics(r))
     sections = ''.join(f'<section><small>{i:02}　/　{r["year"]}</small><h2>{escape(h)}</h2>{body}</section>'
                        for i,(h,body) in enumerate(main,1))
+    if statistics or 'story' in r['journal']:
+        sections += data_appendix(r)
     portrait = r['journal'].get('story',{}).get('portrait')
     if portrait:
         sections += f"""<section id="reader">
@@ -319,6 +386,8 @@ def render_journal(r,image):
                       for i,c in enumerate(cards))
     if r['source'].startswith('演示'):
         source = '演示数据 · '+source
+    share_heading = '保存阅读统计' if statistics else '哪一页最像你？'
+    share_intro = '图片只显示汇总数据和提问。' if statistics else '挑一页发给朋友，看看你们会不会给出不同的答案。'
     return f'''<div id="journal">
 <header><b>读书搭子</b><a href="#keepsake">选一页分享 ↗</a></header>
 <div class="folio"><img alt="" id="landscape" src="data:image/png;base64,{image}">
@@ -326,13 +395,13 @@ def render_journal(r,image):
 <p>{escape(line)}</p><small>{escape(source)}</small></div></div>
 <div class="numbers">{stats}</div>
 <article>{sections}
-<section id="keepsake"><small>读书搭子　/　{r["year"]}</small><h2>哪一页最像你？</h2>
-<p>挑一页发给朋友，看看你们会不会给出不同的答案。</p>
+<section id="keepsake"><small>读书搭子　/　{r["year"]}</small><h2>{share_heading}</h2>
+<p>{share_intro}</p>
 <div id="editions">{choices}</div>
 <canvas id="portrait" width="1080" height="1440" role="img" aria-label="分享图预览"></canvas>
 <p id="page-note" aria-live="polite"></p>
 <button id="save-page">保存图片</button> <button id="send-page" hidden>分享图片</button>
-<small>只导出预览中的内容。完整网页含私人笔记，请留在本机。</small></section>
+<small>只导出预览中的内容。完整网页含个人阅读资料，请留在本机。</small></section>
 <details><summary>记录范围与解读方式</summary><p>{escape(r["source"])}</p>
 <p>{method}</p></details>
 </article></div>''', cards

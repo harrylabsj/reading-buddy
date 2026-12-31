@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from .private_output import write_private
 
 from .editorial import evidence, checked, review_evidence
 
@@ -36,12 +36,7 @@ def packets(rows):
 
 
 def save(path, value):
-    with NamedTemporaryFile('w', encoding='utf8', dir=path.parent, delete=False) as f:
-        json.dump(value, f, ensure_ascii=False)
-    try:
-        os.replace(f.name, path)
-    finally:
-        Path(f.name).unlink(missing_ok=True)
+    write_private(path, json.dumps(value, ensure_ascii=False))
 
 
 def load(path):

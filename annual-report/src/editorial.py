@@ -99,13 +99,15 @@ def checked(books,year,daily,story):
 def feature(r,story):
     stats = ' · '.join(f'{v:g} {label}' for v,label in metrics(r) if v is not None)
     cards = [('阅读足迹',str(r['year']),stats or '本年阅读记录','今年，你最想和谁交换一本书？')]
+    if story is None:
+        count = r['stats']['total_notes']
+        detail = f'本地共记录 {count} 条笔记，按记录日期统计。' if count else '本地没有同期笔记记录。'
+        return '年度阅读统计', detail, '本地汇总 · 不分析笔记正文', [], cards
     cards.append(('年度一问',story['title'],story['question'],'如果是你，会怎么回答？'))
     parts = list(story['parts'])
-    if r['journal']['counts'] or any(v is not None for v in r['rhythm']['monthly_hours']):
-        (heading,body),social = rhythm(r,r['journal'])
-        parts.append(('阅读记录',body[body.index('<table>'):]))
-        if social:
-            cards.append(('阅读反差',*social))
+    _,social = rhythm(r,r['journal'])
+    if social:
+        cards.append(('阅读反差',*social))
     portrait = story.get('portrait')
     if portrait:
         cards.insert(1,('阅读画像',portrait['headline'],portrait['line'],portrait['ask']))

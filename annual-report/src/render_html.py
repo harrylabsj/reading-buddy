@@ -5,48 +5,18 @@ from html import escape
 from pathlib import Path
 from .analyzer import BRAINS, LAYERS
 from .render_markdown import STEPS
-from .journal import render_journal
+from .journal import monthly_plot, render_journal
 
 ROOT = Path(__file__).parent
-
-
-def monthly_plot(values, title, unit):
-    """Pre-render the curve so restrictive HTML previews need no script to show the data."""
-    peak = max(x for x in values if x is not None)
-    peak_index = values.index(peak)
-    path, marks = [], []
-    for i, value in enumerate(values):
-        x = 25 + i * 30
-        caption = f'{i + 1} 月 · {value} {unit}' if value is not None else f'{i + 1} 月 · 未记录'
-        dot = ''
-        if value is not None:
-            y = round(153 - 108 * value / (peak or 1), 2)
-            cmd = 'M' if i == 0 or values[i - 1] is None else 'L'
-            path.append(f'{cmd}{x} {y}')
-            dot = f'<circle cx="{x}" cy="{y}" r="5"/>'
-            if i == peak_index and peak:
-                dot += f'<text x="{x}" y="{y - 14}" font-weight="bold">{value}</text>'
-        marks.append(
-            f'<g class="month-mark" tabindex="0" aria-label="{caption}">'
-            f'<rect x="{x - 15}" width="30" height="185" fill="transparent"/>'
-            f'<path d="M{x} 25 V153" stroke="currentColor" stroke-dasharray="2 4"/>'
-            f'{dot}<text x="{x}" y="175">{i + 1}</text>'
-            f'<text class="month-tip" x="190" y="16">{caption}</text></g>'
-        )
-    return (f'<div class="canvas-stage monthly-plot anim"><h3>{title}</h3>'
-            f'<svg id="rhythm-svg" viewBox="0 0 380 190" role="group" aria-label="{title}">'
-            f'<path d="{" ".join(path)}" stroke="var(--curve)" stroke-width="2.5" fill="none"/>'
-            f'{"".join(marks)}</svg></div>')
 
 
 def render(r, a):
     image = base64.b64encode((ROOT / 'cover.png').read_bytes()).decode()
     css = (ROOT / 'style.css').read_text(encoding='utf8')
-    js = (ROOT / 'report.js').read_text(encoding='utf8')
     journal, editions = render_journal(r,image)
     css += (ROOT / 'journal.css').read_text(encoding='utf8')
     share_js = (ROOT / 'journal.js').read_text(encoding='utf8')
-    if 'story' in r['journal']:
+    if 'story' in r['journal'] or r['journal'].get('statisticsOnly'):
         # The reviewed edition contains no full cache, legacy posters or hidden original notes.
         payload = json.dumps(dict(year=r['year'],source='',editions=editions),ensure_ascii=False).replace('<',r'\u003c')
         script = """'use strict';
@@ -65,7 +35,7 @@ document.documentElement.classList.add('interactive');
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';img-src data:;base-uri 'none';form-action 'none'">
 <title>{r['year']} 年度阅读手记 · 读书搭子</title><style>{css}</style>{journal}
 <script id="data" type="application/json">{payload}</script><script>{script}{share_js}</script></html>""")
-    js += '\n'+share_js
+    js = (ROOT / 'report.js').read_text(encoding='utf8') + '\n' + share_js
     payload_fields = {k:v for k,v in r.items() if k != 'journal'}
     payload = json.dumps(
         dict(**payload_fields, editions=editions, assets=a, brains=BRAINS, steps=STEPS, labels=LAYERS),

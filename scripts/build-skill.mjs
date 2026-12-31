@@ -33,7 +33,7 @@ if(offline){
   // Ship only the local rendering engine. No gateway, private reports or Python caches.
   const engine = join(out,'scripts','yearbook');
   mkdirSync(join(engine,'src'),{recursive:true});
-  for (const file of ['expert.py','generate_report.py',...['__init__.py','analyzer.py','demo_data.py',
+  for (const file of ['expert.py',...['__init__.py','private_output.py','analyzer.py','demo_data.py',
     'insights.py','editorial.py','annual_flow.py','journal.py','journal.css','journal.js','models.py','render_html.py','render_markdown.py','sources.py','cover.png','style.css','report.js'].map(n=>'src/'+n)])
     copyFileSync(join(root,'annual-report',file),join(engine,file));
   // Offline PNG export is only used by the offline expert's annual report command.

@@ -2,7 +2,7 @@
 // stdin, never the parent's credentials or a path to an account directory.
 import { spawnSync } from 'node:child_process';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { dayKey, validateBackup } from './domain.mjs';
@@ -53,6 +53,7 @@ const options = z
   .object({
     year: z.number().int().min(1000).max(9998),
     flow: flow.optional(),
+    statisticsOnly: z.boolean().default(false),
     backup: localPath.optional(),
     input: localPath.optional(),
     obsidian: localPath.optional(),
@@ -199,9 +200,14 @@ export function yearbook(input, current, dataDir, output, space = 'unconnected')
   // Accept the literal user intent without treating unrelated text as a report request.
   if (typeof input?.request === 'string' && Object.keys(input).length === 1) {
     const text = input.request.trim().replace(/。$/u, '');
-    const match = /^我的(\d{4})年度报告$/u.exec(text) ?? /^我的(\d{4})年报告$/u.exec(text) ?? /^(?:我的)?(\d{4})\s*年度(?:阅读|读书)?报告$/u.exec(text);
+    const stats = /^我的(\d{4})年度报告，只看统计(?:，不分析笔记正文)?$/u.exec(text);
+    const match =
+      stats ??
+      /^我的(\d{4})年度报告$/u.exec(text) ??
+      /^我的(\d{4})年报告$/u.exec(text) ??
+      /^(?:我的)?(\d{4})\s*年度(?:阅读|读书)?报告$/u.exec(text);
     if (!match) invalid('请指定年报年份，例如「我的2026年度报告」。');
-    input = { year: Number(match[1]), flow: { step: 'start' } };
+    input = { year: Number(match[1]), statisticsOnly: Boolean(stats) };
   }
   const parsed = options.safeParse(input);
   if (!parsed.success) {
@@ -214,29 +220,56 @@ export function yearbook(input, current, dataDir, output, space = 'unconnected')
     invalid('请修正自动年报输入：' + issues.join('，'));
   }
   const req = parsed.data;
+  if (
+    req.backup &&
+    dirname(resolve(req.backup)) === resolve(dataDir) &&
+    /^profile-[^/]+\.json$/.test(basename(req.backup))
+  )
+    invalid('请使用导出的备份，不直接指定账户数据文件。');
+  if (req.insights) invalid('旧版语义标注仅用于独立开发脚本。');
+  if (req.statisticsOnly && (req.flow || req.story || req.review || req.brief))
+    invalid('纯统计不接受精读稿、选材或审稿参数。');
   if (req.brief && (req.story || output)) invalid('取材不生成文件，请分步提交。');
+  // A bare year starts the same workflow as the quick prompt, including explicit local sources.
+  if (!req.statisticsOnly && !req.flow && !req.brief && !req.story && !req.review)
+    req.flow = { step: 'start' };
   if (req.flow) {
     const stage = req.flow.step;
     if (
-      req.backup ||
-      req.obsidian ||
-      req.input ||
-      req.dailyDir ||
-      req.insights ||
-      req.progressSnapshot ||
-      req.bookmarkIds.length ||
       req.brief ||
-      output ||
+      (output && stage !== 'finish') ||
       Boolean(req.story) !== (stage === 'draft') ||
       Boolean(req.review) !== (stage === 'finish')
     )
-      invalid('自动年报仅使用当前空间缓存，请核对处理步骤。');
-    req.space = space;
+      invalid('请核对年报步骤，只有最终出稿时才可指定输出目录。');
+    req.space =
+      req.input || req.obsidian || req.backup || req.dailyDir || req.bookmarkIds.length
+        ? JSON.stringify([
+            space,
+            req.input,
+            req.obsidian,
+            req.backup,
+            req.dailyDir,
+            req.progressSnapshot,
+            req.bookmarkIds,
+          ])
+        : space;
     req.checkpoint = join(dataDir, 'annual-progress');
   }
   if (!req.flow && req.review && !req.story) invalid('审稿必须附带本次稿件。');
-  if (req.story && req.insights) invalid('精读稿和旧版标注请分开提交。');
   prepare(req, current);
+  if (req.statisticsOnly && req.profile) {
+    // Keep counts and dates, never hand the statistics renderer note bodies or reader judgments.
+    for (const note of req.profile.snapshot.notes) {
+      note.thought = note.thought?.trim() ? '1' : '';
+      note.quote = note.quote?.trim() ? '1' : '';
+      delete note.chapter;
+    }
+    for (const mark of req.bookmarks) {
+      mark.question = '';
+      mark.judgment = '1';
+    }
+  }
   const root = fileURLToPath(new URL('./yearbook/', import.meta.url));
   const parent = output ? dirname(output) : join(dataDir, 'annual-reports');
   const preview = req.brief || (req.flow && req.flow.step !== 'finish');

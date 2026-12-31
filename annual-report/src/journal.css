@@ -62,3 +62,11 @@ html:not(.interactive) #journal #choose-reader{display:none}
 #editions{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 @media(max-width:480px){#editions{display:grid;grid-template-columns:1fr 1fr}#editions button{margin:0}}
 @media print{#reader{print-color-adjust:exact}#choose-reader,#keepsake{display:none!important}}
+#journal #reading-data{margin:32px 0;border-block:1px solid #193e3733;padding:8px 0}
+#reading-data summary{padding:14px 0;font-weight:600}
+#reading-data .monthly-plot{margin:24px auto;max-width:530px;border-radius:0;background:transparent;border:0;box-shadow:none}
+#reading-data h3{font:600 16px var(--sans);color:var(--curve)}
+#chart-thoughts{--curve:#ac4b2f}
+#chart-notes{--curve:#79602d}
+#reading-data .month-mark:focus-visible rect{stroke:var(--curve)}
+#reading-data .month-mark{touch-action:manipulation}
