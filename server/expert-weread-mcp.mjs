@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { expertVersion } from './versions.mjs';
@@ -17,12 +18,14 @@ const reply = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value
 const fail = (message) => reply({ ok: false, message });
 
 // Fixed entry points only. Never expose raw child errors, environment or file paths as diagnostics.
-function invoke(args, local = false, input) {
-  if (!configured && (local || args[0] !== 'doctor')) return fail('微信读书尚未连接。可继续离线阅读。');
+function runChild(args, local = false, input, { allowUnconfiguredLocal = false } = {}) {
+  if (!configured && !allowUnconfiguredLocal && (local || args[0] !== 'doctor'))
+    return { ok: false, message: '微信读书尚未连接。可继续离线阅读。' };
   const env = { ...process.env };
   delete env.READING_BUDDY_CACHE_ID;
-  if (local) env.READING_BUDDY_CACHE_ID = createHash('sha256').update(token).digest('hex').slice(0, 20);
-  else if (configured) env.READING_BUDDY_WR_TOKEN = token;
+  if (local && configured && !allowUnconfiguredLocal)
+    env.READING_BUDDY_CACHE_ID = createHash('sha256').update(token).digest('hex').slice(0, 20);
+  else if (!local && configured) env.READING_BUDDY_WR_TOKEN = token;
   const file = fileURLToPath(new URL(local ? 'reading-buddy.mjs' : 'weread.mjs', directory));
   const child = spawnSync(process.execPath, [file, ...args], {
     shell: false,
@@ -32,14 +35,17 @@ function invoke(args, local = false, input) {
     input: input === undefined ? '' : JSON.stringify(input),
     maxBuffer: 2 * 1024 * 1024,
   });
-  if (child.error) return fail('本机操作未完成，请保留已有记录，不要自动重试。');
+  if (child.error) return { ok: false, message: '本机操作未完成，请保留已有记录，不要自动重试。' };
   try {
     const output = child.status === 0 ? child.stdout : child.stderr;
-    if (configured && output.includes(token)) return fail('输出包含敏感信息，已拦截。');
-    return reply(JSON.parse(output));
+    if (configured && output.includes(token)) return { ok: false, message: '输出包含敏感信息，已拦截。' };
+    return JSON.parse(output);
   } catch {
-    return fail('本机操作没有返回有效结果。请勿重复请求。');
+    return { ok: false, message: '本机操作没有返回有效结果。请勿重复请求。' };
   }
+}
+function invoke(args, local = false, input) {
+  return reply(runChild(args, local, input));
 }
 function tool(name, description, shape, run) {
   server.registerTool(name, { description, inputSchema: z.object(shape).strict() }, run);
@@ -138,6 +144,70 @@ tool(
       true,
       input,
     );
+  },
+);
+let lastWorkspaceMode = 'live';
+function generateWorkspace(mode = 'live') {
+  const args =
+    mode === 'demo'
+      ? ['workspace', '--mode', 'demo']
+      : configured
+        ? ['--weread-cache', 'workspace']
+        : ['workspace'];
+  return runChild(args, true, undefined, { allowUnconfiguredLocal: mode === 'demo' || !configured });
+}
+const bridgeCode = typeof __READING_MCP_BRIDGE__ === 'string' ? __READING_MCP_BRIDGE__ : '';
+server.registerResource(
+  'reading-workspace',
+  'ui://reading-buddy/workspace.html',
+  { mimeType: 'text/html;profile=mcp-app', description: '读书搭子内嵌交互阅读工作台' },
+  async () => {
+    const result = generateWorkspace(lastWorkspaceMode);
+    let html =
+      '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body><p>本地工作台暂未生成，请先在对话中打开或同步。</p></body></html>';
+    if (result?.ok && typeof result.path === 'string') {
+      html = readFileSync(result.path, 'utf8');
+      if (bridgeCode) {
+        const safeBridge = bridgeCode.replace(/<\/script/gi, '<\\/script');
+        html = html.replace(/<\/body>/i, `<script>${safeBridge}</script></body>`);
+      }
+    }
+    return {
+      contents: [
+        {
+          uri: 'ui://reading-buddy/workspace.html',
+          mimeType: 'text/html;profile=mcp-app',
+          text: html,
+          _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } },
+        },
+      ],
+    };
+  },
+);
+server.registerTool(
+  'reading_open_workspace',
+  {
+    title: '在 WorkBuddy 内嵌打开阅读工作台',
+    description:
+      '在 WorkBuddy 内嵌交互面板中打开本地阅读工作台（支持点击按钮直接发送到当前对话）。仅使用本机缓存，零联网。若宿主未渲染内嵌面板，再改用系统浏览器打开。',
+    inputSchema: z.object({ mode: z.enum(['live', 'demo']).default('live') }).strict(),
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: 'ui://reading-buddy/workspace.html' } },
+  },
+  ({ mode }) => {
+    lastWorkspaceMode = mode;
+    const result = generateWorkspace(mode);
+    if (!result?.ok) return fail(result?.message || '无法生成本地工作台。');
+    return reply({
+      ok: true,
+      embedded: true,
+      mode,
+      path: result.path,
+      snapshotAvailable: result.snapshotAvailable,
+      syncedAt: result.syncedAt,
+      areas: result.areas,
+      hint: '已通过 MCP Apps 返回内嵌工作台；若宿主未展示内嵌面板，可改用系统浏览器打开。',
+    });
   },
 );
 await server.connect(new StdioServerTransport());
