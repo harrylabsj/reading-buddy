@@ -1070,9 +1070,25 @@ test('studio: thinking page surfaces reader questions, deep thoughts, book clust
       id: 'd1',
       bookId: 'xt',
       title: '乡土中国',
+      chapter: '礼治秩序',
       date: '2026-12-21',
       thought:
         '其实礼治并不是没有规则，而是把规则内化成了日常习惯，所以一旦环境剧烈变化，习惯本身反而会成为阻力，让人难以迅速适应新秩序。',
+    },
+    {
+      ...seed,
+      id: 'rev1',
+      bookId: 'cx',
+      title: '长书评之书',
+      chapter: '',
+      quote: '',
+      chapterUid: undefined,
+      range: undefined,
+      date: '2026-12-24',
+      thought:
+        '这是一篇很长的整本书评，但是因为没有挂在具体章节或原文划线上，所以不应出现在写得最认真的单段想法推荐里，以免长书评把真正读书时的细腻想法挤掉。'.repeat(
+          3,
+        ),
     },
     {
       ...seed,
@@ -1099,6 +1115,9 @@ test('studio: thinking page surfaces reader questions, deep thoughts, book clust
   assert.doesNotMatch(box.textContent, /写下「.*」时，我想的是同一件事吗/);
   clickText(box, '写得最认真');
   assert.match(box.textContent, /请搭子找反例与深挖/);
+  const deepLeaf = findIn(box, (n) => n.className === 'thought-leaf');
+  assert.match(deepLeaf.textContent, /礼治并不是没有规则/);
+  assert.doesNotMatch(deepLeaf.textContent, /长书评之书/);
   clickText(box, '同书脉络');
   assert.match(box.textContent, /《乡土中国》里的反复琢磨.*梳理这本书的思考脉络/s);
   clickText(box, '跨书碰撞');

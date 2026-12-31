@@ -2267,8 +2267,11 @@ export function mountStudy(D, $, el, go, safe, readers) {
     return brief(parts[0], 72).text;
   };
   const questionIdeas = ideas.filter((n) => extractQuestion(n.thought)).slice(0, 60);
+  const isBookReview = (n) =>
+    n.kind === '书评' || (!n.quote?.trim() && !n.chapter?.trim() && n.chapterUid == null && !n.range);
   const deepIdeas = ideas
     .filter((n) => {
+      if (isBookReview(n)) return false;
       const t = n.thought.trim();
       return t.length >= 60 || (t.length >= 28 && deepCue.test(t));
     })
