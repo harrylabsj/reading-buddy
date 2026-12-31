@@ -709,11 +709,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
         );
         add(trace, 'p', 'idea', (n.thought || n.quote || n.body || n.source).slice(0, 140));
       }
-      const asked = now.all.find((n) => n.kind === '共读' && n.question);
-      if (asked) {
-        title(trace, '今日一问');
-        button(trace, asked.question, () => openTopic(asked.question), 'book-link');
-      }
       button(trace, '打开今日卡片', () => openDay(today));
     } else line(trace, '今天还没有留下笔记或讨论。');
     const almost = list.find(near),

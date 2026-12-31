@@ -1109,20 +1109,16 @@ test('studio: notes page explains basic-sync coverage and offers one-click singl
   assert.match(syncBox.textContent, /载入《乡土中国》的笔记（目录 7）/);
 });
 
-test('studio: today alone features the daily question, day review keeps the original discussion', () => {
+test('studio: today omits daily question widget while day review keeps the original discussion', () => {
   const p = syntheticProfile();
   p.bookmarkEntries = [
     { ...readingProfile().bookmarkEntries[0], savedAt: p.snapshot.syncedAt, question: '什么时候应该先听？' },
   ];
-  const { get, tab } = openStudyPage(p, 'today');
-  assert.match(get('home').textContent, /今日一问.*什么时候应该先听/s);
+  const { get } = openStudyPage(p, 'today');
+  assert.doesNotMatch(get('home').textContent, /今日一问/);
   clickText(get('home'), '打开今日卡片');
   assert.match(get('journal').textContent, /什么时候应该先听/);
   assert.doesNotMatch(get('page-calendar').textContent, /今日一问|下次接续|那年今日|今天/);
-  tab('today');
-  clickText(get('home'), '什么时候应该先听？');
-  assert.match(get('topics').textContent, /主题关系画布/);
-  assert.doesNotMatch(openStudyPage(syntheticProfile(), 'today').get('home').textContent, /今日一问/);
 });
 
 test('studio: growth is hidden without leaving navigation, local files or dangling home links', () => {
