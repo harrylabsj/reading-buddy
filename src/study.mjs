@@ -142,10 +142,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
     for (const n of talks.slice().sort(byTime)) walk(n);
     return out;
   }
-  const obsidianPrompt = (title, question) =>
-    question
-      ? `把关于「${question}」的共读思考导出到 Obsidian，先给我看预览再写入。`
-      : `把我和《${title}》的共读思考导出到 Obsidian，先给我看预览再写入。`;
   const discussions = records
     .filter((n) => n.kind === '共读')
     .sort((a, b) => (b.savedAt || b.date).localeCompare(a.savedAt || a.date));
@@ -1291,12 +1287,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
         '接着聊',
         () => ask(`接着聊《${b.title}》${latest?.next ? `：${latest.next}` : ''}`),
         'pill primary',
-      );
-      button(
-        evoActions,
-        '导出这段思考到 Obsidian',
-        () => ask(obsidianPrompt(b.title, latest?.topic)),
-        'pill',
       );
     }
     function section(key) {
@@ -2472,7 +2462,6 @@ export function mountStudy(D, $, el, go, safe, readers) {
     line(detail, t.state + (t.auto ? ' · 同题归组，并非读者确认' : ' · 读者选材'));
     const topicActions = tools(detail);
     button(topicActions, '带去和搭子聊', () => ask(`我想接着聊这个长期问题：${t.question}`), 'pill primary');
-    button(topicActions, '导出到 Obsidian', () => ask(obsidianPrompt(null, t.question)), 'pill');
     const versions = D.topics.filter((x) => x.question === t.question);
     const ids = unique([...versions.flatMap((x) => x.refs), ...t.refs]);
     const evidence = ids.map((id) => refs.get(id)).filter(Boolean);

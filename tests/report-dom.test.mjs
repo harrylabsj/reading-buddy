@@ -1255,9 +1255,7 @@ test('studio: resume card, book evolution timeline, open questions and dual-trac
   assert.match(steps[0].textContent, /初判[\s\S]*最初觉得慢下来会落后/);
   assert.match(steps[1].textContent, /修正[\s\S]*后来认为慢下来反而能看清关键问题/);
   assert.match(steps[1].textContent, /AI 提出的角度：挑一件重要决定延后半天/);
-  clickText(evo, '导出这段思考到 Obsidian');
-  assert.match(get('request-text').value, /导出到 Obsidian，先给我看预览再写入/);
-  assert.doesNotMatch(get('request-text').value, /study preview|reading_weread_/);
+  assert.doesNotMatch(evo.textContent, /导出.*Obsidian/);
 
   tab('topics');
   const openBox = findIn(get('topics'), hasClass('open-questions'));
