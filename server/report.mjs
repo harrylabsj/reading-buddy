@@ -250,6 +250,19 @@ ${rows.join('\n')}
 </main></body></html>`;
 }
 
+// Only unwrap WeRead bookmark links on the report copy. Keep the raw note and its versioned ref intact.
+function unwrapBookmarks(note){
+ const bookmark=/\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\s*\(\s*<?(weread:\/\/bestbookmark\?[^\s<>()]+)>?\s*\)/gi;
+ for(const key of ['quote','thought']){
+   const text=note[key];
+   if(!text?.includes('['))continue;
+   note[key]=text.replace(bookmark,(_,label,url)=>{
+     note.deepLink??=safeLink(url);
+     return label.replaceAll('[插图]','');
+   });
+ }
+}
+
 // This must be ordinary HTML: a host can allow JavaScript but block inline
 // scripts via CSP. In that case even <noscript> stays hidden.
 function workspacePreview({books,notes,days,records,today,primaryBookId},syncedAt){
@@ -295,6 +308,7 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
   if(cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png')return demoCoverUri;
   return embedded.get(id)??null;
  });
+ study.notes.forEach(unwrapBookmarks);
  const hasMaterial=study.books.length||study.records.length||Object.keys(study.days).length;
  if(!includeGrowth){delete study.portraitRefs;delete study.plans;delete study.due;}
  const scoped=reviewProfile(profile,study);
@@ -409,7 +423,7 @@ ${demoLight?`@media(prefers-color-scheme:light){.feature{background:linear-gradi
 <aside class="side" id="workspace-nav" hidden>
 <div class="brand">读书搭子<small>本机阅读报告</small></div>
 <nav aria-label="报告导航">
-${['today|今日阅读|今天','shelf|我的书房|书房','calendar|阅读回顾|回看','notes|笔记|笔记','topics|思考|思考','stats|阅读统计|统计'].map((item,i)=>{const [key,label,short]=item.split('|');return `<button data-tab="${key}"${i===0?' class="active"':''}><span>${label}</span><b>${short}</b></button>`}).join('')}
+${['today|今日阅读|今天','shelf|我的书房|书房','review|阅读复盘|复盘','notes|笔记|笔记','topics|思考|思考','stats|阅读统计|统计'].map((item,i)=>{const [key,label,short]=item.split('|');return `<button data-tab="${key}"${i===0?' class="active"':''}><span>${label}</span><b>${short}</b></button>`}).join('')}
 </nav><p class="foot">本机阅读空间 · 只读快照<br>不自动同步，不上传阅读资料</p>
 </aside>
 <main>
@@ -433,7 +447,7 @@ ${areas.includes('readers')?'<button class="reader-entry" data-tab="readers">读
 <div class="note-list" id="notes-list"></div>
 <button class="load-more" id="notes-more" hidden>再看 50 条</button>
 </details>`}</section>
-<section class="page" id="page-stats"><div id="stats"></div><button class="reader-entry" data-tab="review">按周期复盘 →</button></section>
+<section class="page" id="page-stats"><div id="stats"></div><button class="reader-entry" data-tab="calendar">按日查看阅读日历与笔记 →</button></section>
 ${includeGrowth?`<section class="page" id="page-growth" hidden><div id="growth"></div>
 ${offlineExpert?(hasMaterial?localAgenda(scoped,reviews[0],activity):'')+coachPanel(profile,today)+assetsPanel(profile)+actionPanel(profile,today)+practicePanel(profile,today)+portraitPanel(profile):agendaPanel(profile,{goal:settings.goal,weekly,validWeekly,activity})}
 ${bookmarkPanel(profile,offlineExpert,activity)}
@@ -448,7 +462,9 @@ ${bookmarkPanel(profile,offlineExpert,activity)}
 <button class="load-more" id="shelf-more" hidden>再看 60 本</button>
 </section>
 <section class="page" id="page-notes">
-<div class="intro"><h1>笔记</h1><p id="recent-caption"></p></div>
+<div class="intro"><h1>笔记</h1></div>
+<div class="tabs" id="recent-tabs" role="group" aria-label="笔记类型"></div>
+<p class="count-caption" id="recent-caption" aria-live="polite"></p>
 <div id="recent-sync"></div>
 <div id="recent-notes"></div>
 <button class="load-more" id="recent-more" hidden>下一页</button>
