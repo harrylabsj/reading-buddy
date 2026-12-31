@@ -199,6 +199,46 @@ class ReportIntegrity(TestCase):
             self.assertEqual(err.exception.code, 2)
             send.assert_not_called()
 
+    def test_partial_hours_do_not_hide_dated_notes_or_invent_reading_time(self):
+        dates = [Note(f'2026-{m:02}-03', '句子', '想法') for m in range(1, 13)]
+        books = [Book('今年', 2026, notes=dates, note_count=999),
+                 Book('旧年', 2025, notes=[Note('2025-02-01', '旧句')])]
+        daily = dict(monthly_hours=[None] * 11 + [22.4], total_hours=22.4,
+                     peak_month=12, peak_hours=22.4, partial_hours=True, days_tracked=31)
+        r = generate(books, 2026, self.root, daily=daily)
+        self.assertEqual(r['rhythm']['monthly_notes'], [1] * 12)
+        self.assertEqual(r['rhythm']['monthly_hours'], [None] * 11 + [22.4])
+        html = (self.root / '2026_annual_cognitive_report.html').read_text().split('<script')[0]
+        self.assertIn('每月笔记', html)
+        self.assertIn('仅有 12 月', html)
+        self.assertIn('22.4', html)
+        self.assertEqual(html.count('class="month-mark"'), 12)
+        self.assertNotIn('scroll-snap-type:y mandatory', html)
+        self.assertNotIn('.anim{opacity:0', html)
+
+    def test_notes_only_keep_gaps_and_full_hours_keep_the_time_chart(self):
+        books = [Book('一本书', 2026, notes=[Note('2026-02-02', '划线')])]
+        r = generate(books, 2026, self.root)
+        self.assertEqual(r['rhythm']['monthly_notes'], [None, 1] + [None] * 10)
+        self.assertIsNone(r['rhythm']['total_hours'])
+        path = self.root / '2026_annual_cognitive_report.html'
+        self.assertIn('每月笔记', path.read_text())
+        generate(books, 2026, self.root, daily=dict(monthly_hours=[0] * 12, total_hours=0))
+        self.assertIn('id="rhythm-svg"', path.read_text())
+
+    def test_annual_months_and_read_days_are_not_limited_to_the_daily_cache(self):
+        hours = [4.5, 0, None, 2.0] + [1.0] * 8
+        annual = dict(source='annual_cache', monthly_hours=hours, total_hours=14.5,
+                      annual_read_days=250, days_tracked=31, full_months=[12])
+        generate([], 2026, self.root, daily=annual)
+        html = (self.root / '2026_annual_cognitive_report.html').read_text().split('<script')[0]
+        self.assertIn('250 天', html)
+        self.assertNotIn('31 个记录日', html)
+        self.assertNotIn('高勤月份', html)
+        self.assertIn('2 月 · 0 小时', html)
+        self.assertIn('3 月 · 未记录', html)
+        self.assertEqual(html.split('id="rhythm-svg"')[1].split('</svg>')[0].count('<circle'), 11)
+
     def test_daily_missing_and_zero_are_distinct(self):
         from src.sources import load_daily_reports
         for i, detail in enumerate(['累计阅读时长：2小时', '阅读时长：未知', '阅读时长：25小时', '阅读时长：0分钟'], 1):

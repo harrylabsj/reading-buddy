@@ -1179,6 +1179,8 @@ test('annual sync is one opt-in call and a cache-only report cannot backfill mis
   const html=readFileSync(result.path,'utf8');
   const data=JSON.parse(html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(data.rhythm.monthly_hours.slice(0,2),[0.5,null]);
+  assert.equal(data.rhythm.annual_read_days,5);
+  assert.match(html,/<strong>5 天<\/strong><span>有效阅读天数/);
   assert.equal(report(2023).state,'empty');
   const file=join(dir,readdirSync(dir).find(n=>/^profile-[a-f0-9]{20}\.json$/.test(n)));
   assert.doesNotMatch(readFileSync(file,'utf8'),/never-cache/);

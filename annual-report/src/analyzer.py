@@ -370,7 +370,9 @@ def analyze(books,year=2026,source='本地记录',lookup=None,daily=None,templat
         lead = f'记录中有 {len(current)} 本书。如果要选一页重温被好故事滋养的感觉，你会翻到哪里？'
     else:
         lead = f'本地记录涉及 {len(current)} 本书，其中 {len(layers[0])} 本按规则归入深读层；新年小建议：继续保持深耕，也留一点时间给轻松的闲书。'
-    rhythm = build_rhythm(active, year, daily)
+    # Dated entries, not lifetime note counts. Never infer hours from note activity.
+    counts = Counter(int(n.date[5:7]) for b in active for n in b.notes if n.date.startswith(f'{year}-'))
+    rhythm = dict(build_rhythm(active, year, daily), monthly_notes=[counts.get(m) for m in range(1, 13)])
     close = []
     if light:
         for b in active:

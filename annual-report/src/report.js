@@ -58,7 +58,6 @@ function trimText(s, n) {
 }
 
 // 一页一页翻页引擎
-const deck = $('#deck');
 const slides = $$('.slide');
 const totalSlides = slides.length;
 let activeSlide = 0;
@@ -109,28 +108,25 @@ function goTo(idx) {
   const target = Math.max(0, Math.min(totalSlides - 1, idx));
   slides[target].scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
-if ('IntersectionObserver' in window) {
-  const io = new IntersectionObserver(entries => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.55) {
-        const idx = slides.indexOf(entry.target);
-        if (idx >= 0) setSlideState(idx);
-      }
-    });
-  }, { root: deck, threshold: [0.55, 0.75] });
-  slides.forEach(s => io.observe(s));
+// Track the page crossing the viewport, even when a long page is taller than the pane.
+function updateSlide() {
+  const probe = Math.min(window.innerHeight * 0.4, 240);
+  const idx = slides.findIndex(s => s.getBoundingClientRect().bottom > probe);
+  if (idx >= 0 && idx !== activeSlide) setSlideState(idx);
 }
+window.addEventListener('scroll', updateSlide, { passive: true });
+window.addEventListener('resize', updateSlide);
 setSlideState(0);
 
 $('#prev-slide').onclick = () => goTo(activeSlide - 1);
 $('#next-slide').onclick = () => goTo(activeSlide + 1);
-$$('[data-next]').forEach(b => (b.onclick = () => goTo(activeSlide + 1)));
+$$('[data-next]').forEach(b => (b.onclick = () => goTo(slides.indexOf(b.closest('.slide')) + 1)));
 $$('[data-go]').forEach(b => (b.onclick = () => goTo(Number(b.dataset.go))));
 window.addEventListener('keydown', e => {
   if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
-  if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'ArrowRight') {
+  if (e.key === 'ArrowRight') {
     e.preventDefault(); goTo(activeSlide + 1);
-  } else if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'ArrowLeft') {
+  } else if (e.key === 'ArrowLeft') {
     e.preventDefault(); goTo(activeSlide - 1);
   }
 });
@@ -224,30 +220,6 @@ r.layers.forEach((list, i) => {
   });
 });
 $('#layers').children[Math.max(0, r.layers.findIndex(l => l.length))].click();
-
-/* ========== P01b 月度阅读心律：12 个月流光面积曲线 SVG ========== */
-if ($('#rhythm-svg') && r.rhythm) {
-  const rh = svg('#rhythm-svg', 380, 198);
-  const hrs = r.rhythm.monthly_hours || Array(12).fill(0);
-  const maxH = Math.max(1, ...hrs);
-  const pts = hrs.map((h, i) => [28 + i * 29.4, 152 - (h / maxH) * 106, h]);
-  // End each segment at a missing month; never turn a gap into a zero.
-  const lineD = pts.map(([x, y, h], i) => h == null ? '' :
-    `${hrs[i - 1] == null ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
-  rh('path', { d: lineD, fill: 'none', stroke: '#2B6B5F', 'stroke-width': 2.6, 'stroke-linejoin': 'round' });
-  pts.forEach(([x, y, h], i) => {
-    rh('line', { x1: x.toFixed(1), y1: 30, x2: x.toFixed(1), y2: 152, stroke: 'rgba(136,115,88,0.12)', 'stroke-dasharray': '2 4' });
-    const isPeak = r.rhythm.peak_month === i + 1;
-    if (h != null) {
-      if (isPeak) rh('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 11, fill: '#D49A52', 'fill-opacity': '0.28' });
-      rh('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: isPeak ? 5 : 3.4, fill: isPeak ? '#B74D3E' : '#2B6B5F', stroke: '#FAF7F1', 'stroke-width': 1.5 });
-      if (isPeak || h === 0 || h >= maxH * 0.55) {
-        rh('text', { x: x.toFixed(1), y: (y - 10).toFixed(1), fill: isPeak ? '#B74D3E' : '#4B5955', style: 'font:600 10px Georgia,serif' }, h + 'h');
-      }
-    }
-    rh('text', { x: x.toFixed(1), y: 172, fill: '#7E8A85', style: 'font-size:10px' }, (i + 1) + '月');
-  });
-}
 
 /* ========== P02 烂尾博物馆：书脊山脉进度谱 SVG ========== */
 if ($('#mountain-svg') && r.exhibits.length) {
@@ -720,3 +692,6 @@ function draw(i) {
 r.cards.forEach(([t], i) => button($('#tabs'), t, () => draw(i)));
 draw(0);
 $('#png').onclick = () => canvas.toBlob(blob => { if (blob) download(r.year + '_' + r.cards[current][0] + '.png', blob); }, 'image/png');
+
+document.documentElement.classList.add('interactive');
+updateSlide();

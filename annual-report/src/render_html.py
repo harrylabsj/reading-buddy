@@ -9,6 +9,35 @@ from .render_markdown import STEPS
 ROOT = Path(__file__).parent
 
 
+def monthly_plot(values, title, unit):
+    """Pre-render the curve so restrictive HTML previews need no script to show the data."""
+    peak = max(x for x in values if x is not None)
+    peak_index = values.index(peak)
+    path, marks = [], []
+    for i, value in enumerate(values):
+        x = 25 + i * 30
+        caption = f'{i + 1} 月 · {value} {unit}' if value is not None else f'{i + 1} 月 · 未记录'
+        dot = ''
+        if value is not None:
+            y = round(153 - 108 * value / (peak or 1), 2)
+            cmd = 'M' if i == 0 or values[i - 1] is None else 'L'
+            path.append(f'{cmd}{x} {y}')
+            dot = f'<circle cx="{x}" cy="{y}" r="5"/>'
+            if i == peak_index and peak:
+                dot += f'<text x="{x}" y="{y - 14}" font-weight="bold">{value}</text>'
+        marks.append(
+            f'<g class="month-mark" tabindex="0" aria-label="{caption}">'
+            f'<rect x="{x - 15}" width="30" height="185" fill="transparent"/>'
+            f'<path d="M{x} 25 V153" stroke="currentColor" stroke-dasharray="2 4"/>'
+            f'{dot}<text x="{x}" y="175">{i + 1}</text>'
+            f'<text class="month-tip" x="190" y="16">{caption}</text></g>'
+        )
+    return (f'<div class="canvas-stage monthly-plot anim"><h3>{title}</h3>'
+            f'<svg id="rhythm-svg" viewBox="0 0 380 190" role="group" aria-label="{title}">'
+            f'<path d="{" ".join(path)}" stroke="var(--curve)" stroke-width="2.5" fill="none"/>'
+            f'{"".join(marks)}</svg></div>')
+
+
 def render(r, a):
     image = base64.b64encode((ROOT / 'cover.png').read_bytes()).decode()
     css = (ROOT / 'style.css').read_text(encoding='utf8')
@@ -95,11 +124,47 @@ def render(r, a):
     # 新增独立页：月度阅读心律（第一幕下篇）
     hours = rh.get('total_hours')
     hours_txt = f'{hours}h' if hours is not None else '时长未记录'
-    hours_label = '部分记录有时长' if rh.get('partial_hours') else '记录期投入'
-    peak_txt = f'{rh["peak_month"]} 月 ({rh["peak_hours"]}h)' if rh.get('peak_month') else '暂无记录'
-    chart = '<div class="canvas-stage anim"><div id="rhythm-svg"></div></div>' if hours is not None else ''
-    full_txt = '、'.join(f'{m}月' for m in rh.get('full_months', [])) or '暂无记录'
-    milestone_note = f'统计区间：{rh.get("range", str(y))}，覆盖 {rh.get("days_tracked", 0)} 个记录日。缺失月份不计作零。'
+    monthly = rh['monthly_hours']
+    counts = rh['monthly_notes']
+    measured = [m for m, h in enumerate(monthly, 1) if h is not None]
+    note_months = sum(n is not None for n in counts)
+    annual = rh.get('source') == 'annual_cache'
+    hours_label = '全年时长（含听书）' if annual else '已记录时长'
+    peak_txt = f'{rh["peak_month"]} 月 · {rh["peak_hours"]}h' if rh.get('peak_month') else '暂无记录'
+    peak_label = '时长最高'
+    full_label = '有效阅读天数' if annual else '高勤月份'
+    if annual:
+        full_txt = f'{rh["annual_read_days"]} 天' if rh.get('annual_read_days') is not None else '未记录'
+    else:
+        full_txt = '、'.join(f'{m}月' for m in rh.get('full_months', [])) or '暂无记录'
+    chart = ''
+    if len(measured) < 2 and note_months > len(measured):
+        peak = max(n for n in counts if n is not None)
+        peak_txt = f'{counts.index(peak) + 1} 月 · {peak} 条'
+        peak_label = '笔记最多'
+        chart = monthly_plot(counts, '每月笔记 · 条（含划线和想法）', '条')
+    elif measured:
+        chart = monthly_plot(monthly, '每月阅读时长 · 小时', '小时')
+    if measured or note_months:
+        rows = ''.join(f'<tr><th scope="row">{i} 月</th><td>{n if n is not None else "—"}</td>'
+                       f'<td>{h if h is not None else "—"}</td></tr>'
+                       for i, (n, h) in enumerate(zip(counts, monthly), 1))
+        chart += ('<details class="monthly-data anim"><summary>逐月明细 · — 表示未记录</summary>'
+                  '<table><thead><tr><th>月份</th><th>笔记（条）</th><th>时长（小时）</th></tr></thead>'
+                  f'<tbody>{rows}</tbody></table></details>')
+    if annual and len(measured) == 12:
+        coverage = f'{y} 年 1–12 月 · 微信读书年度统计（含听书）'
+    elif len(measured) == 1:
+        coverage = f'本地仅有 {measured[0]} 月的时长记录，不能代表全年。'
+    elif not measured:
+        coverage = '本地没有逐月时长记录。'
+    else:
+        coverage = f'本地有 {len(measured)} 个月的时长记录。'
+    milestone_note = '笔记按本地记录日期统计，含划线和想法。' if note_months else ''
+    if len(measured) < 12:
+        milestone_note += '缺失月份不计作零。'
+    if not annual and rh.get('days_tracked'):
+        milestone_note += f'记录区间：{rh.get("range", str(y))}，含 {rh["days_tracked"]} 个记录日。'
     if rh.get('cum_hours'):
         milestone_note += f'累计阅读 {rh["cum_hours"]} 小时。'
     if rh.get('cum_finished'):
@@ -109,14 +174,14 @@ def render(r, a):
     if rh.get('cum_notes'):
         milestone_note += f'累计笔记 {rh["cum_notes"]} 条。'
     s1b_content = (
-        f'<p class="poetic anim">阅读不是匀速直线，而是有峰谷、有冲刺、也有主动松弛的生命心律。</p>'
+        f'<p class="poetic anim">{escape(coverage)}</p>'
         f'{chart}'
         f'<div class="rhythm-kpis anim">'
         f'<div class="rhythm-kpi"><strong>{hours_txt}</strong><span>{hours_label}</span></div>'
-        f'<div class="rhythm-kpi"><strong>{escape(peak_txt)}</strong><span>已记录最高峰</span></div>'
-        f'<div class="rhythm-kpi"><strong>{escape(full_txt)}</strong><span>高勤月份</span></div>'
+        f'<div class="rhythm-kpi"><strong>{escape(peak_txt)}</strong><span>{peak_label}</span></div>'
+        f'<div class="rhythm-kpi"><strong>{escape(full_txt)}</strong><span>{full_label}</span></div>'
         f'</div>'
-        f'<div class="notes-strip anim"><div>{escape(milestone_note)}</div></div>'
+        + (f'<div class="notes-strip anim"><div>{escape(milestone_note)}</div></div>' if milestone_note else '')
     )
     s1b = slide('s1b', 't-1', '第一幕 · 收获与厚度', '<h2><i>01</i>月度阅读心律</h2>', s1b_content)
 
@@ -157,7 +222,7 @@ def render(r, a):
     # 模块 03（上）：思想大陆漂移史 · 12 个月水彩河流图（已获赞，精修保留）
     highs = ''.join(f'<div>{escape(x)}</div>' for x in r['high'])
     s3_content = (
-        f'<p class="caption anim">河宽由阅读天数与笔记密度绘成。轻触或悬停任意月份，回看当时的变化。</p>'
+        f'<p class="caption anim"><span class="interactive-hint">河宽由阅读天数与笔记密度绘成。轻触或悬停任意月份，回看当时的变化。</span></p>'
         f'<div class="canvas-stage anim"><div id="river"></div></div>'
         f'<div id="legend" class="anim"></div>'
         f'<p id="tip" class="anim" aria-live="polite"></p>'
@@ -177,6 +242,7 @@ def render(r, a):
 
     # 模块 04：双星引力圆桌图 SVG + 诗集内页引文
     s4_content = (
+        f'<div class="preview-only notes-strip">{paragraphs(r["table"][0], "poetic") if r["table"] else "暂无可对照的笔记。"}</div>'
         f'<div class="text-tabs anim" id="debate-tabs"></div>'
         f'<div class="canvas-stage anim"><div id="roundtable-svg"></div></div>'
         f'<div id="debate-stage" class="anim" style="display:flex;flex-direction:column;gap:8px"></div>'
@@ -198,7 +264,7 @@ def render(r, a):
     # 模块 06：水彩星盘迷雾星云 SVG + 花瓣式四脑区均衡图 SVG
     scans = ''.join(f'<div>{escape(x)}</div>' for x in r['scan'][:2])
     s6_content = (
-        f'<p class="caption anim">中央是你今年已经点亮的闪耀领土，轻触外圈任意星云，收获一条新年阅读小建议。</p>'
+        f'<p class="caption anim"><span class="interactive-hint">中央是你今年已经点亮的闪耀领土，轻触外圈任意星云，收获一条新年阅读小建议。</span></p>'
         f'<div class="canvas-stage anim"><div id="fog-svg"></div></div>'
         f'<div class="canvas-stage anim"><div id="radar"></div></div>'
         f'<div class="notes-strip anim">{scans}</div>'
@@ -207,9 +273,10 @@ def render(r, a):
 
     # 模块 07：三阶云梯路径 SVG + 点亮星芒印章（无原生 checkbox）
     s7_content = (
+        f'<div class="preview-only notes-strip">{paragraphs([v["reason"] + " · " + "、".join(v["books"]) for v in r["fog"].values()], "poetic")}</div>'
         f'<p id="route-reason" class="poetic anim"></p>'
         f'<div class="canvas-stage anim"><div id="ladder-svg"></div></div>'
-        f'<div class="anim" style="display:flex;flex-direction:column;gap:8px">'
+        f'<div class="anim wish-picker">'
         f'<p class="caption">点亮 1–2 颗 {r["year"] + 1} 新年愿望星芒，定制你的 Q1 轻松书单：</p>'
         f'<div class="star-picks" id="star-picks"></div>'
         f'<p id="status" class="caption" aria-live="polite" style="color:var(--jade);font-weight:600"></p>'
@@ -232,6 +299,7 @@ def render(r, a):
 
     # 模块 09：东方水彩画册级 1500×2000 分享海报
     s9_content = (
+        f'<div class="preview-only notes-strip">{paragraphs(r["cards"][0], "poetic")}</div>'
         f'<div class="poster-wrap anim">'
         f'<div class="text-tabs" id="tabs"></div>'
         f'<canvas width="1500" height="2000" aria-label="分享卡预览"></canvas>'

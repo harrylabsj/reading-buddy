@@ -59,7 +59,7 @@ def run(req):
                      monthly_hours=[None if sec is None else round(sec/3600, 1) for sec in months],
                      peak_month=peak+1 if months[peak] else None,
                      peak_hours=round((months[peak] or 0)/3600, 1),
-                     partial_hours=False, range=str(year), days_tracked=len(req['days']))
+                     partial_hours=False, range=str(year), annual_read_days=annual['readDays'])
         source += f" · 微信读书年度统计缓存 {annual['syncedAt'][:10]}（含听书）"
         if annual['readDays'] is not None:
             source += f" · 有效阅读 {annual['readDays']} 天"
