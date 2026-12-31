@@ -27,7 +27,21 @@ export const topicSchema = z
     next: text.optional(),
   })
   .strict();
+export const dialogueChoices = {
+  thought: ['我依然认同', '我的看法变了', '还没想好'],
+  quote: ['今天我认同', '今天我有不同看法', '还没想好'],
+};
+const dialogue = z
+  .object({
+    ref,
+    originalDate: z.iso.date(),
+    stance: z.enum([...new Set(Object.values(dialogueChoices).flat())]),
+    reply: text,
+    letter: text.optional(),
+  })
+  .strict();
 export const annotations = z.discriminatedUnion('kind', [
+  dialogue.extend({ kind: z.literal('dialogue') }),
   z.object({ kind: z.literal('topic'), topic: topicSchema }).strict(),
   z.object({ kind: z.enum(['star', 'exclude']), ref, on: z.boolean() }).strict(),
   z
@@ -75,6 +89,10 @@ export const studySchema = z.object({
   topics: z
     .array(topicSchema.extend({ date: z.iso.date() }))
     .max(1000)
+    .default([]),
+  dialogues: z
+    .array(dialogue.extend({ date: z.iso.date(), title: z.string().max(1000) }))
+    .max(10000)
     .default([]),
   star: z.array(ref).max(10000).default([]),
   exclude: z.array(ref).max(20000).default([]),

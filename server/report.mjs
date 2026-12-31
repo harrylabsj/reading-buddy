@@ -1,4 +1,4 @@
-import {studyData,reviewProfile} from './study.mjs';
+import {studyData,reviewProfile,thoughtTrails} from './study.mjs';
 import {mountStudy} from '../src/study.mjs';
 import {studyStyles} from '../src/study-styles.mjs';
 import {reviewLabels,reviewPeriods,reviewStats,coverageText} from './review-period.mjs';
@@ -108,7 +108,7 @@ function agendaPanel(profile,{goal,weekly,validWeekly,activity}){
 }
 
 export function reportAreas(profile,{offlineExpert=false,mode='live'}={}) {
- const areas=['today','shelf','notes','readers','review','calendar','topics','stats','growth'];
+ const areas=['today','shelf','notes','readers','review','calendar','topics','stats'];
  if(!offlineExpert)return areas;
  return areas.filter(area=>{
    if(!profile.snapshot&&!profile.study&&!profile.cards.length&&!profile.bookmarkEntries?.length&&!profile.readerDiscoveries?.length&&!profile.annualStats?.length)return ['today','review'].includes(area);
@@ -255,7 +255,7 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const activity=bookmarkActivity(profile.bookmarkEntries??[],settings.timeZone);
  const localNotice=snapshot?'已有备份快照 · '+beijingTime(snapshot.syncedAt)+'。补充新材料可贴摘录或导入自己的读书搭子备份。':profile.study?.books.length?'含本机导入的 Markdown，不自动更新原笔记。':'本机共读 · 可随时在对话里补充摘录。';
  const noticeAtBottom=mode==='live'&&!syncError;
- const notice=`<div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，展示虚构书籍和笔记。':offlineExpert?localNotice:`数据更新于 ${snapshot?.syncedAt?beijingTime(snapshot.syncedAt):'尚未同步'}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`} 页面为只读快照；需要最新内容时，让读书搭子“更新我的阅读工作台”。${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${!offlineExpert&&(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${offlineExpert&&snapshot?.warnings?.length?'<br>这份备份可能不完整，仅展示已载入的资料。':(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>`;
+ const notice=`<div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，书籍和笔记均为虚构。':offlineExpert?localNotice:`数据更新于 ${snapshot?.syncedAt?beijingTime(snapshot.syncedAt):'尚未同步'}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`}${mode==='demo'?'':' 需要最新内容时，让读书搭子“更新我的阅读工作台”。'}${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${!offlineExpert&&(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${offlineExpert&&snapshot?.warnings?.length?'<br>这份备份可能不完整，仅展示已载入的资料。':(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>`;
  const demoCoverUri=mode==='demo'?assetDataUri('demo-book'):null;
  const demoLight=mode==='demo'?assetDataUri('reading-light'):null;
  const study=studyData(profile,cover=>cover==='/assets/demo-book.jpg'||cover==='/assets/demo-book.png'?demoCoverUri:null);
@@ -271,7 +271,7 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const weekly=snapshot?.weekly,monthly=snapshot?.monthly,validWeekly=weekly?.end===today&&(!offlineExpert||weekly.start===weeklyReview?.range.start),validMonthly=monthly?.end===today&&(!offlineExpert||monthly.start===monthlyReview?.range.start);
  const discoveries=profile.readerDiscoveries?.length?profile.readerDiscoveries:(mode==='demo'?[demoReaders()]:[]);
  const data={offlineExpert,historical,readers:discoveries.map(s=>({id:s.id,title:s.title,query:s.query,fetchedAt:s.fetchedAt,coverage:s.coverage,demo:s.demo,views:Object.fromEntries(['popular','resonance','perspective'].map(v=>[v,readerView(s,v).map(c=>({...c,url:s.demo?null:safeLink(c.url)}))]))})),mode,today,settings:{goal:settings.goal},primaryBookId:settings.primaryBookId,
-  ...study,weekStart:periodRange(today).start,
+  ...study,thinking:thoughtTrails(study.notes,today),weekStart:periodRange(today).start,
   weekly:weekly?{start:weekly.start,end:weekly.end,totalSeconds:weekly.totalSeconds,readDays:weekly.readDays,days:weekly.days,fetchedAt:weekly.fetchedAt,valid:validWeekly}:null,
   monthly:monthly?{start:monthly.start,end:monthly.end,totalSeconds:monthly.totalSeconds,readDays:monthly.readDays,days:monthly.days,fetchedAt:monthly.fetchedAt,valid:validMonthly}:null,
   cards:(profile.cards||[]).filter(c=>c.kind!=='card').map(c=>({title:c.title,body:c.body,kind:c.reviewPeriod??c.kind,updatedAt:c.updatedAt}))};
@@ -368,12 +368,12 @@ ${demoLight?`@media(prefers-color-scheme:light){.feature{background:linear-gradi
 <aside class="side">
 <div class="brand">读书搭子<small>本机阅读报告</small></div>
 <nav aria-label="报告导航">
-${['today|今日阅读|今天','shelf|我的书房|书房','calendar|阅读回顾|回看','notes|笔记与收藏|笔记','topics|主题思考|主题','stats|阅读统计|统计','growth|我的成长|成长'].map((item,i)=>{const [key,label,short]=item.split('|');return `<button data-tab="${key}" class="${i===0?'active ':''}${i>4?'secondary':''}"><span>${label}</span><b>${short}</b></button>`}).join('')}
+${['today|今日阅读|今天','shelf|我的书房|书房','calendar|阅读回顾|回看','notes|笔记|笔记','topics|思考|思考','stats|阅读统计|统计'].map((item,i)=>{const [key,label,short]=item.split('|');return `<button data-tab="${key}" class="${i===0?'active ':''}${i>4?'secondary':''}"><span>${label}</span><b>${short}</b></button>`}).join('')}
 </nav><p class="foot">本机阅读空间 · 只读快照<br>不自动同步，不上传阅读资料</p>
 </aside>
 <main>
 ${noticeAtBottom?'':notice}
-<header class="desk"><span>${esc(today)} · ${mode==='demo'?'虚构示例':'私人书房'}</span><input type="search" id="global" aria-label="全局搜索" placeholder="搜索书名、想法、问题…"><button data-tab="stats">统计</button><button data-tab="growth">成长</button></header>
+<header class="desk"><span>${esc(today)} · ${mode==='demo'?'虚构示例':'私人书房'}</span><input type="search" hidden autocomplete="off" id="global" aria-label="全局搜索" placeholder="搜索书名、想法、问题…"><button data-tab="stats">统计</button></header>
 <div id="search-results" class="sheet" hidden></div>
 <section class="page active" id="page-today">
 <div id="home"></div>
@@ -383,21 +383,27 @@ ${!hasMaterial&&offlineExpert?localAgenda(scoped,reviews[0],activity):''}
 <section class="page" id="page-book"><div id="archive"></div></section>
 <section class="page" id="page-topics"><div id="topics"></div></section>
 <section class="page" id="page-stats"><div id="stats"></div><button class="reader-entry" data-tab="review">按周期复盘 →</button></section>
-<section class="page" id="page-growth"><div id="growth"></div>
+<section class="page" id="page-growth" hidden><div id="growth"></div>
 ${offlineExpert?(hasMaterial?localAgenda(scoped,reviews[0],activity):'')+coachPanel(profile,today)+assetsPanel(profile)+actionPanel(profile,today)+practicePanel(profile,today)+portraitPanel(profile):agendaPanel(profile,{goal:settings.goal,weekly,validWeekly,activity})}
 ${bookmarkPanel(profile,offlineExpert,activity)}
 </section>
 <section class="page" id="page-share"><div id="share"></div></section>
 <section class="page" id="page-shelf">
 <div class="intro"><h1>我的书房</h1><p>共 ${study.books.length} 本书${snapshot?.totals?.albums?` · 另有 ${esc(snapshot.totals.albums)} 个有声书/专辑（不展开）`:''}${snapshot?.totals?.articles?' · 1 个文章收藏入口（不展开）':''}</p></div>
-<div class="toolbar"><div class="tabs" id="shelf-tabs">${['all|全部','reading|继续阅读','unread|未开始','finished|已读完'].map(s=>{const[id,label]=s.split('|');return `<button data-shelf="${id}" class="${id==='all'?'active':''}">${label}</button>`}).join('')}</div><label class="search">搜索 <input id="shelf-search" placeholder="书名或作者" aria-label="搜索书名或作者"></label></div>
+<div class="toolbar"><div class="tabs" id="shelf-tabs">${['all|全部','reading|继续阅读','unread|未开始','finished|已读完'].map(s=>{const[id,label]=s.split('|');return `<button data-shelf="${id}" class="${id==='all'?'active':''}">${label}</button>`}).join('')}</div><label class="search" hidden>搜索 <input autocomplete="off" id="shelf-search" placeholder="书名或作者" aria-label="搜索书名或作者"></label></div>
 <div class="tools" id="shelf-options"></div><p class="count-caption" id="shelf-count"></p>
 <div class="book-grid" id="shelf-grid"></div>
+<div id="shelf-pick" aria-live="polite" hidden></div>
 <button class="load-more" id="shelf-more" hidden>再看 60 本</button>
 </section>
 <section class="page" id="page-notes">
-<div class="intro"><h1>笔记与收藏</h1><p>已载入 ${study.notes.length} 条划线与想法${snapshot?.totals?.notes!=null?` · 笔记总数 ${esc(snapshot.totals.notes)}（含微信读书书签数量）`:''}</p></div>
-<div class="toolbar"><label class="search">搜索 <input id="notes-search" placeholder="笔记内容" aria-label="搜索笔记"></label><select id="notes-book" aria-label="按书籍筛选"></select></div>
+<div class="intro"><h1>笔记</h1><p id="recent-caption"></p></div>
+<div id="recent-notes"></div>
+</section>
+<section class="page" id="page-materials">
+<button class="book-link" id="back-to-thinking">‹ 回到思考</button>
+<div class="intro"><h1>选择材料</h1><p>已载入 ${study.notes.length} 条划线与想法${snapshot?.totals?.notes!=null?` · 笔记总数 ${esc(snapshot.totals.notes)}（含微信读书书签数量）`:''}</p></div>
+<div class="toolbar"><label class="search" hidden>搜索 <input autocomplete="off" id="notes-search" placeholder="笔记内容" aria-label="搜索笔记"></label><select id="notes-book" aria-label="按书籍筛选"></select></div>
 <div id="note-options" class="tools"></div>
 ${areas.includes('readers')?'<button class="reader-entry" data-tab="readers">读友观点 →</button>':''}
 <p class="count-caption" id="notes-count"></p>
@@ -427,11 +433,11 @@ ${reviews.map(localReviewPanel).join('')}
 <div class="panel"><h2>已保存的复盘</h2><div id="rv-cards"></div></div>
 </section>
 <section id="handoff" class="sheet" hidden><h2>交给读书搭子</h2><p>只读预览，尚未保存。核对后复制到对话，确认写入后重新生成工作台。</p><textarea readonly id="request-text" aria-label="对话请求"></textarea><button id="copy-request" class="pill">复制请求</button><button class="pill" id="dismiss-request">关闭</button></section>
-<footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>此报告为只读快照：页内的搜索、筛选与切换只影响显示，不会修改或上传任何数据；需要更新数据或保存卡片时，${offlineExpert?'可在对话里补充摘录、选择备份或确认保存。':'请在 WorkBuddy 中让读书搭子同步或保存。'}<br>${mode==='demo'?'示例报告的插图与封面完全内嵌，打开时不会产生任何外部网络请求。':'书封在本机排版。仅主动打开原文时离开工作台。'}</footer>
+<footer>读书搭子 · 本机阅读报告 · 生成于 ${beijingTime(generatedAt)}<br>只读快照，不自动同步或上传。${mode==='demo'?'示例插图与封面已内嵌。':'保存内容请回到对话确认。'}</footer>
 ${noticeAtBottom?notice:''}
 </main>
 </div>
-<noscript><p class="notice">此报告的搜索与筛选需要浏览器脚本支持；数据本身已完整保存在生成它的本机。</p></noscript>
+<noscript><p class="notice">此报告的筛选与切换需要浏览器脚本支持；数据本身已完整保存在生成它的本机。</p></noscript>
 <script>window.__READING_REPORT__=${jsonForScript(data)};</script>
 <script>
 (function(){
