@@ -7,7 +7,7 @@
 | 形态 | 本地版本 | 能力与入口 |
 | --- | --- | --- |
 | Node 核心 | 1.1.0 | `package.json`；本地 HTTP 开发预览、MCP 服务和内嵌应用 |
-| 双模式专家（含内置 Skill） | 2.5.1 | `experts/reading-buddy-expert/`；摘录共读、私人教练、实践、书评、本地年度认知年鉴和讨论回顾，按需直连微信读书 |
+| 双模式专家（含内置 Skill） | 2.6.0 | `experts/reading-buddy-expert/`；摘录共读、私人教练、实践、书评、本地年度认知年鉴和讨论回顾，按需直连微信读书 |
 | 独立 Skill | 0.9.2 | `skills/reading-buddy/`；本地 CLI、按需同步、阅读工作台与公开想法对读 |
 | 新构建连接器 | 0.3.0 | `npm run package:connector` → `dist/connector/`；stdio、凭证表单、交互看板和任务工具 |
 | 历史连接器 | 0.2.0 | `workbuddy/`；仓库保留的预构建包，不随源码自动更新 |
