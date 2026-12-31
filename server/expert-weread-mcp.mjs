@@ -228,25 +228,21 @@ server.registerTool(
     });
   },
 );
-const uiActionInput = z.discriminatedUnion('operation', [
-  z.object({ operation: z.literal('refresh'), mode: z.enum(['live', 'demo']).default('live') }).strict(),
-  z.object({ operation: z.literal('sync-basic') }).strict(),
-  z.object({ operation: z.literal('cache-covers') }).strict(),
-  z
-    .object({
-      operation: z.literal('sync-notes'),
-      bookId: z.string().regex(/^[a-zA-Z0-9_-]{1,120}$/),
-    })
-    .strict(),
-  z
-    .object({
-      operation: z.literal('toggle-star'),
-      ref: z.string().regex(/^[a-f0-9]{64}$/),
-      on: z.boolean(),
-      mode: z.enum(['live', 'demo']).default('live'),
-    })
-    .strict(),
-]);
+const uiActionInput = z
+  .object({
+    operation: z.enum(['refresh', 'sync-basic', 'cache-covers', 'sync-notes', 'toggle-star']),
+    mode: z.enum(['live', 'demo']).optional(),
+    bookId: z
+      .string()
+      .regex(/^[a-zA-Z0-9_-]{1,120}$/)
+      .optional(),
+    ref: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    on: z.boolean().optional(),
+  })
+  .strict();
 server.registerTool(
   'reading_workspace_action',
   {
@@ -256,8 +252,11 @@ server.registerTool(
     _meta: { ui: { visibility: ['app'] } },
   },
   (input) => {
-    const mode = 'mode' in input ? input.mode : lastWorkspaceMode;
+    const mode = input.mode ?? lastWorkspaceMode;
     const uiError = (message) => ({ isError: true, content: [{ type: 'text', text: message }] });
+    if (input.operation === 'sync-notes' && !input.bookId) return uiError('缺少要同步的书籍编号');
+    if (input.operation === 'toggle-star' && (!input.ref || typeof input.on !== 'boolean'))
+      return uiError('缺少金句收藏参数');
     let summary = '工作台已刷新';
     if (input.operation === 'refresh') {
       lastWorkspaceMode = mode;

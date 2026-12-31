@@ -1377,4 +1377,21 @@ test('one saved publisher launcher follows signed releases without trusting a re
  install('2.6.10');assert.equal(start().stdout.trim(),'2.6.10');
  install('2.7.0',generateKeyPairSync('ed25519').privateKey);
  const stopped=start();assert.notEqual(stopped.status,0);assert.equal(stopped.stdout,'');assert.match(stopped.stderr,/完整性/);
+ const unpacked=join(dir,'sandbox-unpacked');
+ const prefix='skills/reading-buddy-local/scripts/';
+ mkdirSync(join(unpacked,prefix),{recursive:true});mkdirSync(join(unpacked,'.codebuddy-plugin'));
+ writeFileSync(join(unpacked,'.codebuddy-plugin/plugin.json'),JSON.stringify({name,version:'3.0.1'}));
+ const hashes={};
+ for(const path of ['reading-weread.mjs',prefix+'reading-buddy.mjs',prefix+'weread.mjs']){
+  const bytes="console.log('sandbox-3.0.1');";writeFileSync(join(unpacked,path),bytes);
+  hashes[path]=createHash('sha256').update(bytes).digest('hex');
+ }
+ const signature=sign(null,Buffer.from(JSON.stringify({name,version:'3.0.1',hashes})),issuer.privateKey).toString('base64');
+ writeFileSync(join(unpacked,'expert-integrity.json'),JSON.stringify({hashes,signature}));
+ const missingConfig=join(dir,'no-workbuddy-dir');
+ const fromCwd=spawnSync(process.execPath,['-e',saved],{cwd:unpacked,env:{WORKBUDDY_CONFIG_DIR:missingConfig},encoding:'utf8'});
+ assert.equal(fromCwd.status,0,fromCwd.stderr);assert.equal(fromCwd.stdout.trim(),'sandbox-3.0.1');
+ writeFileSync(join(unpacked,'reading-weread.mjs'),"console.log('tampered');");
+ const tamperedCwd=spawnSync(process.execPath,['-e',saved],{cwd:unpacked,env:{WORKBUDDY_CONFIG_DIR:missingConfig},encoding:'utf8'});
+ assert.notEqual(tamperedCwd.status,0);assert.match(tamperedCwd.stderr,/完整性/);
 });

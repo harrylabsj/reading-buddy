@@ -75,13 +75,26 @@ test('expert MCP exposes reading_open_workspace and ui://reading-buddy/workspace
     },
   ]);
 
-  const openTool = responses.get(2).result.tools.find((t) => t.name === 'reading_open_workspace');
+  const tools = responses.get(2).result.tools;
+  for (const t of tools) {
+    assert.equal(t.inputSchema?.type, 'object', `${t.name} inputSchema must have type "object"`);
+    assert.ok(t.inputSchema?.properties && typeof t.inputSchema.properties === 'object', `${t.name} must expose properties`);
+  }
+
+  const openTool = tools.find((t) => t.name === 'reading_open_workspace');
   assert.ok(openTool, 'reading_open_workspace should be registered');
   assert.equal(openTool._meta?.ui?.resourceUri, 'ui://reading-buddy/workspace.html');
 
-  const actionTool = responses.get(2).result.tools.find((t) => t.name === 'reading_workspace_action');
+  const actionTool = tools.find((t) => t.name === 'reading_workspace_action');
   assert.ok(actionTool, 'reading_workspace_action should be registered');
   assert.deepEqual(actionTool._meta?.ui?.visibility, ['app']);
+  assert.deepEqual(Object.keys(actionTool.inputSchema.properties).sort(), [
+    'bookId',
+    'mode',
+    'on',
+    'operation',
+    'ref',
+  ]);
 
   const callResult = JSON.parse(responses.get(3).result.content[0].text);
   assert.equal(callResult.ok, true);
