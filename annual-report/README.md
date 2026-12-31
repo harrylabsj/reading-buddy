@@ -28,7 +28,9 @@ python3 generate_report.py --obsidian /path/to/notes --daily-dir /path/to/daily 
 
 两端用同一份合成样例 `tests/annual-contract.json` 检查跨年与默认分享边界，不要求不同来源产生相同统计数字。
 
-## 五份产物（以下路径以演示版为例）
+## 交付文件（以下路径以演示版为例）
+
+WorkBuddy 专家和独立脚本默认都只生成下表第一行的交互版 HTML，不需要配套文件。独立脚本仅在显式加上 `--with-markdown` 时额外写出其余四份文件。
 
 | 路径 | 用途 |
 |---|---|

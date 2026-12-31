@@ -26,7 +26,7 @@ class Pipeline(TestCase):
         self.books = [b for b in demo() if b.year==2026]
 
     def run_report(self,books,year=2026):
-        r = generate(books,year,self.out)
+        r = generate(books,year,self.out,with_markdown=True)
         files = [p for p in self.out.rglob('*') if p.is_file()]
         self.assertEqual(len(files),5)
         self.html = (self.out/f'{year}_annual_cognitive_report.html').read_text()
@@ -217,10 +217,18 @@ class ReportIntegrity(TestCase):
         source.write_text('[{"title":"Test","year":2026,"progress":30}]')
         script = Path(__file__).resolve().parents[1] / 'generate_report.py'
         env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), WEREAD_API_KEY='')
-        subprocess.run([sys.executable, '-B', str(script), '--input', str(source)],
-                       cwd=work, env=env, check=True, capture_output=True)
+        cmd = [sys.executable, '-B', str(script), '--input', str(source)]
+        result = subprocess.run(cmd, cwd=work, env=env, check=True, capture_output=True)
         self.assertEqual(list(work.iterdir()), [])
         report = home / '.reading-buddy' / 'annual-reports' / '2026'
+        html = report / '2026_annual_cognitive_report.html'
+        self.assertEqual(list(report.iterdir()), [html])
+        self.assertNotIn(b'Markdown', result.stdout)
+        original = html.read_bytes()
+        if os.name == 'posix':
+            self.assertEqual(html.stat().st_mode & 0o777, 0o600)
+        subprocess.run([*cmd, '--with-markdown'], cwd=work, env=env, check=True, capture_output=True)
+        self.assertEqual(html.read_bytes(), original)
         files = [p for p in report.rglob('*') if p.is_file()]
         self.assertEqual(len(files), 5)
         if os.name == 'posix':
@@ -228,9 +236,9 @@ class ReportIntegrity(TestCase):
                 self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
             for file in files:
                 self.assertEqual(file.stat().st_mode & 0o777, 0o600)
-            files[0].chmod(0o644)
+            html.chmod(0o644)
             generate([], 2026, report)
-            self.assertEqual(files[0].stat().st_mode & 0o777, 0o600)
+            self.assertEqual(html.stat().st_mode & 0o777, 0o600)
 
     def test_private_reports_cannot_replace_tracked_demo_files(self):
         demo_dir = self.root / 'output'

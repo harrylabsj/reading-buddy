@@ -63,7 +63,7 @@ reader 只写读者表达的理解或疑问，reasoning 只写读者说出的依
 
 `{"year":2026}` 默认读取当前空间。只使用读者指定的本机路径：`backup`（个人读书搭子备份，只读）、`input`（本地阅读 JSON）、`obsidian`（微信读书 Markdown 目录）三选一，替代当前空间。仅配合 `obsidian` 可加 `progressSnapshot`（读者另选的本地进度快照，按书名匹配，同名版本需核对）。当前空间或备份可用 `bookmarkIds` 加入读者选定的同年判断。可另传 `dailyDir`（当年逐日日报目录，替代而非叠加时长）、`insights`（本地语义标注 JSON）。目录只读该层 .md。不要扫描整个笔记库。
 
-可选 `template` 为 auto、deep、steady、story、light，`theme` 为 watercolor、magazine、starry。默认写入本机独立私有目录，包含交互 HTML、Markdown 总报告、第二大脑、认知分身提示词及次年第一季度阅读计划。`annual report` 不传 ids 时也走年鉴；传 ids 时才是讨论记录版，输出为单个新 HTML 文件。
+可选 `template` 为 auto、deep、steady、story、light，`theme` 为 watercolor、magazine、starry。仅在本机独立私有目录生成一份自包含交互版 HTML 年报。`path` 为交付路径，`files` 仅含该路径。`annual report` 不传 ids 时也走年鉴；传 ids 时才是讨论记录版，输出为单个新 HTML 文件。
 
 ## 工作台选材（离线）
 

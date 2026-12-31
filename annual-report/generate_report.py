@@ -32,13 +32,14 @@ def write_private(target, text):
 
 
 def generate(books, year, out, source='本地记录 · 离线分析，书城未核验', lookup=None,
-             insights=None, daily=None, template='auto', theme='watercolor', *, demo_only=False):
+             insights=None, daily=None, template='auto', theme='watercolor', *, demo_only=False,
+             with_markdown=False):
     root = Path(out).resolve()
     demo_root = DEMO_OUTPUT.resolve()
     repo_root = Path(__file__).resolve().parent
     if not demo_only and (
         root.is_relative_to(demo_root)
-        or (root / 'assets').resolve().is_relative_to(demo_root)
+        or (with_markdown and (root / 'assets').resolve().is_relative_to(demo_root))
         or root == repo_root
         or root.is_relative_to(repo_root / 'src')
     ):
@@ -62,17 +63,21 @@ def generate(books, year, out, source='本地记录 · 离线分析，书城未�
         if custom_scan is not None:
             r['scan'] = custom_scan
     a = assets(r)
-    files = {
-        f'{year}_annual_cognitive_report.html': render(r, a),
-        f'{year}_annual_cognitive_report.md': markdown(r, a),
-        f'assets/{year}_second_brain.md': a['brain'],
-        f'assets/{year}_cognitive_twin_prompt.md': a['twin'],
-        f'assets/{year+1}_q1_reading_plan.md': a['plan'],
-    }
+    # The interactive report embeds its own data; no companion files are needed.
+    files = {f'{year}_annual_cognitive_report.html': render(r, a)}
+    if with_markdown:
+        files.update({
+            f'{year}_annual_cognitive_report.md': markdown(r, a),
+            f'assets/{year}_second_brain.md': a['brain'],
+            f'assets/{year}_cognitive_twin_prompt.md': a['twin'],
+            f'assets/{year+1}_q1_reading_plan.md': a['plan'],
+        })
     # Do not change permissions on existing user-selected directories.
-    for directory in [*reversed(root.parents), root, root / 'assets']:
+    for directory in [*reversed(root.parents), root]:
         if not directory.exists():
             directory.mkdir(mode=0o700, exist_ok=True)
+    if with_markdown:
+        (root / 'assets').mkdir(mode=0o700, exist_ok=True)
     for name, text in files.items():
         write_private(root / name, text)
     return r
@@ -92,6 +97,7 @@ def main():
     parser.add_argument('--insights', type=Path, help='WorkBuddy 语义标注 JSON')
     parser.add_argument('--template', choices=['auto', 'deep', 'steady', 'story', 'light'], default='auto', help='读者模板（默认自动识别）')
     parser.add_argument('--theme', choices=['watercolor', 'magazine', 'starry'], default='watercolor', help='默认视觉皮肤')
+    parser.add_argument('--with-markdown', action='store_true', help='另存 Markdown 总报告、知识库、分身提示词和阅读计划')
     args = parser.parse_args()
     demo_only = args.demo and not args.insights and not args.daily_dir
     if args.out is None:
@@ -99,22 +105,24 @@ def main():
     try:
         extra = json.loads(args.insights.read_text(encoding='utf8')) if args.insights else None
         daily = load_daily_reports(args.daily_dir, args.year) if args.daily_dir else None
+        options = dict(insights=extra, daily=daily, template=args.template, theme=args.theme,
+                       with_markdown=args.with_markdown)
         if args.demo:
             generate(demo(), args.year, args.out, '演示版 · 章节、划线与想法均为模拟，离线书单未经书城核验',
-                     insights=extra, daily=daily, template=args.template, theme=args.theme, demo_only=demo_only)
+                     demo_only=demo_only, **options)
         elif args.obsidian:
             books = load_obsidian(args.obsidian, args.year, args.progress_snapshot)
-            generate(books, args.year, args.out, 'Obsidian 微信读书全量笔记 · 已自动清洗未翻开书架噪声',
-                     insights=extra, daily=daily, template=args.template, theme=args.theme)
+            generate(books, args.year, args.out, 'Obsidian 微信读书全量笔记 · 已自动清洗未翻开书架噪声', **options)
         elif args.snapshot:
             books = load_snapshot(args.snapshot, args.year)
-            generate(books, args.year, args.out, '本机 ReadingBuddy 历史快照 · 已自动清洗未翻开书架噪声',
-                     insights=extra, daily=daily, template=args.template, theme=args.theme)
+            generate(books, args.year, args.out, '本机 ReadingBuddy 历史快照 · 已自动清洗未翻开书架噪声', **options)
         elif args.input:
-            generate(load(args.input), args.year, args.out, insights=extra, daily=daily, template=args.template, theme=args.theme)
+            generate(load(args.input), args.year, args.out, **options)
     except (ValueError, KeyError, TypeError, AttributeError, OSError) as e:
         parser.error(f'请检查本地数据格式和目录。{e}')
-    print('已生成年度网页、Markdown 和三份资产：', args.out.resolve())
+    print('已生成交互版年报：', args.out.resolve() / f'{args.year}_annual_cognitive_report.html')
+    if args.with_markdown:
+        print('另存 Markdown 总报告和三份资产：', args.out.resolve())
 
 
 if __name__ == '__main__':

@@ -62,6 +62,7 @@ test('build produces a standalone reading buddy expert with its local Skill',()=
   assert.ok(skill.includes('version: '+manifest.version));
   for(const text of [agent,skill])assert.match(text,/微信读书 API \*\*零请求\*\*/);
   for(const guide of [agent,skill]){
+    assert.match(guide,/只交付 `path` 指向的单个本机交互版 HTML 年报/);
     assert.ok(guide.includes('读书搭子的反馈邮箱是 '+manifest.author.email));
     assert.match(guide,/仅当读者主动询问.*邮件反馈.*不代发邮件/);
     for(const token of ['-2038','reading_weread_confirm_recovery','taskId','reading_weread_status','cacheAvailable=true','reading_weread_cache','reading_weread_sync','reading_weread_notes','reading_weread_sync_year'])
@@ -834,7 +835,7 @@ function annualFixture(title) {
   return p;
 }
 
-test('yearbook: cached year without bookmarks works offline, with measured hours and private files',t=>{
+test('yearbook: cached year without bookmarks works offline, with measured hours and one private interactive HTML',t=>{
   const {run,dir}=isolatedExpert(t);
   const cmd=['annual','yearbook'], input={year:2026};
   assert.equal(run(cmd,input).state,'empty');
@@ -846,16 +847,16 @@ test('yearbook: cached year without bookmarks works offline, with measured hours
   assert.equal(catalog.cache.available,true);
   const r=run(cmd,input);
   assert.equal(r.state,'ready');
-  assert.deepEqual([r.books,r.notes,r.hours,r.files.length],[1,1,1.5,5]);
+  assert.deepEqual([r.books,r.notes,r.hours],[1,1,1.5]);
+  assert.deepEqual(r.files,[r.path]);
+  assert.deepEqual(readdirSync(resolve(r.path,'..')),['2026_annual_cognitive_report.html']);
   assert.match(r.coverage,/2026-09-17.*日统计 2 天/);
   assert.doesNotMatch(JSON.stringify(r),/仅限本年证据|当前空间的书/);
-  for(const f of r.files){
-    assert.ok(statSync(f).size>0);
-    if(process.platform!=='win32')assert.equal(statSync(f).mode&0o777,0o600);
-    const text=readFileSync(f,'utf8');
-    assert.doesNotMatch(text,/不可输出的旧年正文|\/api\/agent\/gateway/);
-  }
+  if(process.platform!=='win32')assert.equal(statSync(r.path).mode&0o777,0o600);
   const html=readFileSync(r.path,'utf8');
+  assert.doesNotMatch(html,/不可输出的旧年正文|\/api\/agent\/gateway/);
+  assert.match(html,/id="next-slide"/);
+  assert.match(html,/id="png"/);
   assert.match(html,/仅限本年证据/);
   assert.match(html,/default-src 'none'/);
   const output=join(dir,'private');
@@ -1175,7 +1176,9 @@ test('annual sync is one opt-in call and a cache-only report cannot backfill mis
   assert.equal(catalog.cache.annualSyncedAt,first.syncedAt);
   assert.equal(result.hours,2);
   assert.match(result.coverage,/有效阅读 5 天/);
-  assert.match(readFileSync(result.files[1],'utf8'),/1 月：0.5h/);
+  const html=readFileSync(result.path,'utf8');
+  const data=JSON.parse(html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(data.rhythm.monthly_hours.slice(0,2),[0.5,null]);
   assert.equal(report(2023).state,'empty');
   const file=join(dir,readdirSync(dir).find(n=>/^profile-[a-f0-9]{20}\.json$/.test(n)));
   assert.doesNotMatch(readFileSync(file,'utf8'),/never-cache/);
@@ -1258,7 +1261,8 @@ test('expert archive declares a private token form, routes sync through bundled 
       assert.equal((await call('cache',{command:'notes',args:['b1','--refresh']})).ok,false);
       const report=await call('cache',{command:'annual',args:['yearbook'],input:{year:2025}});
       assert.equal(report.hours,3,JSON.stringify(report));
-      assert.equal(report.files.length,5);
+      assert.deepEqual(report.files,[report.path]);
+      assert.match(report.path,/2025_annual_cognitive_report\.html$/);
     }finally{await c.close();}
   }
   assert.equal(readFileSync(calls,'utf8'),'xx');

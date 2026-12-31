@@ -1,7 +1,7 @@
 // Loaded only by the offline expert. The Python worker gets scoped material over
 // stdin, never the parent's credentials or a path to an account directory.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -135,17 +135,11 @@ export function yearbook(input, current, dataDir, output) {
     if (proc.status !== 0) invalid('本地年鉴未生成。请检查 Python 3.9+、所选年份和输入文件格式；未联网。');
     const summary = JSON.parse(proc.stdout);
     if (summary.state === 'empty') return summary;
-    const y = req.year;
-    const files = [
-      `${y}_annual_cognitive_report.html`,
-      `${y}_annual_cognitive_report.md`,
-      `assets/${y}_second_brain.md`,
-      `assets/${y}_cognitive_twin_prompt.md`,
-      `assets/${y + 1}_q1_reading_plan.md`,
-    ].map((name) => join(out, name));
-    if (!files.every((file) => existsSync(file) && lstatSync(file).size)) invalid('年鉴文件不完整。');
+    const path = join(out, `${req.year}_annual_cognitive_report.html`);
+    const report = lstatSync(path, { throwIfNoEntry: false });
+    if (!report?.isFile() || !report.size) invalid('年鉴文件不完整。');
     done = true;
-    return { ...summary, path: files[0], files };
+    return { ...summary, path, files: [path] };
   } finally {
     if (!done) rmSync(out, { recursive: true, force: true });
   }

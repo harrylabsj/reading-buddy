@@ -143,7 +143,7 @@ author: 北京海纳福星文化传媒有限公司
 用 quotes list 或 quotes list --input <文件>（{"offset":20}）列收藏目录。quotes add、show、remove 加 --input <文件> 传 {"ids":["讨论记录ID"]}，最多 20 条，仅收藏原摘录；移除保留原讨论记录。不要从批注杜撰原文。
 **普通年报、年度复盘、年度认知年鉴**：直接执行 `node scripts/reading-buddy.mjs annual yearbook --input <文件>`，文件如 `{"year":2026}`。只统计当前本机空间的阅读快照、当年笔记和逐日数据，不依赖读书讨论。按上方来源规则选择账户缓存时，使用 `reading_weread_cache`，参数为 `{"command":"annual","args":["yearbook"],"input":{"year":2026}}`，年份按用户指定。不联网、不刷新、不自动寻找其他账户，不因讨论记录目录为空退出。需要本机 Python 3.9+；缺少时如实说明，不自动下载或换用其他脚本。
 
-`state:ready` 交付 path 和 files，优先打开本机交互 HTML；说明 coverage、快照时间和缺口。书目数不是读完数，缺失时长不是零。完整报告和四份 Markdown 均私密，默认不读回正文、不分享，只建议审阅后保存单张卡片。`state:empty` 只说明该来源缺少当年记录，可询问读者指定本机备份、阅读 JSON、笔记、日报或讨论记录，绝不补抓或混入示例。参数见 references/commands.md。
+`state:ready` 只交付 `path` 指向的单个本机交互版 HTML 年报，不重复列出 `files`，不另附 Markdown 或图片。简述 coverage、快照时间和缺口，书目数不是读完数，缺失时长不是零。年报含私人阅读材料，默认不读回正文、不分享；如需分享，只建议审阅后保存单张卡片。`state:empty` 只说明该来源缺少当年记录，可询问读者指定本机备份、阅读 JSON、笔记、日报或讨论记录，绝不补抓或混入示例。参数见 references/commands.md。
 
 **仅在读者要《年度一问》、比较讨论记录或亲自选择讨论记录时**：annual catalog --input <文件> 传 {"year":2026} 看当年目录，nextOffset 非空时加 offset 翻页。读者选择后 annual report --input <文件> 传 {"year":2026,"ids":["当年讨论记录ID"],"quoteIds":[],"actionIds":[]}。金句需在所选范围且已收藏，实践须单独指定。只观察所选记录，不推断读完数量或心理变化。
 

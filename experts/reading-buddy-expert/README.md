@@ -26,7 +26,7 @@
 
 ## 我的年度报告
 
-只需本机 Node.js 20+ 和 Python 3.9+（标准库）。内置 `reading-buddy-local` 的 `annual yearbook` 直接使用当前空间本地缓存；也可指定个人备份、阅读 JSON、微信读书 Markdown 或日报。无需讨论记录和联网授权。输出私有交互网页、Markdown 总报告、知识库、认知分身提示词和次年 Q1 阅读计划。《年度一问》仍按选定讨论记录单独生成。
+只需本机 Node.js 20+ 和 Python 3.9+（标准库）。内置 `reading-buddy-local` 的 `annual yearbook` 直接使用当前空间本地缓存；也可指定个人备份、阅读 JSON、微信读书 Markdown 或日报。无需讨论记录和联网授权。只生成一份私有交互版 HTML 年报，可离线打开并按需保存分享卡。《年度一问》仍按选定讨论记录单独生成。
 
 ## 年度统计和年报分开办理
 

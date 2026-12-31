@@ -34,7 +34,7 @@ v2.5.0 驳回结论为“未声明授权”。新包通过 dependencies.mcpServe
 
 核查私人阅读教练的选材、隐私边界和本机结果。
 
-在隔离目录用虚构快照验收“我的2026年度报告”：命中 reading-buddy-local → annual yearbook；零讨论记录也输出五份私有文件，缺资料返回 empty。另测指定备份、Obsidian、日报、选定讨论记录、无 Python 提示和账户隔离。年鉴不得启动直连脚本或其他 Skill，禁止用真实账户联调。
+在隔离目录用虚构快照验收“我的2026年度报告”：命中 reading-buddy-local → annual yearbook；零讨论记录也只输出一份私有交互版 HTML，目录中无附加文件，缺资料返回 empty。另测指定备份、Obsidian、日报、选定讨论记录、无 Python 提示和账户隔离。年鉴不得启动直连脚本或其他 Skill，禁止用真实账户联调。
 
 核查年度阅读报告、问题地图和金句库的选材、隐私边界和本机结果。
 
