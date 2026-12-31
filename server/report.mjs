@@ -279,9 +279,9 @@ export function buildReport(profile,{mode='live',generatedAt=new Date().toISOStr
  const settings=profile.settings,snapshot=profile.snapshot,today=dayKey(new Date(Number.isFinite(Date.parse(generatedAt))?generatedAt:Date.now()),settings.timeZone);
  const areas=reportAreas(profile,{offlineExpert,mode});
  const activity=includeGrowth?bookmarkActivity(profile.bookmarkEntries??[],settings.timeZone):new Map();
- const localNotice=snapshot?'已有备份快照 · '+beijingTime(snapshot.syncedAt)+'。补充新材料可贴摘录或导入自己的读书搭子备份。':profile.study?.books.length?'含本机导入的 Markdown，不自动更新原笔记。':'本机共读 · 可随时在对话里补充摘录。';
+ const localNotice=snapshot?beijingTime(snapshot.syncedAt):profile.study?.books.length?'含本机导入的 Markdown，不自动更新原笔记。':'本机共读 · 可随时在对话里补充摘录。';
  const noticeAtBottom=mode==='live'&&!syncError;
- const notice=`<div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，书籍和笔记均为虚构。':offlineExpert?localNotice:`数据更新于 ${snapshot?.syncedAt?beijingTime(snapshot.syncedAt):'尚未同步'}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`}${mode==='demo'?'':' 需要最新内容时，让读书搭子“更新我的阅读工作台”。'}${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${!offlineExpert&&(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${offlineExpert&&snapshot?.warnings?.length?'<br>这份备份可能不完整，仅展示已载入的资料。':(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>`;
+ const notice=offlineExpert&&mode!=='demo'&&snapshot&&!syncError?`<div class="notice" role="status">${localNotice}</div>`:`<div class="notice" role="status">${mode==='demo'?'这是独立的示例工作台，书籍和笔记均为虚构。':offlineExpert?localNotice:`数据更新于 ${snapshot?.syncedAt?beijingTime(snapshot.syncedAt):'尚未同步'}。${snapshot?.weekly?.end!==today?'阅读统计需要刷新。':''}`}${mode==='demo'?'':' 需要最新内容时，让读书搭子“更新我的阅读工作台”。'}${syncError?'<br>本次更新未完成，显示已有快照：'+esc(syncError):''}${!offlineExpert&&(snapshot?.books||[]).some(b=>b.notesSync?.complete===false)?'<br>部分书籍笔记仍在补齐中，已保留历史缓存。':''}${offlineExpert&&snapshot?.warnings?.length?'<br>这份备份可能不完整，仅展示已载入的资料。':(snapshot?.warnings||[]).length?'<br>'+snapshot.warnings.map(esc).join('；'):''}</div>`;
  const demoCoverUri=mode==='demo'?assetDataUri('demo-book'):null;
  const demoLight=mode==='demo'?assetDataUri('reading-light'):null;
  // Reserve folder previews before recent books without changing the shelf order.

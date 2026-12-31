@@ -547,10 +547,10 @@ test('workspace uses Beijing time across midnight and puts the backup notice bel
   p.snapshot.warnings = ['部分数据未载入'];
   const html = buildReport(p, { offlineExpert: true, generatedAt: '2026-12-30T22:18:05.623Z' });
   assert.ok(html.includes('生成于 2026-12-31 06:18:05（北京时间）'));
-  const notice = html.indexOf('已有备份快照 · 2026-12-31 06:16:55（北京时间）');
+  const notice = html.indexOf('<div class="notice" role="status">2026-12-31 06:16:55（北京时间）</div>');
   assert.ok(notice > html.indexOf('</footer>') && notice < html.indexOf('</main>'));
-  assert.equal(html.split('已有备份快照').length, 2);
-  assert.ok(html.indexOf('这份备份可能不完整') > notice);
+  assert.ok(!html.includes('补充新材料可贴摘录'));
+  assert.ok(!html.includes('这份备份可能不完整'));
   const demo = buildReport(p, { mode: 'demo', offlineExpert: true });
   assert.ok(demo.indexOf('这是独立的示例工作台') < demo.indexOf('id="page-today"'));
 });
@@ -562,7 +562,7 @@ test('offline workspace switches local review periods and hides stale statistics
   p.snapshot.syncedAt = '2001-01-01T00:00:00.000Z';
   const { document, html } = renderReport(p, { mode: 'live', offlineExpert: true });
   const get = (id) => document.getElementById(id);
-  assert.match(html, /已有备份快照 · 2001-01-01/);
+  assert.match(html, /2001-01-01 08:00:00（北京时间）/);
   assert.doesNotMatch(html.split('<script>')[0], /请同步以刷新|连接微信读书|待同步/);
   assert.equal(get('notes-count'), null);
   assert.doesNotMatch(get('shelf-grid').textContent, /找这本书的读友|待同步/);
