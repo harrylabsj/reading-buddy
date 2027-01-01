@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { dayKey, validateBackup } from './domain.mjs';
 import { studySources } from './study.mjs';
+import { locked } from './storage.mjs';
 import { uniqueIds, invalid, selectRows } from './cross-read.mjs';
 
 const localPath = z
@@ -25,19 +26,21 @@ const ref = z
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
 const job = z.string().regex(/^[a-f0-9]{20}$/);
 const page = z.number().int().positive();
+const group = z.union([
+  z.object({ ids: prose(1000), meaning: prose(300) }).strict(),
+  z.tuple([prose(1000), prose(300)]).transform(([ids, meaning]) => ({ ids, meaning })),
+]);
 const flow = z.discriminatedUnion('step', [
   z.object({ step: z.literal('start') }).strict(),
-  z.object({ step: z.literal('read'), run: job, page }).strict(),
+  z.object({ step: z.literal('read'), run: job, page, refresh: z.boolean().optional() }).strict(),
   z
     .object({
       step: z.literal('save'),
       run: job,
       page,
+      nextPage: page.optional(),
       receipt: z.string().regex(/^[a-f0-9]{16}$/),
-      groups: z
-        .array(z.object({ ids: prose(1000), meaning: prose(300) }).strict())
-        .min(1)
-        .max(100),
+      groups: z.array(group).min(1).max(100),
       summary: prose(320),
       focus: z.array(page).min(1).max(12),
     })
@@ -66,7 +69,7 @@ const options = z
         offset: z.number().int().nonnegative().optional(),
         month: z.number().int().min(1).max(12).optional(),
         term: prose(60).optional(),
-        ids: z.array(z.number().int().positive()).min(1).max(2).optional(),
+        ids: z.array(z.number().int().positive()).min(1).max(8).optional(),
         start: z.number().int().nonnegative().optional(),
       })
       .strict()
@@ -288,13 +291,19 @@ export function yearbook(input, current, dataDir, output, space = 'unconnected')
     const python = process.platform === 'win32' ? 'python' : 'python3';
     const code =
       'import runpy,sys;sys.path.insert(0,sys.argv[1]);runpy.run_module("expert",run_name="__main__")';
-    const proc = spawnSync(python, ['-I', '-B', '-S', '-X', 'utf8', '-c', code, root], {
-      cwd: root,
-      env,
-      encoding: 'utf8',
-      input: JSON.stringify({ ...req, out }),
-      timeout: 120000,
-    });
+    const worker = () =>
+      spawnSync(python, ['-I', '-B', '-S', '-X', 'utf8', '-c', code, root], {
+        cwd: root,
+        env,
+        encoding: 'utf8',
+        input: JSON.stringify({ ...req, out }),
+        timeout: 120000,
+      });
+    // Serialise competing writes to the same page only, keeping independent workers parallel.
+    const proc =
+      req.flow?.step === 'save'
+        ? locked(join(dataDir, 'annual-' + req.flow.run + '-' + req.flow.page), worker)
+        : worker();
     if (proc.error?.code === 'ENOENT') invalid('离线年鉴需要 Python 3.9+ 及完整专家包，未联网。');
     if (proc.status !== 0) invalid('本地年鉴未生成。请检查 Python 3.9+、所选年份和输入文件格式；未联网。');
     const summary = JSON.parse(proc.stdout);

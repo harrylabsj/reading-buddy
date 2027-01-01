@@ -1504,13 +1504,22 @@ test('yearbook flow: restartable full scan, manuscript transfer and independent 
   assert.doesNotMatch(JSON.stringify(first),/河流|本年书目|旧年/);
   const f=(step,fields={})=>({step,run:first.run,...fields});
   const parts=[];
+  let chunk=call(f('read',{page:first.missing[0]}));
   for(const page of first.missing){
-    const chunk=call(f('read',{page}));
+    assert.equal(chunk.page,page);
     assert.equal(chunk.state,'page');
     assert.doesNotMatch(JSON.stringify(chunk),/不可输出的旧年正文/);
     parts.push(...chunk.records.map(row=>row[3]));
-    const input=f('save',{page,receipt:chunk.receipt,groups:[{ids:'1',meaning:'河流意象'}],summary:'沿河的阅读',focus:[1]});
-    assert.equal(call(input).state,'saved');
+    const input=f('save',{page,receipt:chunk.receipt,groups:[{ids:'1',meaning:'河流意象'}],summary:'沿河追寻旅途的起点与终点，留下了沿岸景物的记忆',focus:[1]});
+    if(page===1){
+      assert.equal(call({...input, summary:'测试'}).state,'incomplete');
+      assert.equal(call({...input, groups:[['1','test']]}).state,'incomplete');
+      assert.equal(call({step:'start'}).missing.length, first.pages);
+    }
+    if(page<first.pages) input.nextPage=page+1;
+    const result=call({...input,groups:[['1','河流意象']]});
+    assert.equal(result.state,'saved');
+    chunk=result.next;
     assert.equal(call(input).reused,true);
     if(page===1)assert.deepEqual(call({step:'start'}).missing,first.missing.slice(1));
   }

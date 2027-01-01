@@ -110,3 +110,71 @@ class AnnualFlow(TestCase):
         self.books=[]
         self.assertEqual(self.call('start')['state'],'writing')
         self.assertEqual(self.call('start')['summaries'],[])
+
+    def test_placeholder_never_counts_and_invalid_old_pages_can_be_replaced(self):
+        root = Path(self.base['checkpoint']) / self.run_id
+        path = root / 'page-1.json'
+        page = self.call('read', page=1)
+        valid = dict(page=1, groups=[dict(ids='1', meaning='沿途景物与旅行记忆')],
+                     summary='旅途中看到的景物让人想起曾经走过的路。', focus=[1])
+        for word in ['x', 'test', 'a', '测试，测试', 'ＴＥＳＴ', '占位符', 'test '*5, '待补充'*8]:
+            for invalid in [dict(valid, summary=word), dict(valid, groups=[dict(ids='1',meaning=word)])]:
+                response = self.call('save', receipt=page['receipt'], **invalid)
+                self.assertEqual(response['state'],'incomplete')
+                self.assertFalse(path.exists())
+        self.read_all()
+        stats = self.call('start')
+        pristine = (root/'page-2.json').read_bytes()
+        for raw in ['{','null','[]',json.dumps(dict(valid,summary='x')),
+                    json.dumps(dict(valid,focus=[999])),json.dumps(dict(valid,groups=[{}]))]:
+            path.write_text(raw)
+            start = self.call('start')
+            self.assertEqual(start['repair'],[1])
+            self.assertEqual(start['missing'],[1])
+            retry = self.call('read',page=1)
+            self.assertEqual(retry['state'],'page')
+            self.assertIn('repair',retry)
+            self.assertEqual(self.call('save',receipt=retry['receipt'],**dict(valid,summary='test'))['state'],'incomplete')
+            self.assertEqual(path.read_text(),raw)
+            self.assertTrue(self.call('save',receipt=retry['receipt'],**valid)['repaired'])
+            self.assertEqual(json.loads(path.read_text()),valid)
+        self.assertEqual((root/'page-2.json').read_bytes(),pristine)
+        self.assertEqual(self.call('start')['snapshot'],stats['snapshot'])
+
+    def test_refresh_is_scoped_and_invalidates_dependent_outputs(self):
+        self.read_all()
+        start = self.call('start')
+        story = dict(snapshot=start['snapshot'],title='远行途中',intro='沿途的线索',question='读到了什么？',
+                     sections=[dict(heading='旅途',blocks=[dict(id=1,field='thought',excerpt='末字')])])
+        digest = self.call('draft',story=story)['draftHash']
+        audit = self.call('audit',draftHash=digest)
+        oldkey = audit['reviewKey']
+        root = Path(self.base['checkpoint']) / self.run_id
+        old = json.loads((root/'page-1.json').read_text())
+        read = self.call('read',page=1,refresh=True)
+        updated = dict(old,summary='修订后按沿途所见重读旅途中的回忆和现实。')
+        self.assertTrue(self.call('save',receipt=read['receipt'],**updated)['repaired'])
+        self.assertEqual(self.call('save',receipt=read['receipt'],**old)['state'],'readAgain')
+        self.assertEqual(self.call('draft',story=story)['state'],'needsSynthesis')
+        self.assertEqual(self.call('audit',draftHash=digest)['state'],'staleDraft')
+        self.assertEqual(self.call('start')['state'],'writing')
+        self.assertEqual(self.call('draft',story=story)['state'],'reviewRequired')
+        self.assertEqual(self.call('finish',draftHash=digest,reviewKey=oldkey,
+                         review=dict(decision='approve',draftHash=digest))['state'],'needsAudit')
+
+    def test_next_page_and_compact_brief_never_drop_requested_records(self):
+        from src.editorial import brief
+        first = self.call('read',page=1)
+        response = self.call('save',page=1,receipt=first['receipt'],nextPage=2,
+                             groups=[dict(ids='1',meaning='沿途景物与旅行记忆')],focus=[1],
+                             summary='这段想法反复对照旅途中的景物和记忆。')
+        self.assertEqual(response['next'],self.call('read',page=2))
+        self.books=[Book('长笔记',2026,notes=[Note('2026-03-10',thought='写'*2000,quote='读'*2000) for _ in range(8)])]
+        pending=list(range(1,9))
+        received=[]
+        while pending:
+            batch=brief(self.books,2026,None,dict(ids=pending))
+            self.assertTrue(batch['items'])
+            received.extend(v['id'] for v in batch['items'])
+            pending=batch['remainingIds']
+        self.assertEqual(received,list(range(1,9)))

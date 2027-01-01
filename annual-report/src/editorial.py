@@ -24,33 +24,37 @@ def brief(books, year, daily, query):
     if query.get('snapshot',version)!=version:
         return dict(state='stale',year=year)
     counts = Counter(d[:7] for d,_,x,_ in rows if x)
-    # Round-robin over months. First pass prioritises different books, then longer reflections.
-    pools = defaultdict(list)
-    for i,(date,title,text,quote) in enumerate(rows,1):
-        if query.get('month') and int(date[5:7])!=query['month']:
-            continue
-        if query.get('term') and not any(query['term'] in v for v in (title,text,quote)):
-            continue
-        pools[date[:7]].append(i)
-    queues = []
-    for ids in pools.values():
-        ids.sort(key=lambda i:(bool(rows[i-1][2]),len(rows[i-1][2])),reverse=True)
-        seen,first,rest = set(),[],[]
-        for i in ids:
-            title = rows[i-1][1]
-            (rest if title in seen else first).append(i)
-            seen.add(title)
-        queues.append(deque(first+rest))
-    order = []
-    while any(queues):
-        order.extend(q.popleft() for q in queues if q)
-    start = query.get('offset',0)
-    ids = query.get('ids',order[start:start+36])
+    if 'ids' in query:
+        ids = query['ids']
+        if any(not 1<=i<=len(rows) for i in ids):
+            return dict(state='invalidRef',year=year)
+        order = ids
+    else:
+        # Round-robin over months. First pass prioritises different books, then longer reflections.
+        pools = defaultdict(list)
+        for i,(date,title,text,quote) in enumerate(rows,1):
+            if query.get('month') and int(date[5:7])!=query['month']:
+                continue
+            if query.get('term') and not any(query['term'] in v for v in (title,text,quote)):
+                continue
+            pools[date[:7]].append(i)
+        queues = []
+        for ids in pools.values():
+            ids.sort(key=lambda i:(bool(rows[i-1][2]),len(rows[i-1][2])),reverse=True)
+            seen,first,rest = set(),[],[]
+            for i in ids:
+                title = rows[i-1][1]
+                (rest if title in seen else first).append(i)
+                seen.add(title)
+            queues.append(deque(first+rest))
+        order = []
+        while any(queues):
+            order.extend(q.popleft() for q in queues if q)
+        start = query.get('offset',0)
+        ids = order[start:start+36]
     items = []
     budget = 11000
     for i in ids:
-        if not 1<=i<=len(rows):
-            return dict(state='invalidRef',year=year)
         day,title,text,quote = rows[i-1]
         limit = 1800 if 'ids' in query else 220
         pos = query.get('start',0)
@@ -62,8 +66,9 @@ def brief(books, year, daily, query):
             break
         items.append(item)
         budget-=size
-    end = start+len(items)
+    end = query.get('offset',0)+len(items)
     return dict(state='brief',year=year,snapshot=version,items=items,matches=len(order),
+                remainingIds=ids[len(items):] if 'ids' in query else [],
                 nextOffset=end if 'ids' not in query and end<len(order) else None,
                 books=sum(b.year==year and b.active for b in books),entries=len(rows),
                 thoughts=sum(counts.values()),thoughtsByMonth=counts,
