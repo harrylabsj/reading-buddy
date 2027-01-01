@@ -61,13 +61,13 @@ function makeRealJpeg(dir) {
   return readFileSync(jpg);
 }
 
-function fixtureProfile(coverUrl = 'https://cdn.weread.qq.com/weread/cover/81/t6_real.jpg') {
+function fixtureProfile(coverUrl = 'https://cdn.weread.qq.com/weread/cover/81/t6_real.jpg', now = new Date()) {
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(new Date());
+  }).format(now);
   const ym = today.slice(0, 7),
     dayNum = Number(today.slice(8, 10));
   const ts = (d) => Math.floor(Date.parse(`${ym}-${String(d).padStart(2, '0')}T00:00:00+08:00`) / 1000);
@@ -158,7 +158,7 @@ function fixtureProfile(coverUrl = 'https://cdn.weread.qq.com/weread/cover/81/t6
     mode: 'live',
     settings: { goal: 30, timeZone: 'Asia/Shanghai', primaryBookId: 'b1' },
     snapshot: {
-      syncedAt: new Date().toISOString(),
+      syncedAt: now.toISOString(),
       syncScope: 'basic',
       books,
       notes: [
@@ -184,8 +184,9 @@ function fixtureProfile(coverUrl = 'https://cdn.weread.qq.com/weread/cover/81/t6
         },
         'weekly',
         'Asia/Shanghai',
+        now,
       ),
-      monthly: normalizePeriod(rawMonthly, 'monthly', 'Asia/Shanghai'),
+      monthly: normalizePeriod(rawMonthly, 'monthly', 'Asia/Shanghai', now),
       totals: { notebookBooks: 2, notes: 20, ebooks: 2, albums: 0, articles: 0 },
       warnings: [],
     },
@@ -414,8 +415,9 @@ test('workbench is strictly read-only, shelf three views work, and highlight/tho
 });
 
 test('stats page renders Obsidian-style hero, KPIs, rhythm, views, Top N and preferences with honest gaps', () => {
-  const p = fixtureProfile();
-  const { document } = executeReport(buildReport(p, { mode: 'live', offlineExpert: true }));
+  const generatedAt = '2026-12-31T08:00:00Z';
+  const p = fixtureProfile(undefined, new Date(generatedAt));
+  const { document } = executeReport(buildReport(p, { mode: 'live', offlineExpert: true, generatedAt }));
   const get = (id) => document.getElementById(id);
   fire(
     document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'stats'),
@@ -450,11 +452,22 @@ test('stats page renders Obsidian-style hero, KPIs, rhythm, views, Top N and pre
   clickText(get('stats'), '年');
   assert.match(get('stats').textContent, /未缓存/);
   clickText(get('stats'), '热力图');
-  assert.ok(findAll(get('stats'), (n) => (n.className || '').startsWith('spot level')).length > 300);
+  assert.equal(findAll(get('stats'), (n) => (n.className || '').startsWith('spot level')).length, 365);
 
   // 周模式不显示 读过/读完/笔记 KPI 块
   clickText(get('stats'), '周');
   assert.match(get('stats').textContent, /比上周日均 ↓ 5%/);
+});
+
+test('annual heatmap stops at January 1 in the reader timezone', () => {
+  const generatedAt = '2026-12-31T16:30:00Z';
+  const p = fixtureProfile(undefined, new Date(generatedAt));
+  const { document } = executeReport(buildReport(p, { mode: 'live', offlineExpert: true, generatedAt }));
+  fire(document.querySelectorAll('[data-tab]').find((b) => b.dataset.tab === 'stats'), 'click');
+  const stats = document.getElementById('stats');
+  clickText(stats, '年');
+  clickText(stats, '热力图');
+  assert.equal(findAll(stats, (n) => (n.className || '').startsWith('spot level')).length, 1);
 });
 
 test('calendar 划线 / 想法 tabs list loaded notes and offer single-book note sync', () => {
